@@ -1,0 +1,17 @@
+[Unit]
+Description=Collecte des prochains passages TCL et Rhônexpress
+Documentation=https://data.grandlyon.com
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /chemin/vers/tcl-fiability-time/scripts/collect_tcl_passages.py
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+EnvironmentFile=/etc/tcl-collect/credentials
+
+[Install]
+WantedBy=multi-user.target
