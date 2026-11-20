@@ -26,7 +26,7 @@ sudo cp "$SCRIPT_DIR/tcl-collect-start.timer" "$SYSTEMD_DIR/"
 sudo cp "$SCRIPT_DIR/tcl-collect-stop.service" "$SYSTEMD_DIR/"
 sudo cp "$SCRIPT_DIR/tcl-collect-stop.timer" "$SYSTEMD_DIR/"
 
-# Adapter le chemin du script dans le service
+# Adapter le chemin du projet dans le service (WorkingDirectory et ExecStart)
 sudo sed -i "s|/chemin/vers/tcl-fiability-time|$PROJECT_DIR|g" \
     "$SYSTEMD_DIR/tcl-collect.service"
 

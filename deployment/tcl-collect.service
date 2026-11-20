@@ -6,6 +6,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+WorkingDirectory=/chemin/vers/tcl-fiability-time
 ExecStart=/usr/bin/python3 /chemin/vers/tcl-fiability-time/scripts/collect_tcl_passages.py --interval 120
 Restart=on-failure
 RestartSec=10
