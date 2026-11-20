@@ -10,6 +10,12 @@ d’environnement `GRANDLYON_API_USERNAME` et `GRANDLYON_API_PASSWORD` avec les
 identifiants fournis par data.grandlyon.com avant de lancer le script. Ne
 stockez pas ces identifiants dans le dépôt.
 
+Au premier cycle après le changement de jour UTC, le script regroupe les
+instantanés JSON des journées terminées dans une archive `YYYY-MM-DD.tar.gz`.
+Il vérifie l’archive avant de supprimer les fichiers JSON correspondants.
+L’archivage se fait en arrière-plan pour ne pas retarder la collecte. En cas
+d’échec, les fichiers source sont conservés et l’erreur est affichée.
+
 ```bash
 python3 scripts/collect_tcl_passages.py
 ```
