@@ -24,6 +24,8 @@ API_URL = (
     "lyonnais-rhonexpress-disponibilites-temps-reel"
 )
 
+MAX_RESPONSE_SIZE = 100 * 1024 * 1024  # 100 Mo
+
 
 def _snapshot_date(path: Path) -> date | None:
     try:
@@ -101,6 +103,7 @@ def collect(output_dir: Path, interval: float, username: str, password: str) -> 
     print(f"Collecte toutes les {interval:g} secondes dans {output_dir} (Ctrl+C pour arrêter).")
 
     archive_future: Future[list[Path]] | None = None
+    last_archive_check = 0.0
     with ThreadPoolExecutor(max_workers=1) as archive_executor:
         while True:
             if archive_future is not None and archive_future.done():
@@ -110,15 +113,22 @@ def collect(output_dir: Path, interval: float, username: str, password: str) -> 
                 except (OSError, RuntimeError, tarfile.TarError) as error:
                     print(f"Échec de l’archivage quotidien : {error}", file=sys.stderr)
                 archive_future = None
+                last_archive_check = time.monotonic()
 
-            if archive_future is None:
+            if archive_future is None and time.monotonic() - last_archive_check > interval:
                 archive_future = archive_executor.submit(
                     archive_completed_days, output_dir, datetime.now(timezone.utc).date()
                 )
+                last_archive_check = time.monotonic()
 
             started_at = time.monotonic()
             try:
                 with urlopen(request, timeout=20) as response:
+                    content_length = int(response.getheader("Content-Length", 0))
+                    if content_length > MAX_RESPONSE_SIZE:
+                        raise ValueError(
+                            f"Réponse trop volumineuse : {content_length} octets (max {MAX_RESPONSE_SIZE})"
+                        )
                     body = response.read()
                 json.loads(body)
             except HTTPError as error:
@@ -127,7 +137,11 @@ def collect(output_dir: Path, interval: float, username: str, password: str) -> 
                         "Authentification refusée (HTTP 401) : vérifiez vos identifiants Grand Lyon."
                     ) from error
                 print(f"Échec de la récupération : {error}", file=sys.stderr)
-            except (URLError, TimeoutError, json.JSONDecodeError) as error:
+            except json.JSONDecodeError as error:
+                print(f"Réponse JSON invalide : {error}", file=sys.stderr)
+            except ValueError as error:
+                print(f"Échec de la récupération : {error}", file=sys.stderr)
+            except (URLError, TimeoutError) as error:
                 print(f"Échec de la récupération : {error}", file=sys.stderr)
             else:
                 timestamp = datetime.now(timezone.utc)
@@ -152,8 +166,8 @@ def main() -> None:
     parser.add_argument(
         "--interval",
         type=float,
-        default=30,
-        help="intervalle entre deux collectes, en secondes (défaut : 30)",
+        default=120,
+        help="intervalle entre deux collectes, en secondes (défaut : 120)",
     )
     args = parser.parse_args()
     if args.interval <= 0:

@@ -3,7 +3,7 @@
 ## Collecte des prochains passages
 
 Le script `scripts/collect_tcl_passages.py` télécharge les données temps réel
-TCL et Rhônexpress toutes les 30 secondes et enregistre chaque réponse JSON
+TCL et Rhônexpress toutes les 2 minutes et enregistre chaque réponse JSON
 horodatée en UTC dans `data/tcl-passages/`. Les instantanés sont ignorés par
 Git. L’API exige une authentification HTTP Basic : configurez les variables
 d’environnement `GRANDLYON_API_USERNAME` et `GRANDLYON_API_PASSWORD` avec les
@@ -24,7 +24,7 @@ Arrêtez la collecte avec `Ctrl+C`. Le répertoire de sortie et l’intervalle
 peuvent être personnalisés :
 
 ```bash
-python3 scripts/collect_tcl_passages.py --output-dir ./archives --interval 30
+python3 scripts/collect_tcl_passages.py --output-dir ./archives --interval 120
 ```
 
 ## Déploiement sur Ubuntu Server
