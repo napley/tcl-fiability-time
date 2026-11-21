@@ -1,6 +1,5 @@
 [Unit]
 Description=Démarrer la collecte TCL à 04h30
-Requires=tcl-collect.service
 
 [Timer]
 OnCalendar=*-*-* 04:30:00
