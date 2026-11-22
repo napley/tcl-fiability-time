@@ -320,6 +320,34 @@ Pour préparer la V2, le script de collecte pourrait évoluer :
 
 ---
 
+## Environnement de développement local
+
+Avant le déploiement cloud, le projet inclut un environnement local complet pour tester le pipeline de bout en bout :
+
+### Composants locaux
+
+| Composant | Technologie | Rôle |
+|---|---|---|
+| Base de données | PostgreSQL via Docker Compose | Stockage local de `hourly_line_stats` et `service_alerts` |
+| Script d'import | Python (`import_to_db.py`) | UPSERT du JSON agrégé vers PostgreSQL |
+| Frontend | Next.js avec TypeScript | Grille "pyramide horaire" V1 |
+| API | Routes Next.js (`/api/lines`, `/api/stats`) | Interrogation de PostgreSQL |
+
+### Pipeline local
+
+```
+aggregated_demo.json → import_to_db.py → PostgreSQL (Docker) → Next.js API → Grille V1
+```
+
+Ce schéma reproduit fidèlement le fonctionnement futur en production (Vercel + Neon/Supabase), permettant de valider le frontend et les requêtes SQL avant déploiement.
+
+### Schéma SQL local
+
+Le fichier `db/init.sql` crée automatiquement les tables au démarrage de Docker Compose :
+
+- **`hourly_line_stats`** : clé primaire composite `(service_date, line_id, direction_id, hour_slot)` pour UPSERT sans doublons.
+- **`service_alerts`** : alertes avec `alert_id` en clé primaire, `affected_lines` en tableau de texte.
+
 ## Plan de démarrage concret
 
 1. **Semaine 1–2** : Laisser la collecte tourner sur 2–3 lignes contrastées (ex. C3 ou C13 chronobus + un tramway) pendant quelques jours. Vérifier la qualité des identifiants `trip_id` / `vehicle_id` dans les flux DataGrandLyon.
