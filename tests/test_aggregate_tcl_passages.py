@@ -1,10 +1,13 @@
 import io
 import json
+import sys
+import tarfile
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts.aggregate_tcl_passages import (
     aggregate_by_hour,
@@ -14,6 +17,8 @@ from scripts.aggregate_tcl_passages import (
     display_results,
     iter_snapshots,
     status_color_for_duration_delta,
+    main,
+    move_processed_archives,
 )
 
 
@@ -82,6 +87,7 @@ class SnapshotIterationTests(unittest.TestCase):
                 self.assertEqual([row["delaipassage"] for row in store], ["4 min"])
 
             self.assertEqual(list(work_dir.iterdir()), [])
+
 
     def test_journey_duration_uses_numeric_terminal_delays_before_proche(self):
         passages = [
@@ -594,6 +600,144 @@ class TripJourneyAggregationTests(unittest.TestCase):
         self.assertEqual(journeys[0]["vehicle_label"], "BUS-17")
         self.assertEqual(journeys[0]["trip_id"], "trip-1")
         self.assertIsNone(journeys[0]["effective_duration_sec"])
+
+
+class SnapshotArchiveTests(unittest.TestCase):
+    def _create_archive(self, archive_path: Path, snapshot: dict) -> None:
+        content = json.dumps(snapshot).encode("utf-8")
+        with tarfile.open(archive_path, "w:gz") as archive:
+            member = tarfile.TarInfo("20261120T080000.000000Z.json")
+            member.size = len(content)
+            archive.addfile(member, io.BytesIO(content))
+
+    def test_main_aggregates_archive_and_moves_it_after_success(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            archive_path = data_dir / "2026-11-20.tar.gz"
+            self._create_archive(archive_path, {"values": [{
+                "ligne": "31",
+                "direction": "Vieux Lyon",
+                "coursetheorique": "trip-1",
+                "id": "stop-1",
+                "heurepassage": "2026-11-20 08:00:00",
+                "delaipassage": "0 min",
+            }]})
+            output_path = root / "aggregate.json"
+
+            with patch.object(sys, "argv", [
+                "aggregate_tcl_passages.py",
+                "--data-dir", str(data_dir),
+                "--gtfs-dir", str(root / "missing-gtfs"),
+                "--output", str(output_path),
+            ]), redirect_stdout(io.StringIO()):
+                result = main()
+
+            self.assertEqual(result, 0)
+            self.assertTrue(output_path.is_file())
+            self.assertFalse(archive_path.exists())
+            self.assertTrue((data_dir / "processed_archives" / archive_path.name).is_file())
+            aggregate = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertEqual(aggregate["source_window"]["snapshots_count"], 1)
+            self.assertEqual(aggregate["hourly_line_stats"][0]["line_id"], "31")
+
+    def test_main_supports_separate_input_and_output_directories(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_dir = root / "incoming"
+            input_dir.mkdir()
+            archive_path = input_dir / "2026-11-20.tar.gz"
+            self._create_archive(archive_path, {"values": [{
+                "ligne": "31",
+                "direction": "Vieux Lyon",
+                "coursetheorique": "trip-1",
+                "id": "stop-1",
+                "heurepassage": "2026-11-20 08:00:00",
+                "delaipassage": "0 min",
+            }]})
+            output_dir = root / "aggregates"
+            output_path = output_dir / "aggregated_tcl_passages.json"
+
+            with patch.object(sys, "argv", [
+                "aggregate_tcl_passages.py",
+                "--input-dir", str(input_dir),
+                "--output-dir", str(output_dir),
+                "--gtfs-dir", str(root / "missing-gtfs"),
+            ]), redirect_stdout(io.StringIO()):
+                result = main()
+
+            self.assertEqual(result, 0)
+            self.assertTrue(output_path.is_file())
+            self.assertFalse(archive_path.exists())
+            self.assertTrue((input_dir / "processed_archives" / archive_path.name).is_file())
+
+    def test_failed_aggregation_leaves_archive_in_place(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            archive_path = data_dir / "2026-11-20.tar.gz"
+            self._create_archive(archive_path, {"values": []})
+
+            with patch.object(sys, "argv", [
+                "aggregate_tcl_passages.py",
+                "--data-dir", str(data_dir),
+                "--gtfs-dir", str(root / "missing-gtfs"),
+                "--output", str(root / "aggregate.json"),
+            ]), redirect_stdout(io.StringIO()):
+                result = main()
+
+            self.assertEqual(result, 1)
+            self.assertTrue(archive_path.is_file())
+            self.assertFalse((data_dir / "processed_archives").exists())
+
+    def test_line_filtered_aggregation_keeps_complete_source_archive(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            archive_path = data_dir / "2026-11-20.tar.gz"
+            self._create_archive(archive_path, {"values": [{
+                "ligne": "31",
+                "direction": "Vieux Lyon",
+                "coursetheorique": "trip-1",
+                "id": "stop-1",
+                "heurepassage": "2026-11-20 08:00:00",
+                "delaipassage": "0 min",
+            }]})
+
+            with patch.object(sys, "argv", [
+                "aggregate_tcl_passages.py",
+                "--data-dir", str(data_dir),
+                "--line", "31",
+                "--gtfs-dir", str(root / "missing-gtfs"),
+                "--output", str(root / "aggregate.json"),
+            ]), redirect_stdout(io.StringIO()):
+                result = main()
+
+            self.assertEqual(result, 0)
+            self.assertTrue(archive_path.is_file())
+            self.assertFalse((data_dir / "processed_archives").exists())
+
+    def test_archive_move_does_not_overwrite_existing_archive(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source_dir = root / "incoming"
+            destination_dir = root / "processed_archives"
+            source_dir.mkdir()
+            destination_dir.mkdir()
+            source = source_dir / "2026-11-20.tar.gz"
+            existing = destination_dir / source.name
+            source.write_bytes(b"new archive")
+            existing.write_bytes(b"previous archive")
+
+            moved = move_processed_archives([source], destination_dir)
+
+            self.assertEqual(moved, [destination_dir / "2026-11-20.1.tar.gz"])
+            self.assertFalse(source.exists())
+            self.assertEqual(existing.read_bytes(), b"previous archive")
+            self.assertEqual(moved[0].read_bytes(), b"new archive")
 
 
 if __name__ == "__main__":

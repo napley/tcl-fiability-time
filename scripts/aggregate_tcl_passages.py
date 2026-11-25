@@ -13,15 +13,17 @@ Flux de transformation :
   5. Export JSON prêt pour insertion en base de données
 
 Usage :
-    python3 scripts/aggregate_tcl_passages.py [--data-dir data] [--line T4] [--gtfs-username USER] [--gtfs-password PASS]
+    python3 scripts/aggregate_tcl_passages.py [--input-dir data] [--output-dir data] [--line T4]
 """
 
 import argparse
+import io
 import json
 import os
 import sqlite3
 import statistics
 import sys
+import tarfile
 import tempfile
 import time
 from collections import defaultdict
@@ -139,16 +141,87 @@ def find_snapshot_files(data_dir: Path) -> list[Path]:
     )
 
 
-def iter_snapshots(data_dir: Path) -> Iterator[dict]:
-    """Parcourt récursivement les instantanés JSON sans tous les garder en mémoire."""
+def find_snapshot_archives(data_dir: Path, processed_archive_dir: Path) -> list[Path]:
+    """Recherche les archives non traitées en excluant le sous-dossier d'archivage."""
+    processed_archive_dir = processed_archive_dir.resolve()
+    archives = []
+    for path in data_dir.rglob("*.tar.gz"):
+        try:
+            path.resolve().relative_to(processed_archive_dir)
+        except ValueError:
+            archives.append(path)
+    return sorted(archives)
+
+
+def count_archived_snapshots(archive_path: Path) -> int:
+    """Compte les instantanés horodatés sans extraire l'archive."""
+    with tarfile.open(archive_path, "r:gz") as archive:
+        return sum(
+            1
+            for member in archive.getmembers()
+            if member.isfile() and parse_snapshot_date(Path(member.name).name) is not None
+        )
+
+
+def move_processed_archives(archives: Iterable[Path], destination_dir: Path) -> list[Path]:
+    """Déplace les archives sans écraser un fichier existant et restaure en cas d'échec."""
+    archive_paths = list(archives)
+    if not archive_paths:
+        return []
+
+    destination_dir.mkdir(parents=True, exist_ok=True)
+    destinations = []
+    reserved = set()
+    for archive_path in archive_paths:
+        destination = destination_dir / archive_path.name
+        suffix = ".tar.gz"
+        base_name = archive_path.name[:-len(suffix)]
+        counter = 1
+        while destination.exists() or destination in reserved:
+            destination = destination_dir / f"{base_name}.{counter}{suffix}"
+            counter += 1
+        destinations.append(destination)
+        reserved.add(destination)
+
+    moved = []
+    try:
+        for source, destination in zip(archive_paths, destinations):
+            source.rename(destination)
+            moved.append((source, destination))
+    except OSError:
+        for source, destination in reversed(moved):
+            try:
+                destination.rename(source)
+            except OSError as rollback_error:
+                print(
+                    f"⚠ Impossible de restaurer {source} après l'échec du déplacement : "
+                    f"{rollback_error}",
+                    file=sys.stderr,
+                )
+        raise
+
+    return destinations
+
+
+def iter_snapshots(
+    data_dir: Path,
+    archive_snapshot_counts: dict[Path, int] | None = None,
+) -> Iterator[dict]:
+    """Lit les instantanés JSON horodatés du disque et des archives tar.gz."""
     snapshots_count = 0
     json_files = find_snapshot_files(data_dir)
+    archive_snapshot_counts = archive_snapshot_counts or {}
+    archive_files = sorted(archive_snapshot_counts)
+    total_sources = len(json_files) + sum(archive_snapshot_counts.values())
 
-    if not json_files:
+    if not total_sources:
         print(f"Aucun fichier JSON trouvé dans {data_dir}")
         return
 
-    print(f"Chargement de {len(json_files)} instantanés depuis {data_dir}...")
+    print(
+        f"Chargement de {len(json_files)} fichiers JSON et "
+        f"{sum(archive_snapshot_counts.values())} instantanés archivés depuis {data_dir}..."
+    )
 
     for file_index, json_file in enumerate(json_files, start=1):
         try:
@@ -171,6 +244,31 @@ def iter_snapshots(data_dir: Path) -> Iterator[dict]:
             print(f"  ⚠ Erreur lors de la lecture de {json_file.name}: {e}")
         if file_index % 100 == 0:
             print(f"  … {file_index}/{len(json_files)} instantanés lus")
+
+    for archive_path in archive_files:
+        try:
+            with tarfile.open(archive_path, "r:gz") as archive:
+                for member in archive.getmembers():
+                    if not member.isfile():
+                        continue
+                    snapshot_time = parse_snapshot_date(Path(member.name).name)
+                    if snapshot_time is None:
+                        continue
+                    snapshot_file = archive.extractfile(member)
+                    if snapshot_file is None:
+                        raise ValueError(f"Impossible de lire {member.name} dans {archive_path}")
+                    with io.TextIOWrapper(snapshot_file, encoding="utf-8") as source:
+                        data = json.load(source)
+                    if not isinstance(data, dict) or not isinstance(data.get("values"), list):
+                        raise ValueError(f"Format d'instantané invalide : {archive_path}:{member.name}")
+                    for passage in data["values"]:
+                        if not isinstance(passage, dict):
+                            continue
+                        passage["_snapshot_time"] = snapshot_time
+                        snapshots_count += 1
+                        yield passage
+        except Exception as error:
+            raise ValueError(f"Erreur de lecture de l'archive {archive_path}: {error}") from error
 
     print(f"  → {snapshots_count} passages chargés au total")
 
@@ -1081,10 +1179,15 @@ def main():
         description="Agrège les instantanés bruts TCL en statistiques horaires"
     )
     parser.add_argument(
+        "--input-dir",
         "--data-dir",
+        dest="input_dir",
         type=Path,
         default=PROJECT_ROOT / "data",
-        help="Répertoire des instantanés JSON (défaut: data)",
+        help=(
+            "Répertoire source des instantanés JSON et archives .tar.gz "
+            "(alias historique: --data-dir; défaut: data)"
+        ),
     )
     parser.add_argument(
         "--line",
@@ -1093,10 +1196,16 @@ def main():
         help="Filtrer par ligne (ex: T4, C3). Par défaut: toutes les lignes.",
     )
     parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=PROJECT_ROOT / "data",
+        help="Répertoire de sortie de l'agrégat JSON (défaut: data)",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
-        default=PROJECT_ROOT / "data" / "aggregated_tcl_passages.json",
-        help="Fichier JSON de sortie (défaut: data/aggregated_tcl_passages.json)",
+        default=None,
+        help="Chemin complet du fichier JSON; remplace --output-dir/nom de fichier par défaut",
     )
     parser.add_argument(
         "--gtfs-dir",
@@ -1123,6 +1232,12 @@ def main():
     )
 
     args = parser.parse_args()
+    args.output = args.output or args.output_dir / "aggregated_tcl_passages.json"
+    try:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        print(f"❌ Impossible de créer le répertoire de sortie {args.output.parent}: {error}", file=sys.stderr)
+        return 1
 
     print("="*70)
     print("AGRÉGATION DES DONNÉES TCL")
@@ -1163,26 +1278,46 @@ def main():
 
     # Étape 1: Charger les données brutes
     print("ÉTAPE 1 : Chargement des instantanés bruts")
-    print(f"   Répertoire : {args.data_dir}")
-    json_files = find_snapshot_files(args.data_dir)
-    if not json_files:
-        print("❌ Aucune donnée chargée. Vérifiez le répertoire --data-dir.")
-        sys.exit(1)
+    print(f"   Répertoire d'entrée : {args.input_dir}")
+    print(f"   Répertoire de sortie : {args.output.parent}")
+    processed_archive_dir = args.input_dir / "processed_archives"
+    try:
+        json_files = find_snapshot_files(args.input_dir)
+        archive_snapshot_counts = {}
+        for archive_path in find_snapshot_archives(args.input_dir, processed_archive_dir):
+            snapshot_count = count_archived_snapshots(archive_path)
+            if snapshot_count:
+                archive_snapshot_counts[archive_path] = snapshot_count
+            else:
+                print(f"  ⚠ Aucun instantané horodaté dans {archive_path}; archive conservée")
+    except (OSError, tarfile.TarError, EOFError) as error:
+        print(f"❌ Impossible de lire les archives de données : {error}", file=sys.stderr)
+        return 1
+
+    if not json_files and not archive_snapshot_counts:
+        print("❌ Aucune donnée chargée. Vérifiez le répertoire --input-dir.")
+        return 1
     # Étape 2: Agrégation
     print("\nÉTAPE 2 : Agrégation par créneau horaire")
     if args.line:
         print(f"   Filtre : ligne {args.line}")
     aggregation_started = time.perf_counter()
-    with deduplicate_passages_on_disk(
-        iter_snapshots(args.data_dir), args.output.parent, line_filter=args.line
-    ) as deduplicated:
-        stats_list, parsing_stats, trip_journeys = aggregate_by_hour(
-            deduplicated,
-            args.line,
-            gtfs=gtfs,
-            raw_passages_count=deduplicated.raw_passages_count,
-            already_deduplicated=True,
-        )
+    try:
+        with deduplicate_passages_on_disk(
+            iter_snapshots(args.input_dir, archive_snapshot_counts),
+            args.output.parent,
+            line_filter=args.line,
+        ) as deduplicated:
+            stats_list, parsing_stats, trip_journeys = aggregate_by_hour(
+                deduplicated,
+                args.line,
+                gtfs=gtfs,
+                raw_passages_count=deduplicated.raw_passages_count,
+                already_deduplicated=True,
+            )
+    except (OSError, ValueError, tarfile.TarError, EOFError) as error:
+        print(f"❌ L'agrégation a échoué; les archives sont conservées : {error}", file=sys.stderr)
+        return 1
     aggregation_elapsed_sec = round(time.perf_counter() - aggregation_started, 3)
     if not parsing_stats["raw_passages_count"] or not stats_list:
         print("❌ Aucune statistique exploitable; le fichier de sortie est conservé.", file=sys.stderr)
@@ -1209,7 +1344,7 @@ def main():
         "gtfs_available": bool(gtfs),
         "hour_assignment": "gtfs_departure" if gtfs else "first_observation_fallback",
         "aggregation_elapsed_sec": aggregation_elapsed_sec,
-        "snapshots_count": len(json_files),
+        "snapshots_count": len(json_files) + sum(archive_snapshot_counts.values()),
         "raw_passages_count": parsing_stats["raw_passages_count"],
         "valid_delays_count": parsing_stats["valid_delays_count"],
         "ignored_passages_count": parsing_stats["ignored_passages_count"],
@@ -1285,6 +1420,26 @@ def main():
     print("\nÉTAPE 7 : Export JSON")
     export_json(stats_list, args.output, source_window, service_alerts_list, trip_journeys)
 
+    if archive_snapshot_counts:
+        if args.line:
+            print(
+                "⚠ Archives conservées dans le répertoire source : le filtre --line "
+                "ne traite qu'une partie des données."
+            )
+        else:
+            try:
+                moved_archives = move_processed_archives(
+                    archive_snapshot_counts,
+                    processed_archive_dir,
+                )
+                print(f"✓ {len(moved_archives)} archive(s) déplacée(s) dans {processed_archive_dir}")
+            except OSError as error:
+                print(
+                    f"❌ L'agrégat est écrit, mais les archives n'ont pas pu être déplacées : {error}",
+                    file=sys.stderr,
+                )
+                return 1
+
     print("\n" + "="*70)
     print("Flux de transformation résumé :")
     print("="*70)
@@ -1330,7 +1485,8 @@ def main():
     print("  [Tables hourly_line_stats et trip_journeys]")
     print(f"  Durée lecture/dédoublonnage/agrégation : {aggregation_elapsed_sec:.1f} s")
     print()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

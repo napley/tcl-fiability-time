@@ -122,7 +122,7 @@ Le script `scripts/aggregate_tcl_passages.py` transforme les instantanés bruts 
 
 ### Étapes du traitement
 
-1. **Chargement** — Recherche récursive des fichiers JSON d’instantanés horodatés dans le répertoire fourni et ses sous-dossiers. Les archives `.tar.gz` doivent être extraites au préalable; les exports agrégés ne sont pas lus comme des sources.
+1. **Chargement** — Recherche récursive des fichiers JSON d’instantanés horodatés et lecture directe des membres `.tar.gz`, sans extraction intermédiaire. Les exports agrégés ne sont pas lus comme des sources.
 2. **Dédoublonnage** — Une base SQLite temporaire conserve le relevé le plus récent par passage (date, ligne, direction, course, arrêt et heure), sans charger tous les relevés en mémoire.
 3. **Parsing** — `delaipassage` accepte les délais en minutes et `Proche`; les valeurs qui représentent une heure (`23h34`) ou qui sont invalides sont ignorées pour les calculs de retard.
 4. **Rapprochement GTFS** — Les courses sont rattachées à leur départ planifié au terminus; les passages après minuit sont affectés au bon jour de service. Sans GTFS, une première observation par course sert de repli, sauf avec `--require-gtfs`.
@@ -156,17 +156,20 @@ python3 scripts/aggregate_tcl_passages.py
 # Une ligne spécifique
 python3 scripts/aggregate_tcl_passages.py --line T4
 
-# Autre répertoire de données
-python3 scripts/aggregate_tcl_passages.py --data-dir data/tcl-passages
-
-# Archives déjà extraites, avec GTFS obligatoire et export séparé
+# Dossiers d'entrée et de sortie personnalisés
 python3 scripts/aggregate_tcl_passages.py \
-  --data-dir data/imported_snapshots_nov20_24 \
+  --input-dir data/tcl-passages \
+  --output-dir data/aggregates
+
+# Archives `.tar.gz` traitées directement, avec GTFS obligatoire et nom d'export personnalisé
+python3 scripts/aggregate_tcl_passages.py \
+  --input-dir data/tcl-passages \
+  --output-dir data/aggregates \
   --gtfs-dir data/gtfs --require-gtfs \
-  --output data/aggregated_tcl_passages_complete.json
+  --output data/aggregates/aggregated_tcl_passages_complete.json
 ```
 
-Le résultat est exporté atomiquement dans `data/aggregated_tcl_passages.json` par défaut. Les métadonnées indiquent les dates/lignes couvertes, la couverture des durées et les temps de traitement. Un export marqué complet signifie que tous les instantanés trouvés sous le répertoire indiqué ont été traités; il ne prouve pas qu’aucun instantané source ne manque. Les sources ne sont jamais modifiées et la sortie existante n’est remplacée qu’une fois le nouvel export prêt.
+`--input-dir` choisit le répertoire source (l’ancien `--data-dir` reste accepté). `--output-dir` choisit où écrire `aggregated_tcl_passages.json`; `--output` permet de préciser un chemin complet et un nom de fichier. Par défaut, les deux dossiers sont `data/`. Après un export complet réussi, les archives `.tar.gz` traitées sont déplacées dans `<input-dir>/processed_archives/`; elles ne sont donc pas retraitées au prochain lancement. Si l’agrégation échoue, elles restent à leur emplacement. Avec `--line`, elles restent également en place, car le filtre ne traite qu’une partie de leur contenu. Les fichiers JSON bruts ne sont pas déplacés. Les métadonnées indiquent les dates/lignes couvertes, la couverture des durées et les temps de traitement. Un export marqué complet signifie que tous les instantanés trouvés sous le répertoire indiqué ont été traités; il ne prouve pas qu’aucun instantané source ne manque.
 
 ### Format JSON exporté
 
@@ -263,19 +266,19 @@ L’estimation utilise les retards aux terminus; ce n’est pas une durée mesur
 
 La grille dimensionne les barres observées avec `trip_count`. Si aucune observation n’existe, elle affiche à la place le volume GTFS prévu, en gris et avec le libellé « prévu »; elle ne lui attribue pas une couleur de fiabilité.
 
-## Base de données locale (Docker)
+## Base de données locale (Compose)
 
-Pour tester le pipeline complet localement avant déploiement, le projet inclut un environnement PostgreSQL via Docker Compose.
+Pour tester le pipeline complet localement avant déploiement, le projet inclut PostgreSQL et Next.js dans un environnement Compose. Le `Makefile` utilise `podman compose` par défaut; pour Docker, préfixez une commande Make par `COMPOSE='docker compose'`.
 
 ### Prérequis
 
-- Docker et Docker Compose installés sur la machine locale.
+- Podman avec un fournisseur Compose, ou Docker Compose.
 
 ### Démarrage
 
 ```bash
 cp .env.example .env
-docker compose up --build -d
+make up
 ```
 
 Cela lance PostgreSQL 16 sur le port `5432` et Next.js sur `http://localhost:3000`. PostgreSQL conserve ses données dans un volume nommé. Le schéma SQL (`postgres/init.sql`) est appliqué automatiquement à la première initialisation, créant les tables :
@@ -287,10 +290,10 @@ Cela lance PostgreSQL 16 sur le port `5432` et Next.js sur `http://localhost:300
 ### Arrêt et nettoyage
 
 ```bash
-docker compose down          # Arrêter les conteneurs (données conservées)
+make down                    # Arrêter les conteneurs (données conservées)
 ```
 
-N’ajoutez `-v` à `docker compose down` que si vous voulez explicitement supprimer les données persistées de PostgreSQL.
+Cette commande conserve le volume PostgreSQL. N’utilisez pas `down -v` sauf si vous souhaitez explicitement supprimer les données persistées.
 
 ### Configuration
 
@@ -306,14 +309,12 @@ Ces valeurs sont des paramètres locaux de développement, pas des secrets de pr
 
 ## Import dans la base de données
 
-Installez le pilote PostgreSQL Python dans un environnement virtuel une fois, puis générez le JSON agrégé si nécessaire et importez-le depuis l’hôte :
+Installez les dépendances dans `.venv` et sous `frontend/`, puis générez le JSON agrégé si nécessaire et importez-le depuis l’hôte :
 
 ```bash
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -r requirements.txt
-python3 scripts/aggregate_tcl_passages.py
-python3 scripts/import_to_db.py
+make install
+make aggregate
+make import
 ```
 
 Par défaut, l’importeur lit `data/aggregated_tcl_passages.json`. Pour importer un ancien agrégat ou un autre fichier, utilisez `python3 scripts/import_to_db.py --file chemin/vers/fichier.json`. Il valide le contrat JSON avant la transaction, puis met à jour les statistiques, alertes et courses. Pour un export marqué `is_complete_aggregation`, il remplace aussi les statistiques et courses de chaque couple date/ligne couvert afin de supprimer les anciennes fiches obsolètes; les autres périmètres et les alertes non présentes restent intacts. `--keep-existing-scope` désactive ce remplacement; `--replace-scope` le force pour un ancien agrégat.
@@ -331,7 +332,7 @@ Le frontend est une application Next.js avec TypeScript et App Router. Elle affi
 ### Démarrage
 
 ```bash
-docker compose up --build -d
+make up
 ```
 
 L’application est accessible sur `http://localhost:3000`. Le conteneur frontend attend que PostgreSQL soit sain avant de démarrer. Les sources de `frontend/` sont montées pour permettre le rechargement à chaud.
@@ -367,21 +368,9 @@ La durée effective complète est estimée depuis les retards aux terminus; elle
 Le démarrage local de PostgreSQL et du frontend, ainsi que l’import des données agrégées, sont disponibles.
 
 ```bash
-# 1. Lancer PostgreSQL et Next.js
-docker compose up --build -d
-
-# 2. Agréger les données brutes
-python3 scripts/aggregate_tcl_passages.py
-
-# 3. Créer l'environnement virtuel et installer le pilote (une seule fois)
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -r requirements.txt
-# 4. Importer dans PostgreSQL
-python3 scripts/import_to_db.py
-
-# 5. Ouvrir le tableau de bord
-# http://localhost:3000
+make up        # Démarrer PostgreSQL et Next.js
+make pipeline  # Agréger les données, puis les importer dans PostgreSQL
+make down      # Arrêter les conteneurs sans supprimer les données
 ```
 
-Le frontend interroge PostgreSQL via les routes API Next.js. Pour vérifier le démarrage des conteneurs, utilisez `docker compose ps` et consultez les journaux avec `docker compose logs frontend db`.
+Le frontend est accessible sur `http://localhost:3000`. `make help` liste toutes les cibles disponibles : collecte, agrégation/import, tests Python, vérifications Next.js, configuration Compose, état et journaux. Les arguments des scripts sont transmissibles, par exemple `make aggregate AGGREGATE_ARGS="--line 115"` ou `make import IMPORT_ARGS="--file data/mon_agregat.json"`. Pour Docker au lieu du Podman par défaut, utilisez `make COMPOSE='docker compose' up`.

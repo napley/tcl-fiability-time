@@ -295,7 +295,7 @@ Importée depuis `stops.txt` du GTFS statique. Met à jour hebdomadaire ou mensu
 
 Quand l’agrégation/import seront automatisés, un batch pourra s’exécuter vers 2h–3h du matin (cron ou systemd timer) :
 
-1. **Extraire les archives `.tar.gz`** de la journée écoulée depuis `data/tcl-passages/`.
+1. **Traiter les archives `.tar.gz`** de la journée écoulée directement avec l’agrégateur; après un export complet réussi, déplacer les archives dans `data/processed_archives/` pour éviter de les retraiter.
 2. **Parser `delaipassage`** : gérer les délais en minutes, `Proche` et les valeurs représentant une heure (`"23h34"`, à ignorer).
 3. **Charger le GTFS statique** (`trips.txt`) pour mapper chaque `trip_id` (champ `coursetheorique`) vers son heure de départ théorique au terminus.
 4. **Classer chaque passage** dans le créneau horaire de son heure de départ théorique (`hour_slot`).

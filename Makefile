@@ -1,0 +1,107 @@
+.DEFAULT_GOAL := help
+
+PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
+PYTHON_BOOTSTRAP ?= python3
+NPM ?= npm
+COMPOSE ?= podman compose
+
+COLLECT_ARGS ?=
+AGGREGATE_ARGS ?=
+IMPORT_ARGS ?=
+
+.PHONY: help install collect aggregate import pipeline test frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-config up down status logs logs-db logs-frontend db-shell
+
+help:
+	@printf '%s\n' \
+	  'Usage: make <target> [VARIABLE=value]' \
+	  '' \
+	  'Setup and data:' \
+	  '  install             Create .venv and install Python/frontend dependencies' \
+	  '  collect             Collect live TCL snapshots (COLLECT_ARGS="...")' \
+	  '  aggregate           Aggregate JSON/.tar.gz (AGGREGATE_ARGS accepts --input-dir/--output-dir)' \
+	  '  import              Import the aggregate into PostgreSQL (IMPORT_ARGS="...")' \
+	  '  pipeline            Run aggregate followed by import' \
+	  '  test                Run the Python unit tests' \
+	  '' \
+	  'Frontend:' \
+	  '  frontend-install    Install frontend dependencies' \
+	  '  frontend-dev        Run Next.js on the host' \
+	  '  frontend-lint       Run ESLint' \
+	  '  frontend-typecheck  Run the TypeScript check' \
+	  '  frontend-build      Build the Next.js application' \
+	  '  frontend-check      Run lint, typecheck, and build' \
+	  '  check               Run Python tests and frontend checks' \
+	  '' \
+	  'Compose (default: podman compose; override with COMPOSE="docker compose"):' \
+	  '  compose-config      Validate the Compose configuration' \
+	  '  up                  Build and start PostgreSQL and Next.js' \
+	  '  down                Stop services without deleting persistent data' \
+	  '  status              Show service status' \
+	  '  logs                Follow all service logs' \
+	  '  logs-db             Follow PostgreSQL logs' \
+	  '  logs-frontend       Follow Next.js logs' \
+	  '  db-shell            Open a PostgreSQL shell in the db container'
+
+install:
+	$(PYTHON_BOOTSTRAP) -m venv .venv
+	./.venv/bin/python -m pip install -r requirements.txt
+	$(NPM) ci --prefix frontend
+
+collect:
+	$(PYTHON) scripts/collect_tcl_passages.py $(COLLECT_ARGS)
+
+aggregate:
+	$(PYTHON) scripts/aggregate_tcl_passages.py $(AGGREGATE_ARGS)
+
+import:
+	$(PYTHON) scripts/import_to_db.py $(IMPORT_ARGS)
+
+pipeline:
+	$(PYTHON) scripts/aggregate_tcl_passages.py $(AGGREGATE_ARGS)
+	$(PYTHON) scripts/import_to_db.py $(IMPORT_ARGS)
+
+test:
+	$(PYTHON) -m unittest discover -v
+
+frontend-install:
+	$(NPM) ci --prefix frontend
+
+frontend-dev:
+	$(NPM) --prefix frontend run dev
+
+frontend-lint:
+	$(NPM) --prefix frontend run lint
+
+frontend-typecheck:
+	$(NPM) --prefix frontend run typecheck
+
+frontend-build:
+	$(NPM) --prefix frontend run build
+
+frontend-check: frontend-lint frontend-typecheck frontend-build
+
+check: test frontend-check
+
+compose-config:
+	$(COMPOSE) config
+
+up: compose-config
+	$(COMPOSE) up --build -d
+
+down:
+	$(COMPOSE) down
+
+status:
+	$(COMPOSE) ps
+
+logs:
+	$(COMPOSE) logs -f
+
+logs-db:
+	$(COMPOSE) logs -f db
+
+logs-frontend:
+	$(COMPOSE) logs -f frontend
+
+db-shell:
+	$(COMPOSE) exec db sh -lc 'exec psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'

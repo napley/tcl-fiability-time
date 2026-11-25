@@ -17,6 +17,7 @@ tcl-fiability-time/
 ├── .gitignore                        # Exclut data/, .env, node_modules/ et .next/
 ├── data/                             # Instantanés JSON bruts (ignorés par Git)
 │   ├── **/20261121T*.json            # Instantanés horodatés, y compris extraits
+│   ├── processed_archives/           # Archives .tar.gz déjà agrégées
 │   ├── aggregated_tcl_passages.json  # Export agrégé prêt pour PostgreSQL
 │   └── alerts_archive/               # Archives historiques des alertes
 ├── scripts/
@@ -154,7 +155,7 @@ Le script `scripts/aggregate_tcl_passages.py` transforme les instantanés bruts 
 
 ### Étapes du traitement
 
-1. **Chargement** — Recherche récursive des instantanés JSON horodatés; extraire d’abord les archives `.tar.gz`.
+1. **Chargement** — Recherche récursive des instantanés JSON horodatés et lecture directe des membres `.tar.gz`, sans extraction intermédiaire.
 2. **Dédoublonnage** — SQLite temporaire garde la dernière observation de chaque passage sans charger toute la collection en mémoire.
 3. **Parsing** — Les délais en minutes et `Proche` sont calculés; les heures (`23h34`) et les valeurs invalides ne deviennent pas des retards.
 4. **Rapprochement GTFS** — Affectation des observations au départ planifié, y compris autour de minuit; sans GTFS, une première observation par course sert de repli, sauf avec `--require-gtfs`.
@@ -168,14 +169,18 @@ Le script utilise le GTFS statique TCL pour classer chaque course à son **heure
 
 Sans GTFS, le script utilise l’heure de la première observation comme approximation unique par course. Préférer `--require-gtfs` pour interrompre le traitement plutôt que d’écrire un agrégat approximatif.
 
-Exemple pour traiter un répertoire d’instantanés extraits sans remplacer l’export par défaut :
+Les options `--input-dir` et `--output-dir` définissent respectivement les dossiers des sources et de l’export. L’ancien nom `--data-dir` reste accepté en alias; `--output` permet toujours de choisir un chemin de fichier exact.
+
+Exemple pour traiter les archives d’un répertoire et écrire l’agrégat dans un autre :
 
 ```bash
 python3 scripts/aggregate_tcl_passages.py \
-  --data-dir data/imported_snapshots_nov20_24 \
-  --gtfs-dir data/gtfs --require-gtfs \
-  --output data/aggregated_tcl_passages_complete.json
+  --input-dir data/tcl-passages \
+  --output-dir data/aggregates \
+  --gtfs-dir data/gtfs --require-gtfs
 ```
+
+Par défaut, les deux dossiers sont `data/`; l’agrégat prend le nom `aggregated_tcl_passages.json` dans le dossier de sortie. Après un export complet réussi, les archives `.tar.gz` traitées sont déplacées dans `<input-dir>/processed_archives/`. Elles restent en place si l’agrégation échoue ou si `--line` limite le traitement à une ligne; les fichiers JSON bruts ne sont pas déplacés.
 
 ### GTFS statique — `scripts/gtfs_loader.py`
 
@@ -202,7 +207,7 @@ Fonctions principales :
 
 ### Format JSON exporté
 
-Le résultat est exporté atomiquement dans `data/aggregated_tcl_passages.json` par défaut, avec la structure :
+Le résultat est exporté atomiquement dans `aggregated_tcl_passages.json` sous le dossier `--output-dir` (par défaut `data/`), ou au chemin fourni par `--output`, avec la structure :
 
 ```json
 {
