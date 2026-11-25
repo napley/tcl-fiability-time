@@ -22,7 +22,7 @@ import csv
 import io
 import os
 import zipfile
-from datetime import datetime
+from datetime import date
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
@@ -30,6 +30,21 @@ GTFS_URL = (
     "https://download.data.grandlyon.com/files/rdata/"
     "tcl_sytral.tcltheorique/GTFS_TCL.ZIP"
 )
+
+
+def parse_gtfs_time_seconds(value: str) -> int | None:
+    """Convert a GTFS HH:MM:SS time to seconds, allowing hours above 24."""
+    parts = value.split(":")
+    if len(parts) not in (2, 3):
+        return None
+    try:
+        hours, minutes = int(parts[0]), int(parts[1])
+        seconds = int(parts[2]) if len(parts) == 3 else 0
+    except ValueError:
+        return None
+    if hours < 0 or not 0 <= minutes < 60 or not 0 <= seconds < 60:
+        return None
+    return hours * 3600 + minutes * 60 + seconds
 
 
 def download_gtfs(gtfs_dir: Path, username: str, password: str) -> Path:
@@ -80,6 +95,36 @@ def parse_gtfs_csv(zip_file: zipfile.ZipFile, filename: str) -> list[dict]:
     except KeyError:
         print(f"  ⚠ Fichier {filename} non trouvé dans le GTFS")
         return []
+
+
+def get_active_service_ids(gtfs: dict, service_date: str | date) -> set[str]:
+    """Return GTFS services running on a calendar date, including exceptions."""
+    target_date = date.fromisoformat(service_date) if isinstance(service_date, str) else service_date
+    date_key = target_date.strftime("%Y%m%d")
+    weekday = target_date.strftime("%A").lower()
+    active_services = set()
+
+    for service in gtfs.get("calendar", []):
+        service_id = service.get("service_id")
+        if (
+            service_id
+            and service.get("start_date", "") <= date_key <= service.get("end_date", "")
+            and service.get(weekday) == "1"
+        ):
+            active_services.add(service_id)
+
+    for exception in gtfs.get("calendar_dates", []):
+        if exception.get("date") != date_key:
+            continue
+        service_id = exception.get("service_id")
+        if not service_id:
+            continue
+        if exception.get("exception_type") == "1":
+            active_services.add(service_id)
+        elif exception.get("exception_type") == "2":
+            active_services.discard(service_id)
+
+    return active_services
 
 
 def load_gtfs(
@@ -135,18 +180,22 @@ def load_gtfs(
                         "service_id": row.get("service_id", ""),
                     }
 
-            # Parser stop_times.txt pour trouver l'heure de départ au premier arrêt
+            # Parser stop_times.txt pour retrouver le parcours complet de chaque course
             stop_times_raw = parse_gtfs_csv(zf, "stop_times.txt")
-            trip_first_stop: dict[str, dict] = {}
+            stop_times_by_trip: dict[str, list[dict]] = {}
             for row in stop_times_raw:
                 trip_id = row.get("trip_id", "")
-                stop_seq = int(row.get("stop_sequence", 999))
-                if trip_id and stop_seq == 1:
-                    trip_first_stop[trip_id] = {
-                        "stop_id": row.get("stop_id", ""),
-                        "departure_time": row.get("departure_time", ""),
+                try:
+                    stop_seq = int(row.get("stop_sequence", ""))
+                except ValueError:
+                    continue
+                if trip_id and row.get("stop_id"):
+                    stop_times_by_trip.setdefault(trip_id, []).append({
+                        "stop_id": row["stop_id"],
                         "arrival_time": row.get("arrival_time", ""),
-                    }
+                        "departure_time": row.get("departure_time", ""),
+                        "stop_sequence": stop_seq,
+                    })
 
             # Parser routes.txt pour la normalisation
             routes_raw = parse_gtfs_csv(zf, "routes.txt")
@@ -159,27 +208,60 @@ def load_gtfs(
                         "route_long_name": row.get("route_long_name", ""),
                     }
 
-            # Calculer les heures de départ théoriques
+            stops_raw = parse_gtfs_csv(zf, "stops.txt")
+            stops = {
+                row["stop_id"]: {"stop_name": row.get("stop_name", "")}
+                for row in stops_raw
+                if row.get("stop_id")
+            }
+            calendar = parse_gtfs_csv(zf, "calendar.txt")
+            calendar_dates = parse_gtfs_csv(zf, "calendar_dates.txt")
+
+            # Calculer les heures et durées théoriques de chaque course
+            trip_first_stop: dict[str, dict] = {}
+            trip_schedules: dict[str, dict] = {}
             trip_departure_hours: dict[str, int] = {}
-            for trip_id, first_stop in trip_first_stop.items():
-                time_str = first_stop.get("departure_time") or first_stop.get("arrival_time", "")
-                if time_str:
-                    try:
-                        # Format HH:MM:SS ou HH:MM
-                        dt = datetime.strptime(time_str, "%H:%M:%S")
-                        trip_departure_hours[trip_id] = dt.hour
-                    except ValueError:
-                        try:
-                            dt = datetime.strptime(time_str, "%H:%M")
-                            trip_departure_hours[trip_id] = dt.hour
-                        except ValueError:
-                            pass
+            for trip_id, trip_stops in stop_times_by_trip.items():
+                ordered_stops = sorted(trip_stops, key=lambda stop: stop["stop_sequence"])
+                first_stop = ordered_stops[0]
+                last_stop = ordered_stops[-1]
+                departure_time = first_stop.get("departure_time") or first_stop.get("arrival_time", "")
+                arrival_time = last_stop.get("arrival_time") or last_stop.get("departure_time", "")
+                departure_time_sec = parse_gtfs_time_seconds(departure_time)
+                arrival_time_sec = parse_gtfs_time_seconds(arrival_time)
+                if departure_time_sec is None:
+                    continue
+
+                trip_first_stop[trip_id] = {
+                    "stop_id": first_stop["stop_id"],
+                    "departure_time": departure_time,
+                    "arrival_time": first_stop.get("arrival_time", ""),
+                }
+                trip_departure_hours[trip_id] = (departure_time_sec // 3600) % 24
+
+                trip_info = trips.get(trip_id, {})
+                schedule = {
+                    "route_id": trip_info.get("route_id", ""),
+                    "direction_id": trip_info.get("direction_id", ""),
+                    "service_id": trip_info.get("service_id", ""),
+                    "first_stop_id": first_stop["stop_id"],
+                    "last_stop_id": last_stop["stop_id"],
+                    "departure_time_sec": departure_time_sec,
+                    "arrival_time_sec": arrival_time_sec,
+                    "scheduled_duration_sec": (
+                        arrival_time_sec - departure_time_sec
+                        if arrival_time_sec is not None and arrival_time_sec >= departure_time_sec
+                        else None
+                    ),
+                }
+                trip_schedules[trip_id] = schedule
 
             # Construire un index par suffixe pour matcher les courses des dates passées
             # Le suffixe (ex: 00201048 dans 550_T4A-1326T_00201048) est stable à travers
             # les horaires, même quand le trip_id complet change d'une semaine à l'autre.
             # Format: {route_id: {suffix: {direction_id: departure_hour}}}
             suffix_index: dict[str, dict[str, dict[str, int]]] = {}
+            trip_schedule_suffix_index: dict[str, dict[str, dict[str, dict]]] = {}
             for trip_id, trip_info in trips.items():
                 route_id = trip_info.get("route_id", "")
                 direction_id = trip_info.get("direction_id", "")
@@ -189,6 +271,11 @@ def load_gtfs(
                     hour = trip_departure_hours.get(trip_id)
                     if hour is not None:
                         suffix_index.setdefault(route_id, {}).setdefault(suffix, {})[direction_id] = hour
+                    schedule = trip_schedules.get(trip_id)
+                    if schedule is not None:
+                        trip_schedule_suffix_index.setdefault(route_id, {}).setdefault(suffix, {})[
+                            direction_id
+                        ] = schedule
 
     except zipfile.BadZipFile:
         print("  ⚠ Fichier GTFS corrompu")
@@ -199,9 +286,14 @@ def load_gtfs(
     return {
         "trips": trips,
         "trip_first_stop": trip_first_stop,
+        "trip_schedules": trip_schedules,
         "routes": routes,
+        "stops": stops,
+        "calendar": calendar,
+        "calendar_dates": calendar_dates,
         "trip_departure_hours": trip_departure_hours,
         "suffix_index": suffix_index,
+        "trip_schedule_suffix_index": trip_schedule_suffix_index,
     }
 
 

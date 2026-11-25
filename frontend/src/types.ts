@@ -1,0 +1,45 @@
+export interface LineOption {
+  line_id: string;
+}
+
+export interface ServiceAlert {
+  alert_id: string;
+  title: string;
+  cause: string;
+  severity: string;
+  starts_at: string | null;
+  ends_at: string | null;
+}
+
+export interface HourlyStat {
+  service_date: string;
+  line_id: string;
+  direction_id: string;
+  hour_slot: number;
+  trip_count: number;
+  scheduled_trip_count: number;
+  median_duration_delta_sec: number | null;
+  estimated_trip_count: number;
+  status_color: 'bleu' | 'vert' | 'orange' | 'rouge' | 'indisponible';
+  has_alert: boolean;
+  alert_label: string;
+  alerts: ServiceAlert[];
+}
+
+export interface TripJourney {
+  direction_id: string;
+  departure_time_sec: number | null;
+  scheduled_departure_time_sec: number | null;
+  effective_departure_time_sec: number | null;
+  scheduled_arrival_time_sec: number | null;
+  effective_arrival_time_sec: number | null;
+  trip_id: string;
+  vehicle_label: string;
+  start_stop_id: string | null;
+  end_stop_id: string | null;
+  scheduled_duration_sec: number | null;
+  effective_duration_sec: number | null;
+  duration_delta_sec: number | null;
+  start_delay_sec: number | null;
+  end_delay_sec: number | null;
+}

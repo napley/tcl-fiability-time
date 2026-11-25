@@ -1,0 +1,260 @@
+import unittest
+from datetime import date
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from scripts.import_to_db import database_config, import_rows, validate_data
+
+
+def sample_document():
+    return {
+        "generated_at": "2026-11-25T10:00:00+00:00",
+        "source_window": {"service_date": "2026-11-21"},
+        "hourly_line_stats": [
+            {
+                "service_date": "2026-11-21",
+                "line_id": "T4",
+                "direction_id": "0",
+                "hour_slot": 8,
+                "trip_count": 12,
+                "observation_count": 184,
+                "median_delay_sec": 145,
+                "p90_delay_sec": 310,
+                "on_time_ratio": 0.75,
+                "status_color": "vert",
+                "has_alert": True,
+                "alert_label": "Travaux",
+            }
+        ],
+        "service_alerts": [
+            {
+                "alert_id": "alert-1",
+                "starts_at": "2026-11-21 08:00:00",
+                "ends_at": "2026-11-21 09:00:00",
+                "cause": "travaux",
+                "title": "Travaux T4",
+                "affected_lines": ["T4"],
+                "severity": "SIGNIFICANT_DELAYS",
+            }
+        ],
+        "trip_journeys": [
+            {
+                "service_date": "2026-11-21",
+                "line_id": "T4",
+                "direction_id": "0",
+                "hour_slot": 8,
+                "departure_time_sec": 8 * 3600 + 5 * 60,
+                "trip_id": "trip-1",
+                "vehicle_label": "trip-1",
+                "start_stop_id": "start",
+                "end_stop_id": "end",
+                "scheduled_duration_sec": 2400,
+                "effective_duration_sec": 2700,
+                "duration_delta_sec": 300,
+                "start_delay_sec": 180,
+                "end_delay_sec": 480,
+            }
+        ],
+    }
+
+
+class ImportValidationTests(unittest.TestCase):
+    def test_validates_and_normalizes_aggregator_document(self):
+        stats, alerts, journeys = validate_data(sample_document())
+
+        self.assertEqual(len(stats), 1)
+        self.assertEqual(stats[0][0], date(2026, 11, 21))
+        self.assertEqual(stats[0][1:4], ("T4", "0", 8))
+        self.assertEqual(stats[0][-1], 0)
+        self.assertEqual(stats[0][10:12], (True, "Travaux"))
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0][0], "alert-1")
+        self.assertEqual(alerts[0][1].isoformat(sep=" "), "2026-11-21 08:00:00")
+        self.assertEqual(alerts[0][3:5], ("travaux", "Travaux T4"))
+        self.assertEqual(alerts[0][5:], (["T4"], "SIGNIFICANT_DELAYS"))
+        self.assertEqual(len(journeys), 1)
+        self.assertEqual(journeys[0][0:5], (date(2026, 11, 21), "T4", "0", 8, "trip-1"))
+        self.assertEqual(journeys[0][8:11], (2400, 2700, 300))
+        self.assertEqual(journeys[0][-1], 8 * 3600 + 5 * 60)
+
+    def test_accepts_duration_based_status_colors(self):
+        for color in ("bleu", "vert", "orange", "rouge", "indisponible"):
+            with self.subTest(color=color):
+                document = sample_document()
+                document["hourly_line_stats"][0]["status_color"] = color
+
+                stats, _, _ = validate_data(document)
+
+                self.assertEqual(stats[0][9], color)
+
+    def test_validates_scheduled_trip_count_and_rejects_negative_values(self):
+        document = sample_document()
+        document["hourly_line_stats"][0]["scheduled_trip_count"] = 4
+
+        stats, _, _ = validate_data(document)
+
+        self.assertEqual(stats[0][-1], 4)
+
+        document["hourly_line_stats"][0]["scheduled_trip_count"] = -1
+        with self.assertRaisesRegex(ValueError, "scheduled_trip_count"):
+            validate_data(document)
+
+    def test_allows_missing_optional_alert_collection(self):
+        document = sample_document()
+        del document["service_alerts"]
+
+        stats, alerts, journeys = validate_data(document)
+
+        self.assertEqual(len(stats), 1)
+        self.assertEqual(alerts, [])
+        self.assertEqual(len(journeys), 1)
+
+    def test_allows_missing_optional_journey_collection(self):
+        document = sample_document()
+        del document["trip_journeys"]
+
+        _, _, journeys = validate_data(document)
+
+        self.assertEqual(journeys, [])
+
+    def test_allows_journey_without_departure_time_for_older_aggregates(self):
+        document = sample_document()
+        del document["trip_journeys"][0]["departure_time_sec"]
+
+        _, _, journeys = validate_data(document)
+
+        self.assertIsNone(journeys[0][-1])
+
+    def test_rejects_inconsistent_trip_duration_delta(self):
+        document = sample_document()
+        document["trip_journeys"][0]["duration_delta_sec"] = 120
+
+        with self.assertRaisesRegex(ValueError, "duration_delta_sec"):
+            validate_data(document)
+
+    def test_rejects_negative_trip_departure_time(self):
+        document = sample_document()
+        document["trip_journeys"][0]["departure_time_sec"] = -1
+
+        with self.assertRaisesRegex(ValueError, "departure_time_sec"):
+            validate_data(document)
+
+    def test_rejects_duplicate_trip_journey_keys(self):
+        document = sample_document()
+        document["trip_journeys"].append(document["trip_journeys"][0].copy())
+
+        with self.assertRaisesRegex(ValueError, "duplicate trip journey key"):
+            validate_data(document)
+
+    def test_rejects_non_object_document(self):
+        with self.assertRaisesRegex(ValueError, "JSON object"):
+            validate_data([])
+
+    def test_rejects_missing_statistics(self):
+        document = sample_document()
+        del document["hourly_line_stats"]
+
+        with self.assertRaisesRegex(ValueError, "hourly_line_stats"):
+            validate_data(document)
+
+    def test_rejects_invalid_hour_slot(self):
+        document = sample_document()
+        document["hourly_line_stats"][0]["hour_slot"] = 24
+
+        with self.assertRaisesRegex(ValueError, "hour_slot"):
+            validate_data(document)
+
+    def test_rejects_inconsistent_counts(self):
+        document = sample_document()
+        document["hourly_line_stats"][0]["trip_count"] = 185
+
+        with self.assertRaisesRegex(ValueError, "trip_count"):
+            validate_data(document)
+
+    def test_rejects_duplicate_statistic_keys(self):
+        document = sample_document()
+        document["hourly_line_stats"].append(document["hourly_line_stats"][0].copy())
+
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            validate_data(document)
+
+    def test_normalizes_empty_alert_periods_to_null(self):
+        document = sample_document()
+        document["service_alerts"][0]["starts_at"] = ""
+        document["service_alerts"][0]["ends_at"] = ""
+
+        _, alerts, _ = validate_data(document)
+
+        self.assertIsNone(alerts[0][1])
+        self.assertIsNone(alerts[0][2])
+
+    def test_rejects_duplicate_alert_ids(self):
+        document = sample_document()
+        document["service_alerts"].append(document["service_alerts"][0].copy())
+
+        with self.assertRaisesRegex(ValueError, "duplicate alert_id"):
+            validate_data(document)
+
+    def test_host_connection_uses_localhost_by_default(self):
+        with patch.dict("os.environ", {"DB_HOST": ""}):
+            self.assertEqual(database_config()["host"], "localhost")
+
+    def test_complete_scope_deletes_old_stats_and_journeys_before_upsert(self):
+        statements = []
+
+        class FakeCursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def execute(self, query, parameters=None):
+                statements.append((query, parameters))
+
+            def executemany(self, query, rows):
+                statements.append((query, list(rows)))
+
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def cursor(self):
+                return FakeCursor()
+
+        fake_driver = SimpleNamespace(
+            Error=Exception,
+            connect=lambda **_: FakeConnection(),
+        )
+        stats, alerts, journeys = validate_data(sample_document())
+
+        with patch.dict("sys.modules", {"psycopg": fake_driver}):
+            import_rows(
+                stats,
+                alerts,
+                journeys,
+                {},
+                replace_scope=True,
+                replacement_scopes=[
+                    (date(2026, 11, 20), "T4"),
+                    (date(2026, 11, 21), "T4"),
+                ],
+            )
+
+        deletes = [(query, parameters) for query, parameters in statements if query.lstrip().startswith("DELETE")]
+        self.assertEqual(
+            deletes,
+            [
+                ("DELETE FROM trip_journeys WHERE service_date = %s AND line_id = %s", (date(2026, 11, 20), "T4")),
+                ("DELETE FROM hourly_line_stats WHERE service_date = %s AND line_id = %s", (date(2026, 11, 20), "T4")),
+                ("DELETE FROM trip_journeys WHERE service_date = %s AND line_id = %s", (date(2026, 11, 21), "T4")),
+                ("DELETE FROM hourly_line_stats WHERE service_date = %s AND line_id = %s", (date(2026, 11, 21), "T4")),
+            ],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

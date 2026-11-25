@@ -1,0 +1,5 @@
+# .dockerignore
+# Exclude build artifacts and node_modules
+node_modules/
+.next/
+package-lock.json

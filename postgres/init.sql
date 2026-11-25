@@ -1,0 +1,64 @@
+CREATE TABLE IF NOT EXISTS hourly_line_stats (
+    service_date DATE NOT NULL,
+    line_id TEXT NOT NULL CHECK (btrim(line_id) <> ''),
+    direction_id TEXT NOT NULL CHECK (btrim(direction_id) <> ''),
+    hour_slot SMALLINT NOT NULL CHECK (hour_slot BETWEEN 0 AND 23),
+    trip_count INTEGER NOT NULL CHECK (trip_count >= 0),
+    scheduled_trip_count INTEGER NOT NULL DEFAULT 0 CHECK (scheduled_trip_count >= 0),
+    observation_count INTEGER NOT NULL CHECK (observation_count >= 0),
+    median_delay_sec INTEGER NOT NULL,
+    p90_delay_sec INTEGER NOT NULL,
+    on_time_ratio NUMERIC(4,2) NOT NULL CHECK (on_time_ratio BETWEEN 0 AND 1),
+    status_color TEXT NOT NULL CHECK (status_color IN ('bleu', 'vert', 'orange', 'rouge', 'indisponible')),
+    has_alert BOOLEAN NOT NULL DEFAULT FALSE,
+    alert_label TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (service_date, line_id, direction_id, hour_slot),
+    CHECK (trip_count <= observation_count),
+    CHECK (p90_delay_sec >= median_delay_sec)
+);
+
+CREATE INDEX IF NOT EXISTS idx_hourly_line_stats_line_date
+    ON hourly_line_stats (line_id, service_date DESC);
+
+CREATE TABLE IF NOT EXISTS service_alerts (
+    alert_id TEXT PRIMARY KEY CHECK (btrim(alert_id) <> ''),
+    starts_at TIMESTAMP,
+    ends_at TIMESTAMP,
+    cause TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    affected_lines TEXT[] NOT NULL DEFAULT '{}',
+    severity TEXT NOT NULL DEFAULT '',
+    CHECK (starts_at IS NULL OR ends_at IS NULL OR ends_at >= starts_at)
+);
+
+CREATE INDEX IF NOT EXISTS idx_service_alerts_affected_lines
+    ON service_alerts USING GIN (affected_lines);
+
+CREATE INDEX IF NOT EXISTS idx_service_alerts_period
+    ON service_alerts (starts_at, ends_at);
+
+CREATE TABLE IF NOT EXISTS trip_journeys (
+    service_date DATE NOT NULL,
+    line_id TEXT NOT NULL CHECK (btrim(line_id) <> ''),
+    direction_id TEXT NOT NULL CHECK (btrim(direction_id) <> ''),
+    hour_slot SMALLINT NOT NULL CHECK (hour_slot BETWEEN 0 AND 23),
+    departure_time_sec INTEGER CHECK (departure_time_sec >= 0),
+    trip_id TEXT NOT NULL CHECK (btrim(trip_id) <> ''),
+    vehicle_label TEXT NOT NULL CHECK (btrim(vehicle_label) <> ''),
+    start_stop_id TEXT,
+    end_stop_id TEXT,
+    scheduled_duration_sec INTEGER CHECK (scheduled_duration_sec >= 0),
+    effective_duration_sec INTEGER CHECK (effective_duration_sec >= 0),
+    duration_delta_sec INTEGER,
+    start_delay_sec INTEGER,
+    end_delay_sec INTEGER,
+    PRIMARY KEY (service_date, line_id, direction_id, hour_slot, trip_id),
+    CHECK (effective_duration_sec IS NULL OR scheduled_duration_sec IS NOT NULL),
+    CHECK (
+        (effective_duration_sec IS NULL AND duration_delta_sec IS NULL)
+        OR duration_delta_sec = effective_duration_sec - scheduled_duration_sec
+    )
+);
+
+CREATE INDEX IF NOT EXISTS idx_trip_journeys_lookup
+    ON trip_journeys (line_id, service_date, hour_slot, direction_id);

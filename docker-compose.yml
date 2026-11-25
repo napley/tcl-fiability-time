@@ -1,0 +1,48 @@
+services:
+  db:
+    image: docker.io/library/postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tcluser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tclpass}
+      POSTGRES_DB: ${POSTGRES_DB:-tclfiability}
+    ports:
+      - "5432:5432"
+    volumes:
+      - tcl-fiability-postgres-data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  frontend:
+    build:
+      context: ./frontend
+    init: true
+    environment:
+      NODE_ENV: development
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:-tcluser}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-tclpass}
+      DB_NAME: ${POSTGRES_DB:-tclfiability}
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      - frontend-node-modules:/app/node_modules
+      - frontend-next-build:/app/.next
+    command: npm run dev
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  tcl-fiability-postgres-data:
+    driver: local
+  frontend-node-modules:
+    driver: local
+  frontend-next-build:
+    driver: local

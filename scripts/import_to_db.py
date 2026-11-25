@@ -1,0 +1,510 @@
+import argparse
+import json
+import math
+import os
+import re
+import sys
+from datetime import date, datetime
+from pathlib import Path
+
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_FILE = PROJECT_ROOT / "data" / "aggregated_tcl_passages.json"
+
+STAT_FIELDS = (
+    "service_date",
+    "line_id",
+    "direction_id",
+    "hour_slot",
+    "trip_count",
+    "observation_count",
+    "median_delay_sec",
+    "p90_delay_sec",
+    "on_time_ratio",
+    "status_color",
+    "has_alert",
+    "alert_label",
+    "scheduled_trip_count",
+)
+STAT_UPSERT = """
+    INSERT INTO hourly_line_stats (
+        service_date, line_id, direction_id, hour_slot, trip_count,
+        observation_count, median_delay_sec, p90_delay_sec, on_time_ratio,
+        status_color, has_alert, alert_label, scheduled_trip_count
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    ON CONFLICT (service_date, line_id, direction_id, hour_slot) DO UPDATE SET
+        trip_count = EXCLUDED.trip_count,
+        observation_count = EXCLUDED.observation_count,
+        median_delay_sec = EXCLUDED.median_delay_sec,
+        p90_delay_sec = EXCLUDED.p90_delay_sec,
+        on_time_ratio = EXCLUDED.on_time_ratio,
+        status_color = EXCLUDED.status_color,
+        has_alert = EXCLUDED.has_alert,
+        alert_label = EXCLUDED.alert_label,
+        scheduled_trip_count = EXCLUDED.scheduled_trip_count
+"""
+ALERT_UPSERT = """
+    INSERT INTO service_alerts (
+        alert_id, starts_at, ends_at, cause, title, affected_lines, severity
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+    ON CONFLICT (alert_id) DO UPDATE SET
+        starts_at = EXCLUDED.starts_at,
+        ends_at = EXCLUDED.ends_at,
+        cause = EXCLUDED.cause,
+        title = EXCLUDED.title,
+        affected_lines = EXCLUDED.affected_lines,
+        severity = EXCLUDED.severity
+"""
+TRIP_JOURNEY_CREATE = """
+    CREATE TABLE IF NOT EXISTS trip_journeys (
+        service_date DATE NOT NULL,
+        line_id TEXT NOT NULL CHECK (btrim(line_id) <> ''),
+        direction_id TEXT NOT NULL CHECK (btrim(direction_id) <> ''),
+        hour_slot SMALLINT NOT NULL CHECK (hour_slot BETWEEN 0 AND 23),
+        departure_time_sec INTEGER CHECK (departure_time_sec >= 0),
+        trip_id TEXT NOT NULL CHECK (btrim(trip_id) <> ''),
+        vehicle_label TEXT NOT NULL CHECK (btrim(vehicle_label) <> ''),
+        start_stop_id TEXT,
+        end_stop_id TEXT,
+        scheduled_duration_sec INTEGER CHECK (scheduled_duration_sec >= 0),
+        effective_duration_sec INTEGER CHECK (effective_duration_sec >= 0),
+        duration_delta_sec INTEGER,
+        start_delay_sec INTEGER,
+        end_delay_sec INTEGER,
+        PRIMARY KEY (service_date, line_id, direction_id, hour_slot, trip_id),
+        CHECK (effective_duration_sec IS NULL OR scheduled_duration_sec IS NOT NULL),
+        CHECK (
+            (effective_duration_sec IS NULL AND duration_delta_sec IS NULL)
+            OR duration_delta_sec = effective_duration_sec - scheduled_duration_sec
+        )
+    )
+"""
+TRIP_JOURNEY_DEPARTURE_TIME_MIGRATION = """
+    ALTER TABLE trip_journeys
+    ADD COLUMN IF NOT EXISTS departure_time_sec INTEGER CHECK (departure_time_sec >= 0)
+"""
+STATUS_COLOR_MIGRATION = """
+    ALTER TABLE hourly_line_stats
+    DROP CONSTRAINT IF EXISTS hourly_line_stats_status_color_check,
+    ADD CONSTRAINT hourly_line_stats_status_color_check
+    CHECK (status_color IN ('bleu', 'vert', 'orange', 'rouge', 'indisponible'))
+"""
+SCHEDULED_TRIP_COUNT_MIGRATION = """
+    ALTER TABLE hourly_line_stats
+    ADD COLUMN IF NOT EXISTS scheduled_trip_count INTEGER NOT NULL DEFAULT 0
+    CHECK (scheduled_trip_count >= 0)
+"""
+TRIP_JOURNEY_INDEX = """
+    CREATE INDEX IF NOT EXISTS idx_trip_journeys_lookup
+    ON trip_journeys (line_id, service_date, hour_slot, direction_id)
+"""
+TRIP_JOURNEY_UPSERT = """
+    INSERT INTO trip_journeys (
+        service_date, line_id, direction_id, hour_slot, trip_id, vehicle_label,
+        start_stop_id, end_stop_id, scheduled_duration_sec, effective_duration_sec,
+        duration_delta_sec, start_delay_sec, end_delay_sec, departure_time_sec
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    ON CONFLICT (service_date, line_id, direction_id, hour_slot, trip_id) DO UPDATE SET
+        vehicle_label = EXCLUDED.vehicle_label,
+        start_stop_id = EXCLUDED.start_stop_id,
+        end_stop_id = EXCLUDED.end_stop_id,
+        scheduled_duration_sec = EXCLUDED.scheduled_duration_sec,
+        effective_duration_sec = EXCLUDED.effective_duration_sec,
+        duration_delta_sec = EXCLUDED.duration_delta_sec,
+        start_delay_sec = EXCLUDED.start_delay_sec,
+        end_delay_sec = EXCLUDED.end_delay_sec,
+        departure_time_sec = EXCLUDED.departure_time_sec
+"""
+
+
+def _required_string(record, field, location):
+    value = record.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{location}.{field} must be a non-empty string")
+    return value
+
+
+def _required_integer(record, field, location, minimum=None, maximum=None):
+    value = record.get(field)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{location}.{field} must be an integer")
+    if minimum is not None and value < minimum:
+        raise ValueError(f"{location}.{field} must be at least {minimum}")
+    if maximum is not None and value > maximum:
+        raise ValueError(f"{location}.{field} must be at most {maximum}")
+    return value
+
+
+def _optional_integer(record, field, location, minimum=None):
+    value = record.get(field)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{location}.{field} must be an integer or null")
+    if minimum is not None and value < minimum:
+        raise ValueError(f"{location}.{field} must be at least {minimum}")
+    return value
+
+
+def _validate_stats(records):
+    if not isinstance(records, list):
+        raise ValueError("hourly_line_stats must be a list")
+
+    normalized = []
+    seen_keys = set()
+    for index, record in enumerate(records):
+        location = f"hourly_line_stats[{index}]"
+        if not isinstance(record, dict):
+            raise ValueError(f"{location} must be an object")
+        missing_fields = [
+            field for field in STAT_FIELDS
+            if field not in record and field != "scheduled_trip_count"
+        ]
+        if missing_fields:
+            raise ValueError(f"{location} is missing required field(s): {', '.join(missing_fields)}")
+
+        service_date = _required_string(record, "service_date", location)
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", service_date):
+            raise ValueError(f"{location}.service_date must use YYYY-MM-DD format")
+        try:
+            parsed_date = date.fromisoformat(service_date)
+        except ValueError as error:
+            raise ValueError(f"{location}.service_date is not a valid date") from error
+
+        line_id = _required_string(record, "line_id", location)
+        direction_id = _required_string(record, "direction_id", location)
+        hour_slot = _required_integer(record, "hour_slot", location, 0, 23)
+        trip_count = _required_integer(record, "trip_count", location, 0)
+        observation_count = _required_integer(record, "observation_count", location, 0)
+        median_delay_sec = _required_integer(record, "median_delay_sec", location)
+        p90_delay_sec = _required_integer(record, "p90_delay_sec", location)
+        if trip_count > observation_count:
+            raise ValueError(f"{location}.trip_count cannot exceed observation_count")
+        if p90_delay_sec < median_delay_sec:
+            raise ValueError(f"{location}.p90_delay_sec cannot be less than median_delay_sec")
+
+        ratio = record.get("on_time_ratio")
+        if isinstance(ratio, bool) or not isinstance(ratio, (int, float)):
+            raise ValueError(f"{location}.on_time_ratio must be a number")
+        if not math.isfinite(ratio) or not 0 <= ratio <= 1:
+            raise ValueError(f"{location}.on_time_ratio must be between 0 and 1")
+
+        status_color = _required_string(record, "status_color", location)
+        if status_color not in {"bleu", "vert", "orange", "rouge", "indisponible"}:
+            raise ValueError(f"{location}.status_color must be bleu, vert, orange, rouge or indisponible")
+        has_alert = record.get("has_alert")
+        if not isinstance(has_alert, bool):
+            raise ValueError(f"{location}.has_alert must be a boolean")
+        alert_label = record.get("alert_label")
+        if not isinstance(alert_label, str):
+            raise ValueError(f"{location}.alert_label must be a string")
+        scheduled_trip_count = _required_integer(
+            record, "scheduled_trip_count", location, 0
+        ) if "scheduled_trip_count" in record else 0
+
+        key = (parsed_date, line_id, direction_id, hour_slot)
+        if key in seen_keys:
+            raise ValueError(f"{location} has a duplicate statistic key")
+        seen_keys.add(key)
+        normalized.append((
+            parsed_date,
+            line_id,
+            direction_id,
+            hour_slot,
+            trip_count,
+            observation_count,
+            median_delay_sec,
+            p90_delay_sec,
+            ratio,
+            status_color,
+            has_alert,
+            alert_label,
+            scheduled_trip_count,
+        ))
+
+    return normalized
+
+
+def _optional_timestamp(record, field, location):
+    value = record.get(field)
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{location}.{field} must be a timestamp string or empty")
+    try:
+        return datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
+    except ValueError as error:
+        raise ValueError(f"{location}.{field} must use YYYY-MM-DD HH:MM:SS format") from error
+
+
+def _validate_alerts(alerts):
+    if not isinstance(alerts, list):
+        raise ValueError("service_alerts must be a list")
+
+    normalized = []
+    seen_ids = set()
+    for index, alert in enumerate(alerts):
+        location = f"service_alerts[{index}]"
+        if not isinstance(alert, dict):
+            raise ValueError(f"{location} must be an object")
+        alert_id = _required_string(alert, "alert_id", location)
+        if alert_id in seen_ids:
+            raise ValueError(f"{location} has a duplicate alert_id")
+        seen_ids.add(alert_id)
+
+        starts_at = _optional_timestamp(alert, "starts_at", location)
+        ends_at = _optional_timestamp(alert, "ends_at", location)
+        if starts_at is not None and ends_at is not None and ends_at < starts_at:
+            raise ValueError(f"{location}.ends_at cannot be before starts_at")
+
+        affected_lines = alert.get("affected_lines", [])
+        if not isinstance(affected_lines, list) or any(
+            not isinstance(line, str) or not line.strip() for line in affected_lines
+        ):
+            raise ValueError(f"{location}.affected_lines must be a list of non-empty strings")
+        text_fields = []
+        for field in ("cause", "title", "severity"):
+            value = alert.get(field, "")
+            if not isinstance(value, str):
+                raise ValueError(f"{location}.{field} must be a string")
+            text_fields.append(value)
+
+        cause, title, severity = text_fields
+        normalized.append((alert_id, starts_at, ends_at, cause, title, affected_lines, severity))
+
+    return normalized
+
+
+def _validate_trip_journeys(records):
+    if not isinstance(records, list):
+        raise ValueError("trip_journeys must be a list")
+
+    normalized = []
+    seen_keys = set()
+    for index, record in enumerate(records):
+        location = f"trip_journeys[{index}]"
+        if not isinstance(record, dict):
+            raise ValueError(f"{location} must be an object")
+
+        service_date = _required_string(record, "service_date", location)
+        try:
+            parsed_date = date.fromisoformat(service_date)
+        except ValueError as error:
+            raise ValueError(f"{location}.service_date must use YYYY-MM-DD format") from error
+        if parsed_date.isoformat() != service_date:
+            raise ValueError(f"{location}.service_date must use YYYY-MM-DD format")
+
+        line_id = _required_string(record, "line_id", location)
+        direction_id = _required_string(record, "direction_id", location)
+        hour_slot = _required_integer(record, "hour_slot", location, 0, 23)
+        trip_id = _required_string(record, "trip_id", location)
+        vehicle_label = _required_string(record, "vehicle_label", location)
+        stop_ids = []
+        for field in ("start_stop_id", "end_stop_id"):
+            value = record.get(field)
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise ValueError(f"{location}.{field} must be a non-empty string or null")
+            stop_ids.append(value)
+
+        scheduled_duration_sec = _optional_integer(
+            record, "scheduled_duration_sec", location, 0
+        )
+        effective_duration_sec = _optional_integer(
+            record, "effective_duration_sec", location, 0
+        )
+        duration_delta_sec = _optional_integer(record, "duration_delta_sec", location)
+        start_delay_sec = _optional_integer(record, "start_delay_sec", location)
+        end_delay_sec = _optional_integer(record, "end_delay_sec", location)
+        departure_time_sec = _optional_integer(record, "departure_time_sec", location, 0)
+        if effective_duration_sec is None:
+            if duration_delta_sec is not None:
+                raise ValueError(f"{location}.duration_delta_sec requires an effective duration")
+        elif scheduled_duration_sec is None or duration_delta_sec != (
+            effective_duration_sec - scheduled_duration_sec
+        ):
+            raise ValueError(f"{location}.duration_delta_sec must match the duration difference")
+
+        key = (parsed_date, line_id, direction_id, hour_slot, trip_id)
+        if key in seen_keys:
+            raise ValueError(f"{location} has a duplicate trip journey key")
+        seen_keys.add(key)
+        normalized.append((
+            parsed_date,
+            line_id,
+            direction_id,
+            hour_slot,
+            trip_id,
+            vehicle_label,
+            *stop_ids,
+            scheduled_duration_sec,
+            effective_duration_sec,
+            duration_delta_sec,
+            start_delay_sec,
+            end_delay_sec,
+            departure_time_sec,
+        ))
+
+    return normalized
+
+
+def validate_data(data):
+    if not isinstance(data, dict):
+        raise ValueError("The JSON document must be a JSON object")
+    if "hourly_line_stats" not in data:
+        raise ValueError("The JSON document is missing hourly_line_stats")
+    stats = _validate_stats(data["hourly_line_stats"])
+    alerts = _validate_alerts(data.get("service_alerts", []))
+    trip_journeys = _validate_trip_journeys(data.get("trip_journeys", []))
+    return stats, alerts, trip_journeys
+
+
+def _read_env_file(path):
+    values = {}
+    if not path.is_file():
+        return values
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        values[key.strip()] = value
+    return values
+
+
+def database_config():
+    file_env = _read_env_file(PROJECT_ROOT / ".env")
+
+    def setting(name, fallback=None):
+        return os.environ.get(name) or file_env.get(name) or fallback
+
+    # DB_HOST in the root .env is often set to the Compose-only hostname "db".
+    # A host-run importer must use localhost unless explicitly overridden in its process environment.
+    host = os.environ.get("DB_HOST") or "localhost"
+    return {
+        "host": host,
+        "port": int(setting("DB_PORT", "5432")),
+        "dbname": setting("DB_NAME") or setting("POSTGRES_DB", "tclfiability"),
+        "user": setting("DB_USER") or setting("POSTGRES_USER", "tcluser"),
+        "password": setting("DB_PASSWORD") or setting("POSTGRES_PASSWORD", "tclpass"),
+    }
+
+
+def import_rows(
+    stats,
+    alerts,
+    trip_journeys,
+    config,
+    replace_scope=False,
+    replacement_scopes=None,
+):
+    try:
+        import psycopg
+    except ImportError as error:
+        raise RuntimeError(
+            "PostgreSQL driver missing; install dependencies with "
+            "`python3 -m pip install -r requirements.txt`"
+        ) from error
+
+    try:
+        with psycopg.connect(**config) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(SCHEDULED_TRIP_COUNT_MIGRATION)
+                cursor.execute(STATUS_COLOR_MIGRATION)
+                cursor.execute(TRIP_JOURNEY_CREATE)
+                cursor.execute(TRIP_JOURNEY_DEPARTURE_TIME_MIGRATION)
+                cursor.execute(TRIP_JOURNEY_INDEX)
+                if replace_scope:
+                    scopes = replacement_scopes
+                    if scopes is None:
+                        scopes = {(row[0], row[1]) for row in stats}
+                    for service_date, line_id in sorted(scopes):
+                        cursor.execute(
+                            "DELETE FROM trip_journeys WHERE service_date = %s AND line_id = %s",
+                            (service_date, line_id),
+                        )
+                        cursor.execute(
+                            "DELETE FROM hourly_line_stats WHERE service_date = %s AND line_id = %s",
+                            (service_date, line_id),
+                        )
+                if stats:
+                    cursor.executemany(STAT_UPSERT, stats)
+                if alerts:
+                    cursor.executemany(ALERT_UPSERT, alerts)
+                if trip_journeys:
+                    cursor.executemany(TRIP_JOURNEY_UPSERT, trip_journeys)
+    except (psycopg.Error, OSError) as error:
+        raise RuntimeError(f"PostgreSQL import failed: {error}") from error
+
+def main():
+    parser = argparse.ArgumentParser(description="Import aggregated JSON data into PostgreSQL")
+    parser.add_argument(
+        "--file",
+        type=Path,
+        default=DEFAULT_FILE,
+        help="Path to the JSON file to import (default: data/aggregated_tcl_passages.json)",
+    )
+    replace_group = parser.add_mutually_exclusive_group()
+    replace_group.add_argument(
+        "--replace-scope",
+        dest="replace_scope",
+        action="store_true",
+        default=None,
+        help="Replace statistics and journeys for each imported date/line scope",
+    )
+    replace_group.add_argument(
+        "--keep-existing-scope",
+        dest="replace_scope",
+        action="store_false",
+        help="Keep rows not present in the JSON, even for complete aggregation exports",
+    )
+    args = parser.parse_args()
+
+    try:
+        with args.file.open("r", encoding="utf-8") as f:
+            data = json.load(f)
+        stats, alerts, trip_journeys = validate_data(data)
+        source_window = data.get("source_window", {})
+        if not isinstance(source_window, dict):
+            raise ValueError("source_window must be an object when provided")
+        replace_scope = args.replace_scope
+        if replace_scope is None:
+            replace_scope = source_window.get("is_complete_aggregation") is True
+        raw_replacement_scopes = source_window.get("replacement_scopes")
+        replacement_scopes = None
+        if raw_replacement_scopes is not None:
+            if not isinstance(raw_replacement_scopes, list):
+                raise ValueError("source_window.replacement_scopes must be a list")
+            replacement_scopes = set()
+            for scope in raw_replacement_scopes:
+                if not isinstance(scope, dict):
+                    raise ValueError("replacement scopes must be JSON objects")
+                service_date = scope.get("service_date")
+                line_id = scope.get("line_id")
+                if not isinstance(service_date, str) or not isinstance(line_id, str) or not line_id.strip():
+                    raise ValueError("replacement scopes require service_date and line_id")
+                replacement_scopes.add((date.fromisoformat(service_date), line_id.strip()))
+        import_rows(
+            stats,
+            alerts,
+            trip_journeys,
+            database_config(),
+            replace_scope=replace_scope,
+            replacement_scopes=replacement_scopes,
+        )
+    except (OSError, json.JSONDecodeError, ValueError, RuntimeError) as error:
+        print(f"Import failed: {error}", file=sys.stderr)
+        return 1
+
+    print(
+        f"Imported {len(stats)} hourly statistics, {len(alerts)} service alerts and "
+        f"{len(trip_journeys)} trip journeys from {args.file}"
+    )
+    if replace_scope:
+        print("Replaced existing statistics and journeys in the imported date/line scopes")
+    return 0
+
+if __name__ == '__main__':
+    sys.exit(main())

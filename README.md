@@ -4,6 +4,14 @@ Tableau de bord de fiabilité des transports TCL (Transports en Commun Lyonnais)
 
 Le projet collecte les données temps réel TCL toutes les 2 minutes, les transforme localement en statistiques horaires, puis exporte un JSON prêt pour la base de données PostgreSQL du frontend.
 
+## État du projet
+
+La V1 locale est implémentée : collecte et agrégation Python sur l’hôte, import PostgreSQL, base et frontend Next.js dans deux services Compose, routes API et grille horaire avec détails par course. Les scripts d’agrégation et d’import restent exécutés séparément sur l’hôte.
+
+Les tests unitaires couvrent la collecte, l’agrégation, le GTFS et l’import. La validation récente de l’agrégation a porté sur la ligne 115 et ne constitue pas encore une nouvelle exécution complète, toutes lignes confondues, suivie d’un import après les dernières corrections de remplacement de périmètre.
+
+**À faire ensuite** : valider le traitement complet des instantanés disponibles et son import dans la base, automatiser éventuellement l’agrégation/import après la collecte, puis traiter séparément la mise en production et la V2 (détail par arrêt et cartographie). La durée « effective » affichée reste une estimation calculée depuis les retards aux terminus, pas une mesure GPS.
+
 ## Flux de données
 
 ```
@@ -110,23 +118,24 @@ Les données collectées dans `data/tcl-passages/` sont conservées.
 
 ## Transformation des données
 
-Le script `scripts/demo_aggregation.py` transforme les instantanés bruts en statistiques horaires prêtes pour la base de données.
+Le script `scripts/aggregate_tcl_passages.py` transforme les instantanés bruts en statistiques horaires et fiches détaillées par course, prêtes pour PostgreSQL.
 
-### Pipeline en 4 étapes
+### Étapes du traitement
 
-1. **Chargement** — Lecture de tous les fichiers JSON bruts dans `data/`.
-2. **Dédoublonnage** — Regroupement par `(date, ligne, direction, course, arrêt, heure)` en gardant le dernier relevé. Un bus bloqué 10 minutes ne pèse pas 5× plus lourd dans les statistiques.
-3. **Parsing des retards** — Extraction du champ `delaipassage` qui peut avoir trois formats :
-   - `"22 min"` → retard de 22 min (1320 secondes)
-   - `"Proche"` → véhicule au départ (0 seconde)
-   - `"23h34"` → heure de passage, ignoré
-4. **Agrégation** — Regroupement par `(date, ligne, direction, heure)` avec calcul de la médiane, du P90, du ratio à l'heure et du nombre de courses.
+1. **Chargement** — Recherche récursive des fichiers JSON d’instantanés horodatés dans le répertoire fourni et ses sous-dossiers. Les archives `.tar.gz` doivent être extraites au préalable; les exports agrégés ne sont pas lus comme des sources.
+2. **Dédoublonnage** — Une base SQLite temporaire conserve le relevé le plus récent par passage (date, ligne, direction, course, arrêt et heure), sans charger tous les relevés en mémoire.
+3. **Parsing** — `delaipassage` accepte les délais en minutes et `Proche`; les valeurs qui représentent une heure (`23h34`) ou qui sont invalides sont ignorées pour les calculs de retard.
+4. **Rapprochement GTFS** — Les courses sont rattachées à leur départ planifié au terminus; les passages après minuit sont affectés au bon jour de service. Sans GTFS, une première observation par course sert de repli, sauf avec `--require-gtfs`.
+5. **Statistiques de ligne complète** — Calcul de l’écart médian entre durée effective estimée et durée GTFS prévue par date, ligne, destination/sens et heure de départ; les indicateurs de retard aux arrêts ne sont pas présentés en V1.
+6. **Départs planifiés** — Le calendrier `calendar.txt`/`calendar_dates.txt` du GTFS ajoute les départs prévus même sans observation temps réel. Ils ont `trip_count=0`, `observation_count=0`, un statut gris et sont signalés « prévu » dans la grille.
+7. **Fiches de courses** — Lorsque GTFS et observations des deux terminus sont disponibles, calcul de la durée effective estimée et de son écart à la durée prévue.
+8. **Alertes et export** — Les alertes sont facultatives et nécessitent les identifiants Grand Lyon. Le JSON est écrit atomiquement avec métadonnées sur les dates/lignes couvertes et la couverture des durées.
 
 ### Classement par heure de départ (GTFS)
 
 Le script utilise le GTFS statique TCL pour classer chaque course à son **heure de départ théorique au terminus** plutôt qu'à l'heure d'un arrêt intermédiaire. Cela évite l'effet "boule de neige" où un bus parti à 7h50 avec 20 min de retard serait compté sur le créneau 8h–9h au lieu de 7h–8h.
 
-Si le GTFS n'est pas disponible, le script fallback sur `heurepassage` (heure prévue du passage).
+Sans GTFS, le script utilise l’heure de la première observation comme approximation unique par course; les heures et durées GTFS restent préférables. Utilisez `--require-gtfs` pour interrompre le traitement plutôt que produire un agrégat approximatif.
 
 ### Alertes trafic
 
@@ -142,16 +151,22 @@ Le frontend affiche un repère visuel ⚠️ sur les créneaux affectés, avec l
 
 ```bash
 # Toutes les lignes
-python3 scripts/demo_aggregation.py
+python3 scripts/aggregate_tcl_passages.py
 
 # Une ligne spécifique
-python3 scripts/demo_aggregation.py --line T4
+python3 scripts/aggregate_tcl_passages.py --line T4
 
 # Autre répertoire de données
-python3 scripts/demo_aggregation.py --data-dir data/tcl-passages
+python3 scripts/aggregate_tcl_passages.py --data-dir data/tcl-passages
+
+# Archives déjà extraites, avec GTFS obligatoire et export séparé
+python3 scripts/aggregate_tcl_passages.py \
+  --data-dir data/imported_snapshots_nov20_24 \
+  --gtfs-dir data/gtfs --require-gtfs \
+  --output data/aggregated_tcl_passages_complete.json
 ```
 
-Le résultat est exporté dans `data/aggregated_demo.json`.
+Le résultat est exporté atomiquement dans `data/aggregated_tcl_passages.json` par défaut. Les métadonnées indiquent les dates/lignes couvertes, la couverture des durées et les temps de traitement. Un export marqué complet signifie que tous les instantanés trouvés sous le répertoire indiqué ont été traités; il ne prouve pas qu’aucun instantané source ne manque. Les sources ne sont jamais modifiées et la sortie existante n’est remplacée qu’une fois le nouvel export prêt.
 
 ### Format JSON exporté
 
@@ -159,11 +174,19 @@ Le résultat est exporté dans `data/aggregated_demo.json`.
 {
   "generated_at": "2026-11-22T18:30:00+00:00",
   "source_window": {
-    "service_date": "2026-11-21",
+    "service_date_start": "2026-11-21",
+    "service_date_end": "2026-11-21",
+    "service_dates": ["2026-11-21"],
+    "line_ids": ["T4"],
+    "is_complete_aggregation": true,
+    "replacement_scopes": [{"service_date": "2026-11-21", "line_id": "T4"}],
+    "aggregation_elapsed_sec": 12.4,
     "snapshots_count": 13,
     "raw_passages_count": 86381,
     "valid_delays_count": 17900,
-    "ignored_passages_count": 143
+    "ignored_passages_count": 143,
+    "trip_journey_count": 1,
+    "estimated_trip_journey_count": 1
   },
   "service_alerts": [
     {
@@ -180,16 +203,37 @@ Le résultat est exporté dans `data/aggregated_demo.json`.
     {
       "service_date": "2026-11-21",
       "line_id": "T4",
-      "direction_id": "0",
+      "direction_id": "Hôp. Feyzin Vénissieux",
       "hour_slot": 8,
-      "trip_count": 12,
-      "observation_count": 184,
+      "trip_count": 1,
+      "scheduled_trip_count": 1,
+      "observation_count": 4,
       "median_delay_sec": 145,
       "p90_delay_sec": 310,
       "on_time_ratio": 0.75,
-      "status_color": "orange",
-      "has_alert": false,
-      "alert_label": ""
+      "median_duration_delta_sec": 145,
+      "estimated_trip_count": 1,
+      "status_color": "vert",
+      "has_alert": true,
+      "alert_label": "Travaux T10"
+    }
+  ],
+  "trip_journeys": [
+    {
+      "service_date": "2026-11-21",
+      "line_id": "T4",
+      "direction_id": "Hôp. Feyzin Vénissieux",
+      "hour_slot": 8,
+      "trip_id": "550_T4A-1326T_01301060",
+      "vehicle_label": "550_T4A-1326T_01301060",
+      "departure_time_sec": 28800,
+      "start_stop_id": "39413",
+      "end_stop_id": "48197",
+      "scheduled_duration_sec": 2400,
+      "effective_duration_sec": 2545,
+      "duration_delta_sec": 145,
+      "start_delay_sec": 60,
+      "end_delay_sec": 205
     }
   ]
 }
@@ -199,16 +243,25 @@ La clé unique `(service_date, line_id, direction_id, hour_slot)` permet un `ON 
 
 ### Couleurs de statut
 
+La couleur est calculée sur la médiane de `duration_delta_sec` des courses estimées, soit `durée effective estimée − durée prévue` :
+
 | Couleur | Condition | Description |
 |---|---|---|
-| 🟢 Vert | médiane ≤ 120 s | Service à l'heure |
-| 🟠 Orange | 120 s < médiane ≤ 300 s | Retards modérés |
-| 🔴 Rouge | médiane > 300 s | Retards importants |
+| 🔵 Bleu | écart < −300 s | Trajet estimé plus court de plus de 5 min |
+| 🟢 Vert | −300 s ≤ écart ≤ 300 s | Durée proche de l’horaire (±5 min) |
+| 🟠 Orange | 300 s < écart ≤ 900 s | Trajet estimé allongé de plus de 5 à 15 min |
+| 🔴 Rouge | écart > 900 s | Trajet estimé allongé de plus de 15 min |
+| ⚪ Gris | aucune durée estimée | GTFS ou observation d’un terminus manquant |
+
+L’estimation utilise les retards aux terminus; ce n’est pas une durée mesurée par GPS. Les champs de ponctualité des passages restent dans le JSON et la base pour compatibilité, mais ne sont pas exposés comme statistiques V1. Les statistiques détaillées par arrêt sont reportées à la V2.
 
 ### trip_count vs observation_count
 
-- `trip_count` : nombre de courses distinctes — détermine la largeur de la barre dans la vue "pyramide horaire".
-- `observation_count` : nombre de mesures réelles — indique la fiabilité des statistiques (un créneau avec peu d'observations est moins fiable).
+- `trip_count` : nombre de courses observées; utilisé pour les statistiques de fiabilité.
+- `scheduled_trip_count` : nombre de départs prévus selon le calendrier GTFS actif ce jour-là.
+- `observation_count` : nombre de mesures de passage conservé comme donnée de diagnostic/compatibilité; ce n’est ni le nombre de courses ni une statistique de fiabilité affichée en V1.
+
+La grille dimensionne les barres observées avec `trip_count`. Si aucune observation n’existe, elle affiche à la place le volume GTFS prévu, en gris et avec le libellé « prévu »; elle ne lui attribue pas une couleur de fiabilité.
 
 ## Base de données locale (Docker)
 
@@ -221,101 +274,114 @@ Pour tester le pipeline complet localement avant déploiement, le projet inclut 
 ### Démarrage
 
 ```bash
-docker compose up -d
+cp .env.example .env
+docker compose up --build -d
 ```
 
-Cela lance un conteneur PostgreSQL 16 sur le port `5432` avec un volume persistant `postgres_data`. Le schéma SQL (`db/init.sql`) est appliqué automatiquement au premier démarrage, créant les tables :
+Cela lance PostgreSQL 16 sur le port `5432` et Next.js sur `http://localhost:3000`. PostgreSQL conserve ses données dans un volume nommé. Le schéma SQL (`postgres/init.sql`) est appliqué automatiquement à la première initialisation, créant les tables :
 
 - **`hourly_line_stats`** : statistiques horaires par ligne (clé primaire composite `service_date`, `line_id`, `direction_id`, `hour_slot`).
 - **`service_alerts`** : alertes trafic actives avec période, cause, lignes affectées et sévérité.
+- **`trip_journeys`** : comparaison par course de la durée GTFS prévue et de la durée estimée à partir des retards aux terminus.
 
 ### Arrêt et nettoyage
 
 ```bash
 docker compose down          # Arrêter les conteneurs (données conservées)
-docker compose down -v       # Arrêter et supprimer les volumes (réinitialise la BDD)
 ```
+
+N’ajoutez `-v` à `docker compose down` que si vous voulez explicitement supprimer les données persistées de PostgreSQL.
 
 ### Configuration
 
-La connexion PostgreSQL se configure via `.env` :
+Les variables `POSTGRES_USER`, `POSTGRES_PASSWORD` et `POSTGRES_DB` du fichier `.env` configurent PostgreSQL et sont transmises au frontend. Dans Compose, Next.js utilise `DB_HOST=db`; les scripts exécutés sur l’hôte doivent utiliser `DB_HOST=localhost` et `DB_PORT=5432`.
 
 ```ini
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=tcl
-DB_USER=tcl
-DB_PASSWORD=tcl
+POSTGRES_USER=tcluser
+POSTGRES_PASSWORD=tclpass
+POSTGRES_DB=tclfiability
 ```
 
-Les valeurs par défaut sont déjà configurées dans `docker-compose.yml`.
+Ces valeurs sont des paramètres locaux de développement, pas des secrets de production.
 
 ## Import dans la base de données
 
-Le script `scripts/import_to_db.py` lit le fichier JSON agrégé et l'importe dans PostgreSQL via un UPSERT (`ON CONFLICT ... DO UPDATE`).
+Installez le pilote PostgreSQL Python dans un environnement virtuel une fois, puis générez le JSON agrégé si nécessaire et importez-le depuis l’hôte :
 
 ```bash
-# Import du fichier par défaut
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+python3 scripts/aggregate_tcl_passages.py
 python3 scripts/import_to_db.py
-
-# Import d'un fichier spécifique
-python3 scripts/import_to_db.py --file data/aggregated_demo.json
 ```
 
-Le script :
-- Insère ou met à jour `hourly_line_stats` sans créer de doublons.
-- Insère ou met à jour `service_alerts` avec dédoublonnage par `alert_id`.
-- Affiche un résumé des lignes et alertes importées.
+Par défaut, l’importeur lit `data/aggregated_tcl_passages.json`. Pour importer un ancien agrégat ou un autre fichier, utilisez `python3 scripts/import_to_db.py --file chemin/vers/fichier.json`. Il valide le contrat JSON avant la transaction, puis met à jour les statistiques, alertes et courses. Pour un export marqué `is_complete_aggregation`, il remplace aussi les statistiques et courses de chaque couple date/ligne couvert afin de supprimer les anciennes fiches obsolètes; les autres périmètres et les alertes non présentes restent intacts. `--keep-existing-scope` désactive ce remplacement; `--replace-scope` le force pour un ancien agrégat.
+
+`is_complete_aggregation` signifie que tous les instantanés trouvés sous le `--data-dir` fourni ont été traités; le script ne peut pas savoir si des fichiers source manquent. Vérifiez le répertoire et les périmètres affichés avant l’import; utilisez `--keep-existing-scope` si vous agrégez volontairement un lot partiel.
+
+Pour calculer les durées des courses, l’agrégation doit avoir accès au GTFS TCL (`data/gtfs/GTFS_TCL.ZIP` ou identifiants Grand Lyon dans `.env`). Les fiches sans observation aux deux terminus restent explicitement sans durée estimée; la couverture est rapportée dans `source_window`. Les anciens JSON sans `trip_journeys` restent acceptés, mais n’alimentent pas les détails de course.
+
+L’importeur lancé sur l’hôte se connecte par défaut à `localhost:5432`. Il lit les identifiants `POSTGRES_USER`, `POSTGRES_PASSWORD` et `POSTGRES_DB` depuis l’environnement ou le `.env`; il ignore `DB_HOST` du fichier `.env` pour éviter d’utiliser le nom Compose `db` depuis l’hôte. Un `DB_HOST` exporté explicitement dans le shell peut remplacer `localhost`.
 
 ## Frontend Next.js (V1)
 
-Le frontend est une application Next.js avec TypeScript et App Router. Elle affiche la grille "pyramide horaire" V1 : chaque jour est une colonne avec 24 tranches horaires colorées selon la médiane des retards, et la hauteur de chaque tranche est proportionnelle au nombre de courses.
+Le frontend est une application Next.js avec TypeScript et App Router. Elle affiche la grille "pyramide horaire" V1 centrée sur la durée complète de la ligne : chaque jour est une colonne avec 24 tranches horaires colorées selon la médiane de l’écart entre durée effective estimée et durée prévue, et la largeur de chaque barre est proportionnelle au nombre de courses observées. Le tooltip détaille les durées prévues/estimées par course et la couverture des estimations. Les indicateurs de retard aux arrêts ne sont pas affichés; leur analyse est reportée à la V2. Un départ GTFS sans observation apparaît séparément en gris avec l’indication « prévu ».
 
 ### Démarrage
 
 ```bash
-cd frontend
-npm install
-npm run dev
+docker compose up --build -d
 ```
 
-L'application est accessible sur `http://localhost:3000`.
+L’application est accessible sur `http://localhost:3000`. Le conteneur frontend attend que PostgreSQL soit sain avant de démarrer. Les sources de `frontend/` sont montées pour permettre le rechargement à chaud.
 
 ### Architecture
 
 - **`/api/lines`** : route API qui retourne la liste des lignes TCL disponibles.
-- **`/api/stats`** : route API qui retourne les statistiques horaires pour une ligne et une date données.
+- **`/api/stats?line=T4&date=YYYY-MM-DD`** : route API qui retourne les statistiques horaires d’une ligne et d’une date; sans `date`, elle renvoie les 15 dates récentes.
+- **`/api/trips?line=T4&date=YYYY-MM-DD&hour=8`** : détails des courses du créneau, chargés à la demande au survol.
 - **`LineSelector`** : composant de sélection de ligne.
 - **`HourlyGrid`** : grille CSS avec jours en colonnes et heures en lignes.
-- **`HourlyBar`** : barre colorée avec hauteur proportionnelle à `trip_count` et tooltip (médiane, P90, ratio).
+- **`HourlyBar`** : barre colorée proportionnelle à `trip_count`, ou au nombre de départs GTFS si aucune observation n’existe; son tooltip distingue explicitement le prévu du réel observé.
 - **`AlertBadge`** : badge ⚠️ sur les créneaux avec perturbation active, affichant le motif dans le tooltip.
+
+La durée estimée de la ligne complète est calculée comme `durée GTFS prévue + retard estimé à l’arrivée − retard estimé au départ`. Le nom affiché est le numéro de véhicule si la source le fournit, sinon l’identifiant `coursetheorique`. Cette estimation n’est disponible que si le GTFS et les observations des deux terminus sont présents; elle ne représente pas une mesure GPS réelle du véhicule.
 
 ### Couleurs
 
-Les couleurs françaises du JSON (`"vert"`, `"orange"`, `"rouge"`) sont mappées vers des codes hexadécimaux :
+La couleur de chaque barre et du résumé journalier repose sur la médiane de `duration_delta_sec` des courses estimées, calculée comme durée effective estimée moins durée prévue :
 
 | Couleur | Hex | Condition |
 |---|---|---|
-| 🟢 Vert | `#22c55e` | médiane ≤ 120 s |
-| 🟠 Orange | `#f97316` | 120 s < médiane ≤ 300 s |
-| 🔴 Rouge | `#ef4444` | médiane > 300 s |
+| 🔵 Bleu | `#3b82f6` | écart < −300 s (trajet gagné de plus de 5 min) |
+| 🟢 Vert | `#22c55e` | écart entre −300 et +300 s (±5 min) |
+| 🟠 Orange | `#f97316` | écart > 300 s et ≤ 900 s (trajet allongé de 5 à 15 min) |
+| 🔴 Rouge | `#ef4444` | écart > 900 s (trajet allongé de plus de 15 min) |
+| ⚪ Gris | `#94a3b8` | aucune durée effective estimée |
 
-## Pipeline local complet
+La durée effective complète est estimée depuis les retards aux terminus; elle n’est pas mesurée directement. Les métriques de retard aux arrêts ne sont pas affichées dans la V1; les statistiques par arrêt seront traitées en V2.
 
-Pour reproduire le flux de production localement :
+## Pipeline local
+
+Le démarrage local de PostgreSQL et du frontend, ainsi que l’import des données agrégées, sont disponibles.
 
 ```bash
-# 1. Lancer la base de données
-docker compose up -d
+# 1. Lancer PostgreSQL et Next.js
+docker compose up --build -d
 
 # 2. Agréger les données brutes
-python3 scripts/demo_aggregation.py
+python3 scripts/aggregate_tcl_passages.py
 
-# 3. Importer dans PostgreSQL
+# 3. Créer l'environnement virtuel et installer le pilote (une seule fois)
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+# 4. Importer dans PostgreSQL
 python3 scripts/import_to_db.py
 
-# 4. Lancer le frontend
-cd frontend && npm run dev
+# 5. Ouvrir le tableau de bord
+# http://localhost:3000
 ```
 
-Le frontend interroge PostgreSQL via les routes API Next.js, reproduisant le même schéma que le déploiement futur sur Vercel + Neon/Supabase.
+Le frontend interroge PostgreSQL via les routes API Next.js. Pour vérifier le démarrage des conteneurs, utilisez `docker compose ps` et consultez les journaux avec `docker compose logs frontend db`.

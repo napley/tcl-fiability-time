@@ -1,3 +1,7 @@
 /data/
 /archives/
 .env
+node_modules/
+.next/
+*.tsbuildinfo
+.venv/
