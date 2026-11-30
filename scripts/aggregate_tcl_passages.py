@@ -31,8 +31,12 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+MAX_TERMINAL_UPDATE_AGE = timedelta(minutes=10)
+MAX_TERMINAL_UPDATE_FUTURE_SKEW = timedelta(minutes=2)
+PARIS_TIMEZONE = ZoneInfo("Europe/Paris")
 
 # Charger les variables d'environnement depuis .env (si présent)
 def _load_env() -> None:
@@ -92,10 +96,11 @@ def parse_delay(delay_str: str) -> int | None:
     - "22 min" → retard de 22 minutes (vrai retard)
     - "-1 min" → avance de 1 minute (retard négatif)
     - "0 min" → à l'heure
-    - "Proche" → véhicule au départ, traité comme 0 min
+    - "Proche" → vaut 0 pour les statistiques historiques de ponctualité,
+      mais n'est jamais utilisé pour estimer une durée complète
     - "23h34" → heure de passage, pas un retard (à ignorer)
 
-    Retourne le retard en secondes, ou None si ce n'est pas un vrai retard.
+    Retourne le délai en secondes, ou None si la valeur ne peut pas être interprétée.
     """
     if not isinstance(delay_str, str):
         return None
@@ -404,9 +409,7 @@ def deduplicate_passages_on_disk(
             snapshot_rank = snapshot_time.isoformat(timespec="microseconds") if snapshot_time else ""
             payload = {field: passage.get(field) for field in payload_fields if field in passage}
             payload["_snapshot_time"] = snapshot_rank or None
-            delay_value = passage.get("delaipassage", "")
-            is_proche = isinstance(delay_value, str) and delay_value.strip().casefold() == "proche"
-            journey_payload = None if is_proche else json.dumps(
+            journey_payload = None if not _is_usable_journey_observation(payload) else json.dumps(
                 payload, ensure_ascii=False, separators=(",", ":")
             )
             batch.append((
@@ -504,6 +507,49 @@ def _parse_passage_datetime(value) -> datetime | None:
     return parsed.replace(tzinfo=None) if parsed.tzinfo else parsed
 
 
+def _parse_datetime_with_timezone(value) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _terminal_observation_time(passage: dict) -> datetime | None:
+    """Return the capture time when the source update is known to be fresh."""
+    snapshot_time = _parse_datetime_with_timezone(passage.get("_snapshot_time"))
+    source_update = _parse_datetime_with_timezone(passage.get("last_update_fme"))
+    if snapshot_time is None or source_update is None:
+        return None
+
+    # Snapshot names are UTC (`...Z`); naive source update values are local TCL time.
+    if snapshot_time.tzinfo is None:
+        snapshot_time = snapshot_time.replace(tzinfo=timezone.utc)
+    snapshot_local = snapshot_time.astimezone(PARIS_TIMEZONE)
+    if source_update.tzinfo is None:
+        source_update = source_update.replace(tzinfo=PARIS_TIMEZONE)
+    else:
+        source_update = source_update.astimezone(PARIS_TIMEZONE)
+
+    update_age = snapshot_local - source_update
+    if update_age < -MAX_TERMINAL_UPDATE_FUTURE_SKEW or update_age > MAX_TERMINAL_UPDATE_AGE:
+        return None
+    return snapshot_local.replace(tzinfo=None)
+
+
+def _is_usable_journey_observation(passage: dict) -> bool:
+    delay_text = passage.get("delaipassage")
+    return (
+        isinstance(delay_text, str)
+        and delay_text.strip().casefold() != "proche"
+        and parse_delay(delay_text) is not None
+        and _terminal_observation_time(passage) is not None
+    )
+
+
 def _service_date_for_passage(passage_time: datetime, departure_time_sec: int | None) -> str:
     day_offset = departure_time_sec // 86400 if departure_time_sec is not None else 0
     if departure_time_sec is not None:
@@ -571,25 +617,11 @@ def _vehicle_label(passage: dict, trip_id: str) -> str:
     return trip_id
 
 
-def _passage_delay_sec(passage: dict, service_date: str, scheduled_time_sec: int | None) -> int | None:
+def _passage_delay_sec(passage: dict) -> int | None:
     delay_text = str(passage.get("delaipassage", "")).strip()
     if delay_text.casefold() == "proche":
         return None
-    delay_sec = parse_delay(delay_text)
-    if delay_sec is not None:
-        return delay_sec
-    if scheduled_time_sec is None:
-        return None
-
-    passage_time = _parse_passage_datetime(passage.get("heurepassage"))
-    try:
-        service_day_start = datetime.strptime(service_date, "%Y-%m-%d")
-    except ValueError:
-        return None
-    if passage_time is None:
-        return None
-    scheduled_time = service_day_start + timedelta(seconds=scheduled_time_sec)
-    return int((passage_time - scheduled_time).total_seconds())
+    return parse_delay(delay_text)
 
 
 def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list[dict]:
@@ -647,18 +679,11 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
             continue
 
         endpoint = "start" if is_start else "end"
-        scheduled_time_key = "departure_time_sec" if is_start else "arrival_time_sec"
-        endpoint_delay = _passage_delay_sec(
-            passage, service_date, schedule.get(scheduled_time_key)
-        )
-        if endpoint_delay is None:
+        endpoint_delay = _passage_delay_sec(passage)
+        observation_time = _terminal_observation_time(passage)
+        if endpoint_delay is None or observation_time is None:
             continue
 
-        observation_time = (
-            _parse_passage_datetime(passage.get("_snapshot_time"))
-            or _parse_passage_datetime(passage.get("last_update_fme"))
-            or datetime.min
-        )
         current_observation = journey[f"_{endpoint}_observation"]
         if current_observation is None or observation_time > current_observation[0]:
             journey[f"_{endpoint}_observation"] = (observation_time, endpoint_delay)
@@ -837,7 +862,10 @@ def aggregate_by_hour(
     print(f"  ✓ {parsed_count} retards valides")
     print(f"  ⚠ {skipped_count} ignorés (format 'XhYY' = heure de passage)")
     if proche_count:
-        print(f"  ℹ {proche_count} marqués 'Proche' (traités comme 0 min)")
+        print(
+            f"  ℹ {proche_count} marqués 'Proche' "
+            "(0 min pour les statistiques de ponctualité uniquement)"
+        )
     print(
         f"  📊 Classement : {gtfs_mapped_count} observations via GTFS, "
         f"{fallback_count} via l'heure de première observation"

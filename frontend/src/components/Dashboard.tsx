@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import HourlyGrid from './HourlyGrid';
+import EndDatePicker from './EndDatePicker';
 import LineSelector from './LineSelector';
 import type { HourlyStat, LineOption } from '@/types';
 
@@ -10,12 +11,33 @@ interface LinesResponse {
   error?: string;
 }
 
-function updateSelectedLineInUrl(lineId: string) {
+function getInitialUrlParameter(name: string) {
+  if (typeof window === 'undefined') {
+    return '';
+  }
+
+  return new URLSearchParams(window.location.search).get(name)?.trim() ?? '';
+}
+
+function getInitialDateParameter(name: string) {
+  const value = getInitialUrlParameter(name);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return '';
+  }
+
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? '' : value;
+}
+
+function updateFiltersInUrl(filters: { line: string; direction: string; from: string; to: string }) {
   const url = new URL(window.location.href);
-  if (lineId) {
-    url.searchParams.set('line', lineId);
-  } else {
-    url.searchParams.delete('line');
+
+  for (const [parameter, value] of Object.entries(filters)) {
+    if (value) {
+      url.searchParams.set(parameter, value);
+    } else {
+      url.searchParams.delete(parameter);
+    }
   }
 
   window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
@@ -27,6 +49,10 @@ export default function Dashboard() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [selectedDirection, setSelectedDirection] = useState('');
+  const [filtersInitialized, setFiltersInitialized] = useState(false);
+  const [lineSelectorOpen, setLineSelectorOpen] = useState(false);
+  const [nativeFilterOpen, setNativeFilterOpen] = useState(false);
+  const [endDatePickerOpen, setEndDatePickerOpen] = useState(false);
   const [stats, setStats] = useState<HourlyStat[]>([]);
   const [loadingLines, setLoadingLines] = useState(true);
   const [loadingStats, setLoadingStats] = useState(false);
@@ -44,17 +70,30 @@ export default function Dashboard() {
         }
 
         const availableLines = data.lines ?? [];
-        const requestedLine = new URLSearchParams(window.location.search).get('line');
+        const searchParams = new URLSearchParams(window.location.search);
+        const requestedLine = searchParams.get('line')?.trim() ?? '';
         const initialLine = requestedLine && availableLines.some(({ line_id }) => line_id === requestedLine)
           ? requestedLine
           : availableLines[0]?.line_id ?? '';
 
         setLines(availableLines);
         setSelectedLine(initialLine);
-        updateSelectedLineInUrl(initialLine);
+        setDateFrom(getInitialDateParameter('from'));
+        setDateTo(getInitialDateParameter('to'));
+        setSelectedDirection(
+          requestedLine && requestedLine === initialLine
+            ? searchParams.get('direction')?.trim() ?? ''
+            : '',
+        );
+        setFiltersInitialized(true);
       } catch (loadError) {
         if (!controller.signal.aborted) {
           setError(loadError instanceof Error ? loadError.message : 'Erreur de chargement des lignes.');
+          setSelectedLine(new URLSearchParams(window.location.search).get('line')?.trim() ?? '');
+          setDateFrom(getInitialDateParameter('from'));
+          setDateTo(getInitialDateParameter('to'));
+          setSelectedDirection(new URLSearchParams(window.location.search).get('direction')?.trim() ?? '');
+          setFiltersInitialized(true);
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -66,6 +105,19 @@ export default function Dashboard() {
     void loadLines();
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (!filtersInitialized) {
+      return;
+    }
+
+    updateFiltersInUrl({
+      line: selectedLine,
+      direction: selectedDirection,
+      from: dateFrom,
+      to: dateTo,
+    });
+  }, [filtersInitialized, selectedLine, selectedDirection, dateFrom, dateTo]);
 
   useEffect(() => {
     if (!selectedLine) {
@@ -107,37 +159,71 @@ export default function Dashboard() {
     return () => controller.abort();
   }, [selectedLine, dateFrom, dateTo]);
 
-  const directions = [...new Set(stats.map((stat) => stat.direction_id))]
+  const availableDirections = [...new Set(stats.map((stat) => stat.direction_id))]
     .sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
-  const activeDirection = directions.includes(selectedDirection) ? selectedDirection : '';
-  const visibleStats = activeDirection
-    ? stats.filter((stat) => stat.direction_id === activeDirection)
+  const directions = selectedDirection && !availableDirections.includes(selectedDirection)
+    ? [...availableDirections, selectedDirection].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }))
+    : availableDirections;
+  const visibleStats = selectedDirection
+    ? stats.filter((stat) => stat.direction_id === selectedDirection)
     : stats;
   const alertCount = visibleStats.filter((stat) => stat.has_alert || stat.alerts?.length > 0).length;
+  const hasActiveFilters = selectedLine !== (lines[0]?.line_id ?? '')
+    || selectedDirection !== ''
+    || dateFrom !== ''
+    || dateTo !== '';
 
   return (
     <section className="dashboard-card" aria-label="Statistiques horaires">
       <div className="toolbar">
+        <button
+          className="reset-filters-button"
+          type="button"
+          aria-label="Réinitialiser les filtres"
+          title="Réinitialiser les filtres"
+          onClick={() => {
+            setSelectedLine(lines[0]?.line_id ?? '');
+            setSelectedDirection('');
+            setDateFrom('');
+            setDateTo('');
+          }}
+          disabled={loadingLines || !hasActiveFilters}
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 12a9 9 0 1 0 2.64-6.36L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+        </button>
         <LineSelector
           lines={lines}
           value={selectedLine}
+          onOpenChange={setLineSelectorOpen}
           onChange={(lineId) => {
             setSelectedLine(lineId);
             setSelectedDirection('');
-            updateSelectedLineInUrl(lineId);
           }}
           disabled={loadingLines}
         />
         <label className="field">
           Sens de circulation
           <select
-            value={activeDirection}
-            onChange={(event) => setSelectedDirection(event.target.value)}
-            disabled={loadingStats || directions.length === 0}
+            value={selectedDirection}
+            onFocus={() => setNativeFilterOpen(true)}
+            onBlur={() => setNativeFilterOpen(false)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setNativeFilterOpen(false);
+            }}
+            onChange={(event) => {
+              setSelectedDirection(event.target.value);
+              setNativeFilterOpen(false);
+            }}
+            disabled={loadingStats || (directions.length === 0 && !selectedDirection)}
           >
             <option value="">Tous les sens</option>
             {directions.map((direction) => (
-              <option key={direction} value={direction}>Sens {direction}</option>
+              <option key={direction} value={direction}>
+                Sens {direction}{availableDirections.includes(direction) ? '' : ' (aucune donnée)'}
+              </option>
             ))}
           </select>
         </label>
@@ -149,18 +235,31 @@ export default function Dashboard() {
               type="date"
               value={dateFrom}
               max={dateTo || undefined}
-              onChange={(event) => setDateFrom(event.target.value)}
+              onFocus={() => setNativeFilterOpen(true)}
+              onBlur={() => setNativeFilterOpen(false)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setNativeFilterOpen(false);
+              }}
+              onChange={(event) => {
+                const startDate = event.target.value;
+                setDateFrom(startDate);
+                setNativeFilterOpen(false);
+                setEndDatePickerOpen(Boolean(startDate));
+              }}
               aria-label="Date de début de la période"
+              disabled={loadingLines}
             />
           </label>
           <label className="field">
             Au
-            <input
-              type="date"
+            <EndDatePicker
+              key={dateFrom}
               value={dateTo}
-              min={dateFrom || undefined}
-              onChange={(event) => setDateTo(event.target.value)}
-              aria-label="Date de fin de la période"
+              minDate={dateFrom}
+              open={endDatePickerOpen}
+              disabled={loadingLines}
+              onChange={setDateTo}
+              onOpenChange={setEndDatePickerOpen}
             />
           </label>
           <span id="period-help" className="field-help">Bornes inclusives. Laisser les deux dates vides pour afficher les 15 dernières dates.</span>
@@ -183,7 +282,11 @@ export default function Dashboard() {
         <span>{alertCount} créneau(x) avec alerte</span>
       </div>
 
-      <HourlyGrid stats={visibleStats} loading={loadingStats} />
+      <HourlyGrid
+        stats={visibleStats}
+        loading={loadingStats}
+        tooltipsEnabled={!lineSelectorOpen && !nativeFilterOpen && !endDatePickerOpen}
+      />
     </section>
   );
 }

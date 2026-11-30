@@ -19,6 +19,7 @@ interface HourlyBarProps {
   hour: number;
   stats: HourlyStat[];
   maxTrips: number;
+  tooltipsEnabled: boolean;
 }
 
 const STATUS_RANK: Record<HourlyStat['status_color'], number> = {
@@ -78,9 +79,9 @@ function formatJourneyTime(seconds: number | null): string {
   return dayOffset === 0 ? time : `J${dayOffset > 0 ? '+' : ''}${dayOffset} ${time}`;
 }
 
-export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips }: HourlyBarProps) {
+export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, tooltipsEnabled }: HourlyBarProps) {
   const tooltipId = useId();
-  const profileRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestKey = `${lineId}:${serviceDate}:${hour}`;
@@ -100,14 +101,7 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips }
     (worst, stat) => STATUS_RANK[stat.status_color] > STATUS_RANK[worst] ? stat.status_color : worst,
     stats[0]?.status_color ?? 'vert',
   );
-  const alerts = [...new Map(
-    stats.flatMap((stat) => stat.alerts ?? []).map((alert) => [alert.alert_id, alert]),
-  ).values()];
-  const fallbackAlertLabels = [...new Set(
-    stats
-      .filter((stat) => stat.has_alert && stat.alert_label && (stat.alerts?.length ?? 0) === 0)
-      .map((stat) => stat.alert_label),
-  )];
+  const tooltipVisible = tooltipOpen && tooltipsEnabled;
 
   useEffect(() => {
     currentRequest.current?.controller.abort();
@@ -187,6 +181,7 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips }
   }
 
   function openTooltip() {
+    if (!tooltipsEnabled) return;
     cancelClose();
     setTooltipOpen(true);
     if (hasObservations) {
@@ -197,10 +192,10 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips }
   useEffect(() => () => cancelClose(), []);
 
   useLayoutEffect(() => {
-    if (!tooltipOpen) return;
+    if (!tooltipVisible) return;
 
     const updatePosition = () => {
-      const profile = profileRef.current;
+      const profile = triggerRef.current;
       const tooltip = tooltipRef.current;
       if (!profile || !tooltip) return;
 
@@ -235,52 +230,42 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips }
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [tooltipOpen, currentJourneyState]);
+  }, [tooltipVisible, currentJourneyState]);
 
   return (
     <>
       <div
-        ref={profileRef}
         className={`hour-profile${!hasObservations && scheduledTripCount > 0 ? ' hour-profile-scheduled-only' : ''}`}
-        tabIndex={0}
-        aria-describedby={tooltipOpen ? tooltipId : undefined}
-        onMouseEnter={openTooltip}
-        onMouseLeave={scheduleClose}
-        onFocus={openTooltip}
-        onBlur={(event) => {
-          if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
-            scheduleClose();
-          }
-        }}
-        onClick={openTooltip}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') setTooltipOpen(false);
-        }}
       >
-        <span
-          className="bar-track"
-          role="img"
-          aria-label={hasObservations
-            ? `${tripCount} course(s) observée(s), barre centrée proportionnelle au volume`
-            : `${scheduledTripCount} départ(s) planifié(s), aucune observation collectée`}
-        >
-          <span
-            className="bar-fill"
+        <span className="bar-track">
+          <button
+            ref={triggerRef}
+            type="button"
+            className="bar-fill trip-count"
+            aria-label={hasObservations
+              ? `${tripCount} course(s) observée(s), afficher les détails du créneau`
+              : `${scheduledTripCount} départ(s) planifié(s), afficher les détails du créneau`}
+            aria-describedby={tooltipVisible ? tooltipId : undefined}
+            aria-expanded={tooltipVisible}
+            onMouseEnter={openTooltip}
+            onMouseLeave={scheduleClose}
+            onFocus={openTooltip}
+            onBlur={scheduleClose}
+            onClick={openTooltip}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setTooltipOpen(false);
+            }}
             style={{
               width: `${width}%`,
               backgroundColor: STATUS_COLORS[worstStatus] ?? '#94a3b8',
             }}
-          />
+          >
+            {new Intl.NumberFormat('fr-FR').format(displayedTripCount)}
+          </button>
         </span>
-        <span className="trip-count">
-          {new Intl.NumberFormat('fr-FR').format(displayedTripCount)}
-          {!hasObservations && scheduledTripCount > 0 ? (
-            <span className="scheduled-label">prévu</span>
-          ) : null}
-        </span>
-        <AlertBadge stats={stats} />
+        <AlertBadge stats={stats} tooltipsEnabled={tooltipsEnabled} />
       </div>
-      {tooltipOpen && typeof document !== 'undefined' ? createPortal(
+      {tooltipVisible && typeof document !== 'undefined' ? createPortal(
         <div
           ref={tooltipRef}
           id={tooltipId}
@@ -338,7 +323,7 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips }
           <div className="hour-tooltip-journeys">
             <strong className="hour-tooltip-section-title">Courses détaillées</strong>
             <span className="hour-tooltip-duration-note">
-              Les heures effectives sont estimées à partir des retards annoncés par TCL aux terminus; elles ne sont pas mesurées directement.
+              Les heures estimées sont calculées à partir des retards annoncés par TCL aux terminus; elles ne sont pas mesurées directement.
             </span>
             {currentJourneyState?.loading ? <span>Chargement des courses…</span> : null}
             {currentJourneyState?.error ? <span>{currentJourneyState.error}</span> : null}
@@ -378,7 +363,7 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips }
                     <strong>{formatDuration(journey.scheduled_duration_sec)}</strong>
                   </div>
                   <div className="hour-tooltip-metric">
-                    <span>Effective estimée</span>
+                    <span>Durée estimée</span>
                     <strong>{formatDuration(journey.effective_duration_sec)}</strong>
                   </div>
                   <div className="hour-tooltip-metric">
@@ -399,30 +384,6 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips }
             </span>
           </div>
         )}
-        {alerts.length > 0 || fallbackAlertLabels.length > 0 ? (
-          <div className="hour-tooltip-alerts">
-            <strong className="hour-tooltip-section-title">Alertes</strong>
-            {alerts.map((alert) => (
-              <div className="hour-tooltip-alert" key={alert.alert_id}>
-                <strong>{alert.title}</strong>
-                {alert.cause || alert.severity || alert.starts_at || alert.ends_at ? (
-                  <p className="hour-tooltip-alert-detail">
-                    {[
-                      alert.cause,
-                      alert.severity,
-                      alert.starts_at || alert.ends_at
-                        ? `Période : ${alert.starts_at ?? 'début inconnu'} — ${alert.ends_at ?? 'fin inconnue'}`
-                        : null,
-                    ].filter(Boolean).join(' · ')}
-                  </p>
-                ) : null}
-              </div>
-            ))}
-            {fallbackAlertLabels.map((label) => (
-              <div className="hour-tooltip-alert" key={label}><strong>{label}</strong></div>
-            ))}
-          </div>
-        ) : null}
         </div>,
         document.body,
       ) : null}

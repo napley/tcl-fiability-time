@@ -4,6 +4,7 @@ import HourlyBar from './HourlyBar';
 interface HourlyGridProps {
   stats: HourlyStat[];
   loading: boolean;
+  tooltipsEnabled: boolean;
 }
 
 interface DailySummary {
@@ -58,7 +59,7 @@ function displayTripCount(hourStats: HourlyStat[]): number {
     : hourStats.reduce((total, stat) => total + Number(stat.scheduled_trip_count), 0);
 }
 
-export default function HourlyGrid({ stats, loading }: HourlyGridProps) {
+export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGridProps) {
   const dates = [...new Set(stats.map((stat) => stat.service_date))].sort((a, b) => b.localeCompare(a));
   const statsByDateAndHour = new Map<string, HourlyStat[]>();
 
@@ -105,6 +106,7 @@ export default function HourlyGrid({ stats, loading }: HourlyGridProps) {
         hour={hour}
         stats={hourStats}
         maxTrips={maxTrips}
+        tooltipsEnabled={tooltipsEnabled}
       />
     ) : <span className="empty-cell" aria-label="Aucune donnée">—</span>;
   };

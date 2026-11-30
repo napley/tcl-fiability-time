@@ -124,16 +124,18 @@ Le script `scripts/aggregate_tcl_passages.py` transforme les instantanés bruts 
 
 1. **Chargement** — Recherche récursive des fichiers JSON d’instantanés horodatés et lecture directe des membres `.tar.gz`, sans extraction intermédiaire. Les exports agrégés ne sont pas lus comme des sources.
 2. **Dédoublonnage** — Une base SQLite temporaire conserve le relevé le plus récent par passage (date, ligne, direction, course, arrêt et heure), sans charger tous les relevés en mémoire.
-3. **Parsing** — `delaipassage` accepte les délais en minutes et `Proche`; les valeurs qui représentent une heure (`23h34`) ou qui sont invalides sont ignorées pour les calculs de retard.
+3. **Parsing** — Les délais en minutes sont numériques; `Proche` peut contribuer aux anciennes statistiques de ponctualité, mais ne sert jamais de retard nul pour estimer une durée complète. Les valeurs représentant une heure (`23h34`) ou invalides ne sont pas des retards.
 4. **Rapprochement GTFS** — Les courses sont rattachées à leur départ planifié au terminus; les passages après minuit sont affectés au bon jour de service. Sans GTFS, une première observation par course sert de repli, sauf avec `--require-gtfs`.
 5. **Statistiques de ligne complète** — Calcul de l’écart médian entre durée effective estimée et durée GTFS prévue par date, ligne, destination/sens et heure de départ; les indicateurs de retard aux arrêts ne sont pas présentés en V1.
 6. **Départs planifiés** — Le calendrier `calendar.txt`/`calendar_dates.txt` du GTFS ajoute les départs prévus même sans observation temps réel. Ils ont `trip_count=0`, `observation_count=0`, un statut gris et sont signalés « prévu » dans la grille.
-7. **Fiches de courses** — Lorsque GTFS et observations des deux terminus sont disponibles, calcul de la durée effective estimée et de son écart à la durée prévue.
+7. **Fiches de courses** — Une durée est estimée uniquement si le GTFS et deux retards numériques explicites aux terminus sont disponibles pour le même `coursetheorique`. Chaque observation doit avoir un horodatage de capture et un `last_update_fme` vieux de 10 minutes au maximum au moment de la capture; les captures UTC sont comparées en heure `Europe/Paris`. Une valeur manquante, `Proche`, une heure telle que `23h34`, ou une observation périmée/incomplète rend l’estimation indisponible.
 8. **Alertes et export** — Les alertes sont facultatives et nécessitent les identifiants Grand Lyon. Le JSON est écrit atomiquement avec métadonnées sur les dates/lignes couvertes et la couverture des durées.
 
 ### Classement par heure de départ (GTFS)
 
 Le script utilise le GTFS statique TCL pour classer chaque course à son **heure de départ théorique au terminus** plutôt qu'à l'heure d'un arrêt intermédiaire. Cela évite l'effet "boule de neige" où un bus parti à 7h50 avec 20 min de retard serait compté sur le créneau 8h–9h au lieu de 7h–8h.
+
+La source TCL collectée fournit des prochains passages et des retards prévisionnels, pas des horodatages de franchissement réel. La durée dite « effective » reste donc une estimation (`durée GTFS prévue + retard prévu à l’arrivée − retard prévu au départ`), jamais une mesure GPS. Les observations des terminus sont rapprochées par date de service, ligne, sens et identifiant de course GTFS; si les données nécessaires ou leur fraîcheur ne peuvent pas être établies, aucune durée n’est calculée.
 
 Sans GTFS, le script utilise l’heure de la première observation comme approximation unique par course; les heures et durées GTFS restent préférables. Utilisez `--require-gtfs` pour interrompre le traitement plutôt que produire un agrégat approximatif.
 

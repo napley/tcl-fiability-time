@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { LineOption } from '@/types';
 
 interface LineSelectorProps {
   lines: LineOption[];
   value: string;
   onChange: (lineId: string) => void;
+  onOpenChange?: (isOpen: boolean) => void;
   disabled?: boolean;
 }
 
@@ -37,7 +38,7 @@ function getLineGroupId(lineId: string): LineGroupId {
   return 'other';
 }
 
-export default function LineSelector({ lines, value, onChange, disabled = false }: LineSelectorProps) {
+export default function LineSelector({ lines, value, onChange, onOpenChange, disabled = false }: LineSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [expandedGroup, setExpandedGroup] = useState<LineGroupId | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -60,6 +61,11 @@ export default function LineSelector({ lines, value, onChange, disabled = false 
     }))
     .filter((group) => group.lines.length > 0);
 
+  const updateOpenState = useCallback((isOpen: boolean) => {
+    setIsOpen(isOpen);
+    onOpenChange?.(isOpen);
+  }, [onOpenChange]);
+
   useEffect(() => {
     if (!hasInitializedGroups.current && groupedLines.length > 0) {
       const selectedGroup = groupedLines.find((group) => group.lines.some(({ line_id }) => line_id === value));
@@ -77,13 +83,13 @@ export default function LineSelector({ lines, value, onChange, disabled = false 
 
     function closeOnOutsidePointer(event: PointerEvent) {
       if (event.target instanceof Node && !selectorRef.current?.contains(event.target)) {
-        setIsOpen(false);
+        updateOpenState(false);
       }
     }
 
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
-        setIsOpen(false);
+        updateOpenState(false);
         triggerRef.current?.focus();
       }
     }
@@ -94,7 +100,7 @@ export default function LineSelector({ lines, value, onChange, disabled = false 
       document.removeEventListener('pointerdown', closeOnOutsidePointer);
       document.removeEventListener('keydown', closeOnEscape);
     };
-  }, [isOpen]);
+  }, [isOpen, updateOpenState]);
 
   return (
     <div
@@ -102,7 +108,7 @@ export default function LineSelector({ lines, value, onChange, disabled = false 
       ref={selectorRef}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          setIsOpen(false);
+          updateOpenState(false);
         }
       }}
     >
@@ -115,7 +121,7 @@ export default function LineSelector({ lines, value, onChange, disabled = false 
         aria-expanded={isOpen}
         aria-controls={menuId}
         disabled={disabled || lines.length === 0}
-        onClick={() => setIsOpen((open) => !open)}
+        onClick={() => updateOpenState(!isOpen)}
       >
         <span>{selectedLine}</span>
         <span className={`line-selector-chevron${isOpen ? ' is-open' : ''}`} aria-hidden="true">⌄</span>
@@ -137,11 +143,18 @@ export default function LineSelector({ lines, value, onChange, disabled = false 
             className="line-selector-group"
             key={group.id}
             open={searchTerm.trim() ? true : expandedGroup === group.id}
-            onToggle={(event) => {
-              if (!searchTerm.trim()) setExpandedGroup(event.currentTarget.open ? group.id : null);
-            }}
           >
-            <summary>
+            <summary
+              onClick={(event) => {
+                event.preventDefault();
+                if (searchTerm.trim()) {
+                  setSearchTerm('');
+                  setExpandedGroup(group.id);
+                  return;
+                }
+                setExpandedGroup((currentGroup) => currentGroup === group.id ? null : group.id);
+              }}
+            >
               <span>{group.label}</span>
               <span className="line-selector-count">{group.lines.length}</span>
             </summary>
@@ -154,7 +167,7 @@ export default function LineSelector({ lines, value, onChange, disabled = false 
                   key={line_id}
                   onClick={() => {
                     onChange(line_id);
-                    setIsOpen(false);
+                    updateOpenState(false);
                     triggerRef.current?.focus();
                   }}
                 >

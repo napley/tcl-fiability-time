@@ -157,7 +157,7 @@ Le script `scripts/aggregate_tcl_passages.py` transforme les instantanés bruts 
 
 1. **Chargement** — Recherche récursive des instantanés JSON horodatés et lecture directe des membres `.tar.gz`, sans extraction intermédiaire.
 2. **Dédoublonnage** — SQLite temporaire garde la dernière observation de chaque passage sans charger toute la collection en mémoire.
-3. **Parsing** — Les délais en minutes et `Proche` sont calculés; les heures (`23h34`) et les valeurs invalides ne deviennent pas des retards.
+3. **Parsing** — Les délais en minutes sont numériques; `Proche` peut contribuer aux anciennes statistiques de ponctualité, mais ne sert jamais de retard nul pour estimer une durée complète. Les heures (`23h34`) et les valeurs invalides ne deviennent pas des retards.
 4. **Rapprochement GTFS** — Affectation des observations au départ planifié, y compris autour de minuit; sans GTFS, une première observation par course sert de repli, sauf avec `--require-gtfs`.
 5. **Statistiques et horaires prévus** — Agrégation horaire des observations, complétée par les départs GTFS dont le service est actif selon `calendar.txt` et `calendar_dates.txt`; une case prévue sans observation reste grise et n’est pas comptée comme observée.
 6. **Alertes facultatives** — Chargement avec les identifiants Grand Lyon, annotation des créneaux, extraction et archivage.
@@ -189,7 +189,7 @@ Le module télécharge le GTFS statique TCL depuis data.grandlyon.com (avec auth
 - Fonction principale : `load_gtfs()` télécharge et parse le GTFS.
 - Le module expose les horaires complets et des index par suffixe; l’agrégateur valide aussi la ligne avant d’accepter une correspondance non exacte afin d’éviter d’associer une course à une autre ligne.
 
-L’agrégateur exporte aussi `trip_journeys` : pour chaque course, il compare la durée GTFS prévue à une durée estimée à partir des retards aux terminus (`durée prévue + retard arrivée − retard départ`). Le tooltip affiche le numéro du véhicule si le flux le fournit, sinon `coursetheorique`. Cette durée reste une estimation, pas une mesure GPS réelle; sans GTFS ou observation aux deux terminus, elle est indisponible.
+L’agrégateur exporte aussi `trip_journeys` : pour chaque course, il compare la durée GTFS prévue à une durée estimée à partir des retards prévisionnels aux terminus (`durée prévue + retard arrivée − retard départ`). Il exige des valeurs numériques explicites aux deux terminus, pour le même identifiant de course GTFS, avec capture et `last_update_fme` disponibles; la mise à jour source doit dater de 10 minutes au plus au moment de la capture. Les captures UTC sont comparées en heure `Europe/Paris`. `Proche`, un délai manquant, une heure (`23h34`) ou une observation périmée/incomplète ne produit pas d’estimation. La source ne fournit pas de temps de franchissement réel : ce résultat n’est pas une mesure GPS. Le tooltip affiche le numéro du véhicule si le flux le fournit, sinon `coursetheorique`.
 
 ### Alertes trafic — `scripts/alerts_loader.py`
 

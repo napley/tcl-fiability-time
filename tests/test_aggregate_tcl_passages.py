@@ -98,7 +98,8 @@ class SnapshotIterationTests(unittest.TestCase):
                 "id": "start",
                 "heurepassage": "2026-11-24 06:00:00",
                 "delaipassage": "4 min",
-                "_snapshot_time": datetime(2026, 11, 24, 5, 55),
+                "_snapshot_time": datetime(2026, 11, 24, 4, 55),
+                "last_update_fme": "2026-11-24 05:54:00",
             },
             {
                 "ligne": "115",
@@ -107,7 +108,7 @@ class SnapshotIterationTests(unittest.TestCase):
                 "id": "start",
                 "heurepassage": "2026-11-24 06:00:00",
                 "delaipassage": "Proche",
-                "_snapshot_time": datetime(2026, 11, 24, 5, 57),
+                "_snapshot_time": datetime(2026, 11, 24, 4, 57),
             },
             {
                 "ligne": "115",
@@ -116,7 +117,8 @@ class SnapshotIterationTests(unittest.TestCase):
                 "id": "end",
                 "heurepassage": "2026-11-24 06:35:00",
                 "delaipassage": "7 min",
-                "_snapshot_time": datetime(2026, 11, 24, 6, 32),
+                "_snapshot_time": datetime(2026, 11, 24, 5, 32),
+                "last_update_fme": "2026-11-24 06:31:00",
             },
             {
                 "ligne": "115",
@@ -125,7 +127,7 @@ class SnapshotIterationTests(unittest.TestCase):
                 "id": "end",
                 "heurepassage": "2026-11-24 06:35:00",
                 "delaipassage": "Proche",
-                "_snapshot_time": datetime(2026, 11, 24, 6, 34),
+                "_snapshot_time": datetime(2026, 11, 24, 5, 34),
             },
         ]
         gtfs = {
@@ -447,7 +449,8 @@ class TripJourneyAggregationTests(unittest.TestCase):
                 "idtarretdestination": "end",
                 "heurepassage": "2026-11-20 08:10:00",
                 "delaipassage": "10 min",
-                "_snapshot_time": datetime(2026, 11, 20, 8, 9),
+                "_snapshot_time": datetime(2026, 11, 20, 7, 9),
+                "last_update_fme": "2026-11-20 08:08:00",
             },
             {
                 "ligne": "31",
@@ -457,7 +460,8 @@ class TripJourneyAggregationTests(unittest.TestCase):
                 "idtarretdestination": "end",
                 "heurepassage": "2026-11-20 08:50:00",
                 "delaipassage": "10 min",
-                "_snapshot_time": datetime(2026, 11, 20, 8, 49),
+                "_snapshot_time": datetime(2026, 11, 20, 7, 49),
+                "last_update_fme": "2026-11-20 08:48:00",
             },
         ]
         gtfs = {
@@ -490,7 +494,8 @@ class TripJourneyAggregationTests(unittest.TestCase):
                 "idtarretdestination": "end",
                 "heurepassage": "2026-11-20 08:03:00",
                 "delaipassage": "3 min",
-                "_snapshot_time": datetime(2026, 11, 20, 7, 59),
+                "_snapshot_time": datetime(2026, 11, 20, 6, 59),
+                "last_update_fme": "2026-11-20 07:58:00",
             },
             {
                 "ligne": "31",
@@ -500,7 +505,8 @@ class TripJourneyAggregationTests(unittest.TestCase):
                 "idtarretdestination": "end",
                 "heurepassage": "2026-11-20 08:48:00",
                 "delaipassage": "8 min",
-                "_snapshot_time": datetime(2026, 11, 20, 8, 39),
+                "_snapshot_time": datetime(2026, 11, 20, 7, 39),
+                "last_update_fme": "2026-11-20 08:38:00",
             },
         ]
         gtfs = {
@@ -524,6 +530,163 @@ class TripJourneyAggregationTests(unittest.TestCase):
         self.assertEqual(journeys[0]["effective_duration_sec"], 45 * 60)
         self.assertEqual(journeys[0]["duration_delta_sec"], 5 * 60)
 
+    def test_duration_estimate_does_not_infer_delays_from_predicted_passage_times(self):
+        passages = [
+            {
+                "ligne": "31",
+                "direction": "Vieux Lyon",
+                "coursetheorique": "trip-1",
+                "id": "start",
+                "heurepassage": "2026-11-20 08:05:00",
+                "delaipassage": "23h34",
+                "_snapshot_time": datetime(2026, 11, 20, 7, 4),
+                "last_update_fme": "2026-11-20 08:03:00",
+            },
+            {
+                "ligne": "31",
+                "direction": "Vieux Lyon",
+                "coursetheorique": "trip-1",
+                "id": "end",
+                "heurepassage": "2026-11-20 08:50:00",
+                "delaipassage": "",
+                "_snapshot_time": datetime(2026, 11, 20, 7, 49),
+                "last_update_fme": "2026-11-20 08:48:00",
+            },
+        ]
+        gtfs = {
+            "trip_schedules": {
+                "trip-1": {
+                    "first_stop_id": "start",
+                    "last_stop_id": "end",
+                    "departure_time_sec": 8 * 3600,
+                    "arrival_time_sec": 8 * 3600 + 40 * 60,
+                    "scheduled_duration_sec": 40 * 60,
+                }
+            }
+        }
+
+        journeys = aggregate_trip_journeys(passages, gtfs)
+
+        self.assertIsNone(journeys[0]["effective_duration_sec"])
+        self.assertIsNone(journeys[0]["duration_delta_sec"])
+
+    def test_duration_estimate_rejects_stale_terminal_source_updates(self):
+        passages = [
+            {
+                "ligne": "31",
+                "direction": "Vieux Lyon",
+                "coursetheorique": "trip-1",
+                "id": "start",
+                "heurepassage": "2026-11-20 08:00:00",
+                "delaipassage": "2 min",
+                "_snapshot_time": datetime(2026, 11, 20, 7, 0),
+                "last_update_fme": "2026-11-20 07:40:00",
+            },
+            {
+                "ligne": "31",
+                "direction": "Vieux Lyon",
+                "coursetheorique": "trip-1",
+                "id": "end",
+                "heurepassage": "2026-11-20 08:40:00",
+                "delaipassage": "4 min",
+                "_snapshot_time": datetime(2026, 11, 20, 7, 40),
+                "last_update_fme": "2026-11-20 08:39:00",
+            },
+        ]
+        gtfs = {
+            "trip_schedules": {
+                "trip-1": {
+                    "first_stop_id": "start",
+                    "last_stop_id": "end",
+                    "departure_time_sec": 8 * 3600,
+                    "arrival_time_sec": 8 * 3600 + 40 * 60,
+                    "scheduled_duration_sec": 40 * 60,
+                }
+            }
+        }
+
+        journeys = aggregate_trip_journeys(passages, gtfs)
+
+        self.assertIsNone(journeys[0]["effective_duration_sec"])
+
+    def test_duration_estimate_requires_capture_and_source_update_timestamps(self):
+        passages = [
+            {
+                "ligne": "31",
+                "direction": "Vieux Lyon",
+                "coursetheorique": "trip-1",
+                "id": "start",
+                "heurepassage": "2026-11-20 08:00:00",
+                "delaipassage": "2 min",
+                "last_update_fme": "2026-11-20 07:59:00",
+            },
+            {
+                "ligne": "31",
+                "direction": "Vieux Lyon",
+                "coursetheorique": "trip-1",
+                "id": "end",
+                "heurepassage": "2026-11-20 08:40:00",
+                "delaipassage": "4 min",
+                "last_update_fme": "2026-11-20 08:39:00",
+            },
+        ]
+        gtfs = {
+            "trip_schedules": {
+                "trip-1": {
+                    "first_stop_id": "start",
+                    "last_stop_id": "end",
+                    "departure_time_sec": 8 * 3600,
+                    "arrival_time_sec": 8 * 3600 + 40 * 60,
+                    "scheduled_duration_sec": 40 * 60,
+                }
+            }
+        }
+
+        journeys = aggregate_trip_journeys(passages, gtfs)
+
+        self.assertIsNone(journeys[0]["effective_duration_sec"])
+
+    def test_duration_estimate_never_combines_different_course_ids(self):
+        passages = [
+            {
+                "ligne": "31",
+                "direction": "Vieux Lyon",
+                "coursetheorique": "trip-start",
+                "id": "start",
+                "heurepassage": "2026-11-20 08:00:00",
+                "delaipassage": "2 min",
+                "_snapshot_time": datetime(2026, 11, 20, 7, 0),
+                "last_update_fme": "2026-11-20 07:59:00",
+            },
+            {
+                "ligne": "31",
+                "direction": "Vieux Lyon",
+                "coursetheorique": "trip-end",
+                "id": "end",
+                "heurepassage": "2026-11-20 08:40:00",
+                "delaipassage": "4 min",
+                "_snapshot_time": datetime(2026, 11, 20, 7, 40),
+                "last_update_fme": "2026-11-20 08:39:00",
+            },
+        ]
+        gtfs = {
+            "trip_schedules": {
+                trip_id: {
+                    "first_stop_id": "start",
+                    "last_stop_id": "end",
+                    "departure_time_sec": 8 * 3600,
+                    "arrival_time_sec": 8 * 3600 + 40 * 60,
+                    "scheduled_duration_sec": 40 * 60,
+                }
+                for trip_id in ("trip-start", "trip-end")
+            }
+        }
+
+        journeys = aggregate_trip_journeys(passages, gtfs)
+
+        self.assertEqual(len(journeys), 2)
+        self.assertTrue(all(journey["effective_duration_sec"] is None for journey in journeys))
+
     def test_matches_encoded_source_trip_id_to_gtfs_for_stats_and_durations(self):
         source_trip_id = "115_115B-001A_x0040__00401002"
         gtfs_trip_id = "115_115B-001A@_00401002"
@@ -536,7 +699,8 @@ class TripJourneyAggregationTests(unittest.TestCase):
                 "idtarretdestination": "50208",
                 "heurepassage": "2026-11-24 05:55:00",
                 "delaipassage": "1 min",
-                "_snapshot_time": datetime(2026, 11, 24, 5, 53),
+                "_snapshot_time": datetime(2026, 11, 24, 4, 53),
+                "last_update_fme": "2026-11-24 05:52:00",
             },
             {
                 "ligne": "115",
@@ -546,7 +710,8 @@ class TripJourneyAggregationTests(unittest.TestCase):
                 "idtarretdestination": "50208",
                 "heurepassage": "2026-11-24 06:31:00",
                 "delaipassage": "2 min",
-                "_snapshot_time": datetime(2026, 11, 24, 6, 31),
+                "_snapshot_time": datetime(2026, 11, 24, 5, 31),
+                "last_update_fme": "2026-11-24 06:30:00",
             },
             {
                 "ligne": "115",
@@ -556,7 +721,7 @@ class TripJourneyAggregationTests(unittest.TestCase):
                 "idtarretdestination": "50208",
                 "heurepassage": "2026-11-24 06:31:00",
                 "delaipassage": "Proche",
-                "_snapshot_time": datetime(2026, 11, 24, 6, 33),
+                "_snapshot_time": datetime(2026, 11, 24, 5, 33),
             },
         ]
         gtfs = {

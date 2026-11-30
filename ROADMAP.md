@@ -38,7 +38,7 @@ Chaque instantané JSON contient :
 
 Le champ `delaipassage` peut contenir :
 - `"22 min"` ou `"-1 min"` → retard ou avance en minutes;
-- `"Proche"` → véhicule au départ, traité comme zéro;
+- `"Proche"` → véhicule proche du départ; ne fournit pas de retard numérique pour l’estimation d’une durée complète;
 - `"23h34"` → heure de passage, pas un retard, ignorée pour les statistiques de retard.
 
 L’agrégateur actuel traite ces formats. L’automatisation du batch de traitement reste à décider.
@@ -111,7 +111,7 @@ Chaque course est classée dans le créneau horaire de son **heure de départ th
 
 **Nuance importante pour le calcul de la couleur :**
 
-La course reste classée dans le créneau de son heure de départ théorique, mais sa couleur compare la durée effective estimée du trajet complet à sa durée GTFS prévue. L’écart par course est `durée effective estimée − durée prévue`; il est estimé depuis les retards observés aux terminus. Les retards isolés aux arrêts ne déterminent pas la couleur.
+La course reste classée dans le créneau de son heure de départ théorique, mais sa couleur compare la durée effective estimée du trajet complet à sa durée GTFS prévue. L’écart par course est `durée effective estimée − durée prévue`; il est estimé depuis les retards prévisionnels numériques aux terminus. Les deux valeurs doivent provenir du même identifiant de course GTFS et d’observations dont `last_update_fme` a moins de 10 minutes au moment de la capture. Les captures UTC sont normalisées en heure `Europe/Paris`; `Proche`, les valeurs manquantes ou les prévisions périmées ne donnent aucune estimation. La source actuelle ne fournit pas les temps réels de franchissement : l’« effective » reste une estimation, et les retards isolés aux arrêts ne déterminent pas la couleur.
 
 ---
 
@@ -147,7 +147,7 @@ C'est une archive `.zip` avec plusieurs fichiers `.txt` (format CSV) :
 
 Le flux temps réel donne des estimations, mais c'est en **croisant** les données collectées avec le GTFS statique (via `trip_id` et `stop_id`) que le script de fin de journée peut :
 
-1. **Connaître l'heure théorique exacte** de passage à chaque arrêt → calculer le retard réel (réel - théorique).
+1. **Connaître l'heure théorique exacte** de passage à chaque arrêt → comparer les prévisions TCL aux horaires GTFS; la source actuelle ne donne pas l'heure réelle de franchissement.
 2. **Détecter les courses annulées** : si une course figure dans `trips.txt` mais n'a jamais émis en temps réel, elle a probablement été coupée.
 3. **Mapper les IDs d'arrêts vers les noms** pour la V2.
 4. **Alimenter la V2** avec l'ordre des arrêts et les tracés géographiques.
@@ -306,7 +306,7 @@ Quand l’agrégation/import seront automatisés, un batch pourra s’exécuter 
 
 ### Mesures V1 et V2
 
-1. **Écart de durée terminus-à-terminus V1** (`duration_delta_sec = durée effective estimée − durée prévue`) : colore la V1. La durée estimée ajoute au temps GTFS la différence entre les retards observés aux terminus.
+1. **Écart de durée terminus-à-terminus V1** (`duration_delta_sec = durée effective estimée − durée prévue`) : colore la V1. La durée estimée ajoute au temps GTFS la différence entre les retards prévisionnels numériques et suffisamment frais aux terminus.
 2. **Dérive inter-arrêt V2** (`segment_drift = retard à l'arrêt B − retard à l'arrêt A`) : pourra colorer les tronçons V2.
    - Si un bus part de Bellecour avec +6 min et arrive à Cordeliers avec +6 min → tronçon vert (0 min pris sur ce segment, retard accumulé plus tôt).
    - S'il passe de +2 min à +6 min → tronçon rouge (+4 min perdues ici — point noir de circulation).
