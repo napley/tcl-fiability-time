@@ -158,6 +158,14 @@ python3 scripts/aggregate_tcl_passages.py
 # Une ligne spécifique
 python3 scripts/aggregate_tcl_passages.py --line T4
 
+# Une journée (bornes inclusives, dates UTC des instantanés)
+python3 scripts/aggregate_tcl_passages.py \
+  --date-from 2026-11-20 --date-to 2026-11-20
+
+# Un intervalle de plusieurs jours
+python3 scripts/aggregate_tcl_passages.py \
+  --date-from 2026-11-01 --date-to 2026-11-30
+
 # Dossiers d'entrée et de sortie personnalisés
 python3 scripts/aggregate_tcl_passages.py \
   --input-dir data/tcl-passages \
@@ -171,7 +179,7 @@ python3 scripts/aggregate_tcl_passages.py \
   --output data/aggregates/aggregated_tcl_passages_complete.json
 ```
 
-`--input-dir` choisit le répertoire source (l’ancien `--data-dir` reste accepté). `--output-dir` choisit où écrire `aggregated_tcl_passages.json`; `--output` permet de préciser un chemin complet et un nom de fichier. Par défaut, les deux dossiers sont `data/`. Après un export complet réussi, les archives `.tar.gz` traitées sont déplacées dans `<input-dir>/processed_archives/`; elles ne sont donc pas retraitées au prochain lancement. Si l’agrégation échoue, elles restent à leur emplacement. Avec `--line`, elles restent également en place, car le filtre ne traite qu’une partie de leur contenu. Les fichiers JSON bruts ne sont pas déplacés. Les métadonnées indiquent les dates/lignes couvertes, la couverture des durées et les temps de traitement. Un export marqué complet signifie que tous les instantanés trouvés sous le répertoire indiqué ont été traités; il ne prouve pas qu’aucun instantané source ne manque.
+`--input-dir` choisit le répertoire source (l’ancien `--data-dir` reste accepté). `--output-dir` choisit où écrire `aggregated_tcl_passages.json`; `--output` permet de préciser un chemin complet et un nom de fichier. Par défaut, les deux dossiers sont `data/`. `--date-from` et `--date-to` sélectionnent les dates UTC inclusives des noms d’instantanés; l’une des bornes peut être omise. Le filtre s’applique aussi aux membres des archives `.tar.gz`. Après un export complet réussi, les archives traitées sont déplacées dans `<input-dir>/processed_archives/`; elles ne sont donc pas retraitées au prochain lancement. Si l’agrégation échoue ou si un filtre de dates/ligne est utilisé, les archives restent en place afin de ne pas perdre de données non sélectionnées. Les fichiers JSON bruts ne sont pas déplacés. Un export avec intervalle de dates est marqué incomplet dans les métadonnées; l’importeur ne remplacera donc pas automatiquement les périmètres date/ligne existants.
 
 ### Format JSON exporté
 
@@ -321,7 +329,7 @@ make import
 
 Par défaut, l’importeur lit `data/aggregated_tcl_passages.json`. Pour importer un ancien agrégat ou un autre fichier, utilisez `python3 scripts/import_to_db.py --file chemin/vers/fichier.json`. Il valide le contrat JSON avant la transaction, puis met à jour les statistiques, alertes et courses. Pour un export marqué `is_complete_aggregation`, il remplace aussi les statistiques et courses de chaque couple date/ligne couvert afin de supprimer les anciennes fiches obsolètes; les autres périmètres et les alertes non présentes restent intacts. `--keep-existing-scope` désactive ce remplacement; `--replace-scope` le force pour un ancien agrégat.
 
-`is_complete_aggregation` signifie que tous les instantanés trouvés sous le `--data-dir` fourni ont été traités; le script ne peut pas savoir si des fichiers source manquent. Vérifiez le répertoire et les périmètres affichés avant l’import; utilisez `--keep-existing-scope` si vous agrégez volontairement un lot partiel.
+`is_complete_aggregation` signifie que tous les instantanés trouvés sous le `--data-dir` fourni ont été traités sans filtre d’intervalle; le script ne peut pas savoir si des fichiers source manquent. Vérifiez le répertoire et les périmètres affichés avant l’import; utilisez `--replace-scope` si vous souhaitez remplacer explicitement les périmètres d’un agrégat filtré.
 
 Pour calculer les durées des courses, l’agrégation doit avoir accès au GTFS TCL (`data/gtfs/GTFS_TCL.ZIP` ou identifiants Grand Lyon dans `.env`). Les fiches sans observation aux deux terminus restent explicitement sans durée estimée; la couverture est rapportée dans `source_window`. Les anciens JSON sans `trip_journeys` restent acceptés, mais n’alimentent pas les détails de course.
 

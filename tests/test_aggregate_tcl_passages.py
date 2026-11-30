@@ -5,7 +5,7 @@ import tarfile
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -222,6 +222,65 @@ class SnapshotIterationTests(unittest.TestCase):
 
             self.assertTrue(hasattr(snapshots, "__next__"))
             self.assertEqual([item["id"] for item in snapshots], ["earlier", "later"])
+
+    def test_iter_snapshots_reports_current_file_and_remaining_count(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_dir = Path(temporary_directory)
+            json_file = data_dir / "20261120T080000.000000Z.json"
+            archive_path = data_dir / "2026-11-20.tar.gz"
+            json_file.write_text(
+                json.dumps({"values": [{"id": "json"}]}), encoding="utf-8"
+            )
+            archive_content = json.dumps({"values": [{"id": "archive"}]}).encode("utf-8")
+            with tarfile.open(archive_path, "w:gz") as archive:
+                member = tarfile.TarInfo("20261120T080200.000000Z.json")
+                member.size = len(archive_content)
+                archive.addfile(member, io.BytesIO(archive_content))
+
+            output = io.StringIO()
+            with redirect_stdout(output):
+                snapshots = list(iter_snapshots(data_dir, {archive_path: 1}))
+
+            self.assertEqual([snapshot["id"] for snapshot in snapshots], ["json", "archive"])
+            progress = output.getvalue()
+            self.assertIn(f"[1/2] En cours : {json_file}", progress)
+            self.assertIn("Fichiers restants : 1", progress)
+            self.assertIn(f"[2/2] En cours : {archive_path}:20261120T080200.000000Z.json", progress)
+            self.assertIn("Fichiers restants : 0", progress)
+
+    def test_iter_snapshots_filters_json_and_archive_members_by_date_range(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_dir = Path(temporary_directory)
+            (data_dir / "20261120T080000.000000Z.json").write_text(
+                json.dumps({"values": [{"id": "json-match"}]}), encoding="utf-8"
+            )
+            (data_dir / "20261121T080000.000000Z.json").write_text(
+                json.dumps({"values": [{"id": "json-other"}]}), encoding="utf-8"
+            )
+            archive_path = data_dir / "snapshots.tar.gz"
+            with tarfile.open(archive_path, "w:gz") as archive:
+                for name, snapshot_id in (
+                    ("20261120T080200.000000Z.json", "archive-match"),
+                    ("20261121T080200.000000Z.json", "archive-other"),
+                ):
+                    content = json.dumps({"values": [{"id": snapshot_id}]}).encode("utf-8")
+                    member = tarfile.TarInfo(name)
+                    member.size = len(content)
+                    archive.addfile(member, io.BytesIO(content))
+
+            snapshots = list(
+                iter_snapshots(
+                    data_dir,
+                    {archive_path: 1},
+                    date_from=date(2026, 11, 20),
+                    date_to=date(2026, 11, 20),
+                )
+            )
+
+            self.assertEqual(
+                [snapshot["id"] for snapshot in snapshots],
+                ["json-match", "archive-match"],
+            )
 
     def test_iter_snapshots_finds_nested_snapshots_and_ignores_aggregates(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -884,6 +943,61 @@ class SnapshotArchiveTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertTrue(archive_path.is_file())
             self.assertFalse((data_dir / "processed_archives").exists())
+
+    def test_date_range_filters_snapshots_and_keeps_source_archive(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            (data_dir / "20261121T080000.000000Z.json").write_text(
+                json.dumps({"values": [{
+                    "ligne": "31",
+                    "direction": "Vieux Lyon",
+                    "coursetheorique": "other-trip",
+                    "id": "other-stop",
+                    "heurepassage": "2026-11-21 08:00:00",
+                    "delaipassage": "0 min",
+                }]}),
+                encoding="utf-8",
+            )
+            archive_path = data_dir / "snapshots.tar.gz"
+            with tarfile.open(archive_path, "w:gz") as archive:
+                for name, service_date, trip_id in (
+                    ("20261120T080000.000000Z.json", "2026-11-20", "selected-trip"),
+                    ("20261121T080000.000000Z.json", "2026-11-21", "other-trip"),
+                ):
+                    content = json.dumps({"values": [{
+                        "ligne": "31",
+                        "direction": "Vieux Lyon",
+                        "coursetheorique": trip_id,
+                        "id": "stop-1",
+                        "heurepassage": f"{service_date} 08:00:00",
+                        "delaipassage": "0 min",
+                    }]}).encode("utf-8")
+                    member = tarfile.TarInfo(name)
+                    member.size = len(content)
+                    archive.addfile(member, io.BytesIO(content))
+
+            output_path = root / "aggregate.json"
+            with patch.object(sys, "argv", [
+                "aggregate_tcl_passages.py",
+                "--data-dir", str(data_dir),
+                "--date-from", "2026-11-20",
+                "--date-to", "2026-11-20",
+                "--gtfs-dir", str(root / "missing-gtfs"),
+                "--output", str(output_path),
+            ]), redirect_stdout(io.StringIO()):
+                result = main()
+
+            self.assertEqual(result, 0)
+            self.assertTrue(archive_path.is_file())
+            self.assertFalse((data_dir / "processed_archives").exists())
+            aggregate = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertEqual(aggregate["source_window"]["snapshots_count"], 1)
+            self.assertFalse(aggregate["source_window"]["is_complete_aggregation"])
+            self.assertEqual(
+                aggregate["source_window"]["service_dates"], ["2026-11-20"]
+            )
 
     def test_archive_move_does_not_overwrite_existing_archive(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

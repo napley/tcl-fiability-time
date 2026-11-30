@@ -29,7 +29,7 @@ import time
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -138,11 +138,29 @@ def parse_snapshot_date(filename: str) -> datetime | None:
     return None
 
 
-def find_snapshot_files(data_dir: Path) -> list[Path]:
+def snapshot_date_in_range(
+    snapshot_time: datetime | None,
+    date_from: date | None,
+    date_to: date | None,
+) -> bool:
+    """Indique si la date UTC du nom d'instantané est dans l'intervalle inclusif."""
+    if snapshot_time is None:
+        return False
+    snapshot_date = snapshot_time.date()
+    return (date_from is None or snapshot_date >= date_from) and (
+        date_to is None or snapshot_date <= date_to
+    )
+
+
+def find_snapshot_files(
+    data_dir: Path,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> list[Path]:
     """Find raw snapshot JSON files recursively, excluding aggregate exports."""
     return sorted(
         path for path in data_dir.rglob("*.json")
-        if parse_snapshot_date(path.name) is not None
+        if snapshot_date_in_range(parse_snapshot_date(path.name), date_from, date_to)
     )
 
 
@@ -158,13 +176,18 @@ def find_snapshot_archives(data_dir: Path, processed_archive_dir: Path) -> list[
     return sorted(archives)
 
 
-def count_archived_snapshots(archive_path: Path) -> int:
+def count_archived_snapshots(
+    archive_path: Path,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> int:
     """Compte les instantanés horodatés sans extraire l'archive."""
     with tarfile.open(archive_path, "r:gz") as archive:
         return sum(
             1
             for member in archive.getmembers()
-            if member.isfile() and parse_snapshot_date(Path(member.name).name) is not None
+            if member.isfile()
+            and snapshot_date_in_range(parse_snapshot_date(Path(member.name).name), date_from, date_to)
         )
 
 
@@ -211,10 +234,12 @@ def move_processed_archives(archives: Iterable[Path], destination_dir: Path) -> 
 def iter_snapshots(
     data_dir: Path,
     archive_snapshot_counts: dict[Path, int] | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
 ) -> Iterator[dict]:
     """Lit les instantanés JSON horodatés du disque et des archives tar.gz."""
     snapshots_count = 0
-    json_files = find_snapshot_files(data_dir)
+    json_files = find_snapshot_files(data_dir, date_from, date_to)
     archive_snapshot_counts = archive_snapshot_counts or {}
     archive_files = sorted(archive_snapshot_counts)
     total_sources = len(json_files) + sum(archive_snapshot_counts.values())
@@ -228,7 +253,14 @@ def iter_snapshots(
         f"{sum(archive_snapshot_counts.values())} instantanés archivés depuis {data_dir}..."
     )
 
-    for file_index, json_file in enumerate(json_files, start=1):
+    file_index = 0
+    for json_file in json_files:
+        file_index += 1
+        print(
+            f"  [{file_index}/{total_sources}] En cours : {json_file} — "
+            f"Fichiers restants : {total_sources - file_index}",
+            flush=True,
+        )
         try:
             with open(json_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -247,8 +279,6 @@ def iter_snapshots(
 
         except (json.JSONDecodeError, OSError) as e:
             print(f"  ⚠ Erreur lors de la lecture de {json_file.name}: {e}")
-        if file_index % 100 == 0:
-            print(f"  … {file_index}/{len(json_files)} instantanés lus")
 
     for archive_path in archive_files:
         try:
@@ -257,8 +287,15 @@ def iter_snapshots(
                     if not member.isfile():
                         continue
                     snapshot_time = parse_snapshot_date(Path(member.name).name)
-                    if snapshot_time is None:
+                    if not snapshot_date_in_range(snapshot_time, date_from, date_to):
                         continue
+                    file_index += 1
+                    print(
+                        f"  [{file_index}/{total_sources}] En cours : "
+                        f"{archive_path}:{member.name} — "
+                        f"Fichiers restants : {total_sources - file_index}",
+                        flush=True,
+                    )
                     snapshot_file = archive.extractfile(member)
                     if snapshot_file is None:
                         raise ValueError(f"Impossible de lire {member.name} dans {archive_path}")
@@ -1224,6 +1261,18 @@ def main():
         help="Filtrer par ligne (ex: T4, C3). Par défaut: toutes les lignes.",
     )
     parser.add_argument(
+        "--date-from",
+        type=date.fromisoformat,
+        default=None,
+        help="Première date d'instantané incluse (format YYYY-MM-DD)",
+    )
+    parser.add_argument(
+        "--date-to",
+        type=date.fromisoformat,
+        default=None,
+        help="Dernière date d'instantané incluse (format YYYY-MM-DD)",
+    )
+    parser.add_argument(
         "--output-dir",
         type=Path,
         default=PROJECT_ROOT / "data",
@@ -1260,6 +1309,8 @@ def main():
     )
 
     args = parser.parse_args()
+    if args.date_from and args.date_to and args.date_from > args.date_to:
+        parser.error("--date-from doit être antérieure ou égale à --date-to")
     args.output = args.output or args.output_dir / "aggregated_tcl_passages.json"
     try:
         args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -1308,31 +1359,51 @@ def main():
     print("ÉTAPE 1 : Chargement des instantanés bruts")
     print(f"   Répertoire d'entrée : {args.input_dir}")
     print(f"   Répertoire de sortie : {args.output.parent}")
+    if args.date_from or args.date_to:
+        print(
+            "   Intervalle des instantanés : "
+            f"{args.date_from or 'début'} → {args.date_to or 'fin'}"
+        )
     processed_archive_dir = args.input_dir / "processed_archives"
     try:
-        json_files = find_snapshot_files(args.input_dir)
+        json_files = find_snapshot_files(args.input_dir, args.date_from, args.date_to)
         archive_snapshot_counts = {}
         for archive_path in find_snapshot_archives(args.input_dir, processed_archive_dir):
-            snapshot_count = count_archived_snapshots(archive_path)
+            snapshot_count = count_archived_snapshots(
+                archive_path, args.date_from, args.date_to
+            )
             if snapshot_count:
                 archive_snapshot_counts[archive_path] = snapshot_count
             else:
-                print(f"  ⚠ Aucun instantané horodaté dans {archive_path}; archive conservée")
+                print(
+                    f"  ⚠ Aucun instantané correspondant à l'intervalle dans {archive_path}; "
+                    "archive conservée"
+                )
     except (OSError, tarfile.TarError, EOFError) as error:
         print(f"❌ Impossible de lire les archives de données : {error}", file=sys.stderr)
         return 1
 
     if not json_files and not archive_snapshot_counts:
-        print("❌ Aucune donnée chargée. Vérifiez le répertoire --input-dir.")
+        print("❌ Aucune donnée chargée. Vérifiez --input-dir et l'intervalle de dates.")
         return 1
     # Étape 2: Agrégation
     print("\nÉTAPE 2 : Agrégation par créneau horaire")
     if args.line:
         print(f"   Filtre : ligne {args.line}")
+    if args.date_from or args.date_to:
+        print(
+            "   Filtre : dates d'instantané "
+            f"{args.date_from or 'début'} → {args.date_to or 'fin'}"
+        )
     aggregation_started = time.perf_counter()
     try:
         with deduplicate_passages_on_disk(
-            iter_snapshots(args.input_dir, archive_snapshot_counts),
+            iter_snapshots(
+                args.input_dir,
+                archive_snapshot_counts,
+                args.date_from,
+                args.date_to,
+            ),
             args.output.parent,
             line_filter=args.line,
         ) as deduplicated:
@@ -1368,7 +1439,9 @@ def main():
         ),
         "replacement_scopes": replacement_scopes,
         "line_filter": args.line,
-        "is_complete_aggregation": True,
+        "date_from": args.date_from.isoformat() if args.date_from else None,
+        "date_to": args.date_to.isoformat() if args.date_to else None,
+        "is_complete_aggregation": args.date_from is None and args.date_to is None,
         "gtfs_available": bool(gtfs),
         "hour_assignment": "gtfs_departure" if gtfs else "first_observation_fallback",
         "aggregation_elapsed_sec": aggregation_elapsed_sec,
@@ -1449,10 +1522,15 @@ def main():
     export_json(stats_list, args.output, source_window, service_alerts_list, trip_journeys)
 
     if archive_snapshot_counts:
-        if args.line:
+        if args.line or args.date_from is not None or args.date_to is not None:
+            active_filters = []
+            if args.line:
+                active_filters.append("--line")
+            if args.date_from is not None or args.date_to is not None:
+                active_filters.append("--date-from/--date-to")
             print(
-                "⚠ Archives conservées dans le répertoire source : le filtre --line "
-                "ne traite qu'une partie des données."
+                "⚠ Archives conservées dans le répertoire source : les filtres "
+                f"{' et '.join(active_filters)} ne traitent qu'une partie des données."
             )
         else:
             try:

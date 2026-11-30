@@ -284,7 +284,7 @@ Les champs de ponctualité des passages `median_delay_sec`, `p90_delay_sec` et `
 
 L’importeur lit `data/aggregated_tcl_passages.json` par défaut et remplace les anciennes statistiques et fiches de courses dans chaque périmètre date/ligne d’un export complet, dans la même transaction. Les autres dates/lignes et les alertes ne sont pas supprimées; `--keep-existing-scope` conserve aussi les anciennes lignes du périmètre, et `--replace-scope` force le remplacement pour un ancien export.
 
-`is_complete_aggregation` signifie que tous les instantanés trouvés sous le `--data-dir` fourni ont été traités; l’outil ne peut pas détecter les sources absentes. Vérifier les dates/lignes avant l’import et utiliser `--keep-existing-scope` pour un lot volontairement partiel.
+`is_complete_aggregation` signifie que tous les instantanés trouvés sous le `--data-dir` fourni ont été traités sans filtre d’intervalle (`--date-from`/`--date-to`); l’outil ne peut pas détecter les sources absentes. Vérifier les dates/lignes avant l’import et utiliser `--replace-scope` pour remplacer explicitement les périmètres d’un lot filtré.
 
 ### Couleurs de statut
 
