@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { collectionGapCauseLabel } from '@/lib/collectionGaps';
 import type { CollectionGap, HourlyStat } from '@/types';
 
 interface CollectionGapBadgeProps {
@@ -184,7 +185,7 @@ export default function CollectionGapBadge({ stats, tooltipsEnabled }: Collectio
                 className="hour-tooltip-collection-gap"
                 key={`${gap.gap_start_at}:${gap.gap_end_at}`}
               >
-                <strong>Collecte interrompue</strong>
+                <strong>{collectionGapCauseLabel(gap)}</strong>
                 <span>
                   Du {formatCaptureTime(gap.gap_start_at)} au {formatCaptureTime(gap.gap_end_at)}
                 </span>

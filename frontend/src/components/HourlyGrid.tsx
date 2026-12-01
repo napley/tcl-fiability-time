@@ -1,5 +1,6 @@
 import type { HourlyStat } from '@/types';
 import HourlyBar from './HourlyBar';
+import { collectionGapCauseLabel } from '@/lib/collectionGaps';
 
 interface HourlyGridProps {
   stats: HourlyStat[];
@@ -156,7 +157,8 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
         {summary.collectionGaps.length > 0 ? (
           <span className="day-collection-gap" role="note">
             ⚠ Collecte interrompue : {summary.collectionGaps.map((gap) =>
-              `${formatCaptureTime(gap.gap_start_at)}–${formatCaptureTime(gap.gap_end_at)}`,
+              `${formatCaptureTime(gap.gap_start_at)}–${formatCaptureTime(gap.gap_end_at)}`
+                + ` (${collectionGapCauseLabel(gap).toLowerCase()})`,
             ).join(', ')}
           </span>
         ) : null}

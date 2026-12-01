@@ -1,27 +1,27 @@
 #!/bin/bash
-# Désinstallation du service de collecte TCL
+# Désinstallation de la collecte et de l'agrégation TCL
 # À exécuter avec sudo
 set -euo pipefail
 
-echo "=== Désinstallation de la collecte TCL ==="
+echo "=== Désinstallation de la collecte et de l'agrégation TCL ==="
 
-# Arrêter le service et les timers
-echo "--- Arrêt du service et des timers ---"
-sudo systemctl stop tcl-collect.service 2>/dev/null || true
-sudo systemctl disable tcl-collect-start.timer 2>/dev/null || true
-sudo systemctl disable tcl-collect-stop.timer 2>/dev/null || true
+echo "--- Arrêt des services et des timers ---"
+for unit in tcl-aggregate.timer tcl-aggregate.service tcl-collect.service \
+            tcl-collect-start.timer tcl-collect-stop.timer; do
+    sudo systemctl disable --now "$unit" 2>/dev/null || true
+done
 
-# Supprimer les fichiers systemd
 echo "--- Suppression des unités systemd ---"
-sudo rm -f /etc/systemd/system/tcl-collect.service
-sudo rm -f /etc/systemd/system/tcl-collect-start.timer
-sudo rm -f /etc/systemd/system/tcl-collect-stop.service
-sudo rm -f /etc/systemd/system/tcl-collect-stop.timer
+sudo rm -f /etc/systemd/system/tcl-collect.service \
+           /etc/systemd/system/tcl-aggregate.service \
+           /etc/systemd/system/tcl-aggregate.timer \
+           /etc/systemd/system/tcl-collect-start.timer \
+           /etc/systemd/system/tcl-collect-stop.service \
+           /etc/systemd/system/tcl-collect-stop.timer
 
-# Recharger systemd
 echo "--- Rechargement de systemd ---"
 sudo systemctl daemon-reload
 
 echo ""
 echo "=== Désinstallation terminée ==="
-echo "Les données collectées dans data/tcl-passages/ sont conservées."
+echo "Les données collectées et /etc/tcl-collect/credentials sont conservés."

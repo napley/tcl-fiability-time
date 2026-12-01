@@ -1,0 +1,395 @@
+"""Recherche et lecture chronologique des instantanés (JSON et archives .tar.gz)."""
+
+import heapq
+import io
+import json
+import sys
+import tarfile
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import ExitStack
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from scripts.collection_gaps import FAILURE_MARKER_SUFFIX, parse_failure_time
+
+
+def parse_snapshot_date(filename: str) -> datetime | None:
+    """Extrait la date de l'instantané depuis le nom de fichier."""
+    base = Path(filename).name
+    if base.endswith(".json"):
+        base = base[:-5]
+    for date_format in ("%Y%m%dT%H%M%S.%fZ", "%Y%m%dT%H%M%SZ"):
+        try:
+            return datetime.strptime(base, date_format)
+        except ValueError:
+            continue
+    return None
+
+def snapshot_date_in_range(
+    snapshot_time: datetime | None,
+    date_from: date | None,
+    date_to: date | None,
+) -> bool:
+    """Indique si la date UTC du nom d'instantané est dans l'intervalle inclusif."""
+    if snapshot_time is None:
+        return False
+    snapshot_date = snapshot_time.date()
+    return (date_from is None or snapshot_date >= date_from) and (
+        date_to is None or snapshot_date <= date_to
+    )
+
+def archive_day_in_range(
+    archive_path: Path, date_from: date | None, date_to: date | None
+) -> bool:
+    """Une archive `AAAA-MM-JJ[.n].tar.gz` ne contient que les captures de ce jour UTC."""
+    try:
+        archive_day = date.fromisoformat(archive_path.name[:10])
+    except ValueError:
+        return True  # nom inattendu : on ne peut pas exclure l'archive sans la lire
+    return (date_from is None or archive_day >= date_from) and (
+        date_to is None or archive_day <= date_to
+    )
+
+def capture_window_for_service_dates(
+    service_date_from: date | None, service_date_to: date | None
+) -> tuple[date | None, date | None]:
+    """Dates UTC des captures utiles pour des dates de service.
+
+    Une date de service D court de D 03:01 à D+1 03:00 (heure de Paris) et reste
+    ouverte jusqu'au dernier horaire GTFS plus la marge de fermeture : on lit
+    les captures de D−1 à D+2 pour couvrir les prévisions et la fermeture.
+    """
+    return (
+        service_date_from - timedelta(days=1) if service_date_from else None,
+        service_date_to + timedelta(days=2) if service_date_to else None,
+    )
+
+def last_capture_before(data_dir: Path, before: datetime) -> datetime | None:
+    """Dernière capture antérieure à `before` (UTC naïf), archives traitées comprises.
+
+    Sert à détecter une coupure qui a commencé avant le début d'une lecture
+    partielle. Seules les archives des jours les plus proches sont ouvertes.
+    """
+    latest = max(
+        (
+            snapshot_time
+            for path in find_snapshot_files(data_dir)
+            if (snapshot_time := parse_snapshot_date(path.name)) is not None
+            and snapshot_time < before
+        ),
+        default=None,
+    )
+    dated_archives = []
+    for archive_path in data_dir.rglob("*.tar.gz"):
+        try:
+            archive_day = date.fromisoformat(archive_path.name[:10])
+        except ValueError:
+            continue
+        if archive_day <= before.date():
+            dated_archives.append((archive_day, archive_path))
+    for archive_day, archive_path in sorted(dated_archives, reverse=True):
+        if latest is not None and archive_day < latest.date():
+            break
+        with tarfile.open(archive_path, "r|gz") as archive:
+            for member in archive:
+                snapshot_time = parse_snapshot_date(Path(member.name).name)
+                if (
+                    member.isfile()
+                    and snapshot_time is not None
+                    and snapshot_time < before
+                    and (latest is None or snapshot_time > latest)
+                ):
+                    latest = snapshot_time
+    return latest
+
+
+def capture_dates_in_sources(data_dir: Path) -> set[date]:
+    """Dates UTC des captures présentes, d'après les noms des JSON et des archives.
+
+    Une archive au nom inattendu est parcourue pour lire les noms de ses membres.
+    """
+    capture_dates = {
+        snapshot_time.date()
+        for path in find_snapshot_files(data_dir)
+        if (snapshot_time := parse_snapshot_date(path.name)) is not None
+    }
+    for archive_path in find_snapshot_archives(data_dir, data_dir / "processed_archives"):
+        try:
+            capture_dates.add(date.fromisoformat(archive_path.name[:10]))
+            continue
+        except ValueError:
+            pass
+        with tarfile.open(archive_path, "r|gz") as archive:
+            for member in archive:
+                snapshot_time = parse_snapshot_date(Path(member.name).name)
+                if member.isfile() and snapshot_time is not None:
+                    capture_dates.add(snapshot_time.date())
+    return capture_dates
+
+
+def service_dates_for_capture_dates(capture_dates: Iterable[date]) -> set[date]:
+    """Dates de service qu'une capture du jour C peut alimenter : C−1 (nuit) et C."""
+    return {
+        service_date
+        for capture_date in capture_dates
+        for service_date in (capture_date - timedelta(days=1), capture_date)
+    }
+
+
+def find_snapshot_files(
+    data_dir: Path,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> list[Path]:
+    """Find raw passage snapshots recursively, excluding alert archives."""
+    return sorted(
+        path for path in data_dir.rglob("*.json")
+        if "alerts_archive" not in path.relative_to(data_dir).parts
+        if snapshot_date_in_range(parse_snapshot_date(path.name), date_from, date_to)
+    )
+
+def find_snapshot_archives(data_dir: Path, processed_archive_dir: Path) -> list[Path]:
+    """Recherche les archives non traitées en excluant le sous-dossier d'archivage."""
+    processed_archive_dir = processed_archive_dir.resolve()
+    archives = []
+    for path in data_dir.rglob("*.tar.gz"):
+        try:
+            path.resolve().relative_to(processed_archive_dir)
+        except ValueError:
+            archives.append(path)
+    return sorted(archives)
+
+def iter_snapshot_documents(
+    data_dir: Path,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    on_failure_marker: Callable[[datetime], None] | None = None,
+) -> Iterator[tuple[datetime, Path, str | None, list[dict]]]:
+    """Stream snapshot documents once, ordered by their UTC capture timestamp.
+
+    `on_failure_marker` reçoit l'horodatage de chaque marqueur d'échec d'appel à
+    l'API (`.error`) rencontré dans la période, fichiers ou membres d'archives.
+    """
+
+    def report_failure(name: str) -> None:
+        if on_failure_marker is None:
+            return
+        failure_time = parse_failure_time(name)
+        if failure_time is not None and snapshot_date_in_range(
+            failure_time.replace(tzinfo=None), date_from, date_to
+        ):
+            on_failure_marker(failure_time)
+
+    if on_failure_marker is not None:
+        for marker in data_dir.rglob(f"*{FAILURE_MARKER_SUFFIX}"):
+            if "alerts_archive" not in marker.relative_to(data_dir).parts:
+                report_failure(marker.name)
+
+    json_files = find_snapshot_files(data_dir, date_from, date_to)
+    archive_paths = [
+        archive_path
+        for archive_path in find_snapshot_archives(data_dir, data_dir / "processed_archives")
+        if archive_day_in_range(archive_path, date_from, date_to)
+    ]
+    heap = []
+    sequence = 0
+
+    for json_path in json_files:
+        snapshot_time = parse_snapshot_date(json_path.name)
+        heapq.heappush(heap, (snapshot_time, sequence, "json", json_path, None))
+        sequence += 1
+
+    with ExitStack() as stack:
+        archive_streams = {}
+        last_archive_times = {}
+
+        def queue_next_member(archive_path: Path) -> None:
+            nonlocal sequence
+            archive = archive_streams[archive_path]
+            member = archive.next()
+            while member is not None:
+                if member.name.endswith(FAILURE_MARKER_SUFFIX):
+                    report_failure(Path(member.name).name)
+                snapshot_time = parse_snapshot_date(Path(member.name).name)
+                if member.isfile() and snapshot_date_in_range(snapshot_time, date_from, date_to):
+                    last_snapshot_time = last_archive_times.get(archive_path)
+                    if last_snapshot_time and snapshot_time < last_snapshot_time:
+                        raise ValueError(
+                            f"Les instantanés ne sont pas chronologiques dans {archive_path}; "
+                            "recréez l'archive dans l'ordre des noms horodatés."
+                        )
+                    last_archive_times[archive_path] = snapshot_time
+                    heapq.heappush(
+                        heap,
+                        (snapshot_time, sequence, "archive", archive_path, member),
+                    )
+                    sequence += 1
+                    return
+                member = archive.next()
+
+        for archive_path in archive_paths:
+            archive_streams[archive_path] = stack.enter_context(
+                tarfile.open(archive_path, "r|gz")
+            )
+            queue_next_member(archive_path)
+
+        while heap:
+            snapshot_time, _, source_type, source_path, member = heapq.heappop(heap)
+            if source_type == "json":
+                try:
+                    with source_path.open("r", encoding="utf-8") as source:
+                        data = json.load(source)
+                except (json.JSONDecodeError, OSError) as error:
+                    raise ValueError(f"Impossible de lire l'instantané {source_path}: {error}") from error
+            else:
+                archive = archive_streams[source_path]
+                snapshot_file = archive.extractfile(member)
+                if snapshot_file is None:
+                    raise ValueError(f"Impossible de lire {member.name} dans {source_path}")
+                with snapshot_file:
+                    data = json.loads(snapshot_file.read().decode("utf-8"))
+
+            if not isinstance(data, dict) or not isinstance(data.get("values"), list):
+                raise ValueError(f"Format d'instantané invalide : {source_path}")
+            passages = [passage for passage in data["values"] if isinstance(passage, dict)]
+            member_name = None if source_type == "json" else member.name
+            yield snapshot_time, source_path, member_name, passages
+
+            if source_type == "archive":
+                queue_next_member(source_path)
+
+def count_archived_snapshots(
+    archive_path: Path,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> int:
+    """Compte les instantanés horodatés sans extraire l'archive."""
+    with tarfile.open(archive_path, "r:gz") as archive:
+        return sum(
+            1
+            for member in archive.getmembers()
+            if member.isfile()
+            and snapshot_date_in_range(parse_snapshot_date(Path(member.name).name), date_from, date_to)
+        )
+
+def move_processed_archives(archives: Iterable[Path], destination_dir: Path) -> list[Path]:
+    """Déplace les archives sans écraser un fichier existant et restaure en cas d'échec."""
+    archive_paths = list(archives)
+    if not archive_paths:
+        return []
+
+    destination_dir.mkdir(parents=True, exist_ok=True)
+    destinations = []
+    reserved = set()
+    for archive_path in archive_paths:
+        destination = destination_dir / archive_path.name
+        suffix = ".tar.gz"
+        base_name = archive_path.name[:-len(suffix)]
+        counter = 1
+        while destination.exists() or destination in reserved:
+            destination = destination_dir / f"{base_name}.{counter}{suffix}"
+            counter += 1
+        destinations.append(destination)
+        reserved.add(destination)
+
+    moved = []
+    try:
+        for source, destination in zip(archive_paths, destinations):
+            source.rename(destination)
+            moved.append((source, destination))
+    except OSError:
+        for source, destination in reversed(moved):
+            try:
+                destination.rename(source)
+            except OSError as rollback_error:
+                print(
+                    f"⚠ Impossible de restaurer {source} après l'échec du déplacement : "
+                    f"{rollback_error}",
+                    file=sys.stderr,
+                )
+        raise
+
+    return destinations
+
+def iter_snapshots(
+    data_dir: Path,
+    archive_snapshot_counts: dict[Path, int] | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> Iterator[dict]:
+    """Lit les instantanés JSON horodatés du disque et des archives tar.gz."""
+    snapshots_count = 0
+    json_files = find_snapshot_files(data_dir, date_from, date_to)
+    archive_snapshot_counts = archive_snapshot_counts or {}
+    archive_files = sorted(archive_snapshot_counts)
+    total_sources = len(json_files) + sum(archive_snapshot_counts.values())
+
+    if not total_sources:
+        print(f"Aucun fichier JSON trouvé dans {data_dir}")
+        return
+
+    print(
+        f"Chargement de {len(json_files)} fichiers JSON et "
+        f"{sum(archive_snapshot_counts.values())} instantanés archivés depuis {data_dir}..."
+    )
+
+    file_index = 0
+    for json_file in json_files:
+        file_index += 1
+        print(
+            f"  [{file_index}/{total_sources}] En cours : {json_file} — "
+            f"Fichiers restants : {total_sources - file_index}",
+            flush=True,
+        )
+        try:
+            with open(json_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+
+            if not isinstance(data, dict) or not isinstance(data.get("values"), list):
+                print(f"  ⚠ Format d'instantané invalide : {json_file}")
+                continue
+
+            snapshot_time = parse_snapshot_date(json_file.name)
+            for passage in data["values"]:
+                if not isinstance(passage, dict):
+                    continue
+                passage["_snapshot_time"] = snapshot_time
+                snapshots_count += 1
+                yield passage
+
+        except (json.JSONDecodeError, OSError) as e:
+            print(f"  ⚠ Erreur lors de la lecture de {json_file.name}: {e}")
+
+    for archive_path in archive_files:
+        try:
+            with tarfile.open(archive_path, "r:gz") as archive:
+                for member in archive.getmembers():
+                    if not member.isfile():
+                        continue
+                    snapshot_time = parse_snapshot_date(Path(member.name).name)
+                    if not snapshot_date_in_range(snapshot_time, date_from, date_to):
+                        continue
+                    file_index += 1
+                    print(
+                        f"  [{file_index}/{total_sources}] En cours : "
+                        f"{archive_path}:{member.name} — "
+                        f"Fichiers restants : {total_sources - file_index}",
+                        flush=True,
+                    )
+                    snapshot_file = archive.extractfile(member)
+                    if snapshot_file is None:
+                        raise ValueError(f"Impossible de lire {member.name} dans {archive_path}")
+                    with io.TextIOWrapper(snapshot_file, encoding="utf-8") as source:
+                        data = json.load(source)
+                    if not isinstance(data, dict) or not isinstance(data.get("values"), list):
+                        raise ValueError(f"Format d'instantané invalide : {archive_path}:{member.name}")
+                    for passage in data["values"]:
+                        if not isinstance(passage, dict):
+                            continue
+                        passage["_snapshot_time"] = snapshot_time
+                        snapshots_count += 1
+                        yield passage
+        except Exception as error:
+            raise ValueError(f"Erreur de lecture de l'archive {archive_path}: {error}") from error
+
+    print(f"  → {snapshots_count} passages chargés au total")

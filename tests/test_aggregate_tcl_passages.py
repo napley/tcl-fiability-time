@@ -9,24 +9,36 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.aggregate_tcl_passages import (
+from scripts.aggregate_tcl_passages import main
+from scripts.aggregation.hourly import (
     aggregate_by_hour,
-    aggregate_trip_journeys,
     annotate_stats_with_alerts,
-    deduplicate_passages,
-    deduplicate_passages_on_disk,
+    status_color_for_duration_delta,
+)
+from scripts.aggregation.journeys import (
+    aggregate_trip_journeys,
+    TerminalDisappearanceTracker,
+)
+from scripts.aggregation.pipeline import aggregate_and_import_by_service_date
+from scripts.aggregation.reporting import (
     display_results,
     display_service_date_summary,
-    aggregate_and_import_by_service_date,
-    TerminalDisappearanceTracker,
+)
+from scripts.aggregation.service_dates import (
+    latest_gtfs_service_time,
+    normalize_gtfs_trip_id,
+    service_date_close_time,
+    service_date_for_passage,
+)
+from scripts.aggregation.sources import (
+    capture_window_for_service_dates,
     iter_snapshot_documents,
     iter_snapshots,
-    status_color_for_duration_delta,
-    main,
     move_processed_archives,
-    _latest_gtfs_service_time,
-    _service_date_close_time,
-    _service_date_for_passage,
+)
+from scripts.aggregation.store import (
+    deduplicate_passages,
+    deduplicate_passages_on_disk,
 )
 
 
@@ -171,6 +183,30 @@ class SnapshotIterationTests(unittest.TestCase):
             ["20261120T080000.000000Z", "json", "20261120T100000.000000Z"],
         )
 
+    def test_snapshot_documents_skip_daily_archives_outside_the_capture_window(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_dir = Path(temporary_directory)
+            # Contenu invalide : l'archive ne doit même pas être ouverte.
+            (data_dir / "2026-11-10.tar.gz").write_bytes(b"not a tar archive")
+            with tarfile.open(data_dir / "2026-11-20.tar.gz", "w:gz") as archive:
+                content = json.dumps({"values": [{"id": "kept"}]}).encode("utf-8")
+                member = tarfile.TarInfo("20261120T080000.000000Z.json")
+                member.size = len(content)
+                archive.addfile(member, io.BytesIO(content))
+
+            snapshots = list(
+                iter_snapshot_documents(data_dir, date(2026, 11, 19), date(2026, 11, 22))
+            )
+
+        self.assertEqual([passages[0]["id"] for _, _, _, passages in snapshots], ["kept"])
+
+    def test_capture_window_covers_the_day_before_and_two_days_after(self):
+        self.assertEqual(
+            capture_window_for_service_dates(date(2026, 11, 20), date(2026, 11, 21)),
+            (date(2026, 11, 19), date(2026, 11, 23)),
+        )
+        self.assertEqual(capture_window_for_service_dates(None, None), (None, None))
+
     def test_snapshot_documents_ignore_timestamped_alert_archives(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             data_dir = Path(temporary_directory)
@@ -214,7 +250,7 @@ class SnapshotIterationTests(unittest.TestCase):
             "calendar_dates": [],
         }
 
-        def passage(trip_id, time, delay):
+        def passage(trip_id, time, delay, source_update):
             return {
                 "ligne": "31",
                 "direction": "Irigny",
@@ -222,23 +258,25 @@ class SnapshotIterationTests(unittest.TestCase):
                 "id": "start",
                 "heurepassage": time,
                 "delaipassage": delay,
+                "type": "E",
+                "last_update_fme": source_update,
             }
 
         snapshots = [
             (
                 datetime(2026, 11, 20, 20, 0, tzinfo=timezone.utc),
                 "first",
-                [passage("night-trip", "2026-11-21 01:05:00", "2 min")],
+                [passage("night-trip", "2026-11-21 01:02:00", "2 min", "2026-11-20 21:00:00")],
             ),
             (
                 datetime(2026, 11, 21, 1, 15, tzinfo=timezone.utc),
                 "last-night-update",
-                [passage("night-trip", "2026-11-21 01:05:00", "4 min")],
+                [passage("night-trip", "2026-11-21 01:04:00", "4 min", "2026-11-21 02:15:00")],
             ),
             (
                 datetime(2026, 11, 21, 2, 0, tzinfo=timezone.utc),
                 "day-service",
-                [passage("day-trip", "2026-11-21 08:05:00", "1 min")],
+                [passage("day-trip", "2026-11-21 08:05:00", "1 min", "2026-11-21 03:00:00")],
             ),
         ]
         imported = []
@@ -401,15 +439,15 @@ class SnapshotIterationTests(unittest.TestCase):
         self.assertEqual(imported_gaps[0]["gap_end_at"], snapshots[1][0])
 
 
-    def test_journey_duration_uses_numeric_terminal_delays_before_proche(self):
+    def test_journey_duration_uses_estimated_departure_time(self):
         passages = [
             {
                 "ligne": "115",
                 "direction": "Irigny Hauts de Selettes",
                 "coursetheorique": "trip-1",
                 "id": "start",
-                "heurepassage": "2026-11-24 06:00:00",
-                "delaipassage": "4 min",
+                "heurepassage": "2026-11-24 06:04:00",
+                "delaipassage": "9 min",
                 "_snapshot_time": datetime(2026, 11, 24, 4, 55),
                 "last_update_fme": "2026-11-24 05:54:00",
             },
@@ -658,18 +696,18 @@ class TripJourneyAggregationTests(unittest.TestCase):
             "alert_label": "",
         }]
 
-        with patch("scripts.aggregate_tcl_passages.check_alert_overlap", return_value=[]) as check:
+        with patch("scripts.aggregation.hourly.check_alert_overlap", return_value=[]) as check:
             annotate_stats_with_alerts(stats, [])
 
         self.assertEqual(check.call_args.args[1:4], ("2026-11-28", "TB11", 1))
 
     def test_operational_day_boundary_is_0301_local_time(self):
         self.assertEqual(
-            _service_date_for_passage(datetime(2026, 11, 28, 3, 0), 3 * 3600),
+            service_date_for_passage(datetime(2026, 11, 28, 3, 0), 3 * 3600),
             "2026-11-27",
         )
         self.assertEqual(
-            _service_date_for_passage(datetime(2026, 11, 28, 3, 1), 3 * 3600 + 60),
+            service_date_for_passage(datetime(2026, 11, 28, 3, 1), 3 * 3600 + 60),
             "2026-11-28",
         )
 
@@ -690,8 +728,8 @@ class TripJourneyAggregationTests(unittest.TestCase):
             }],
         }
 
-        latest_arrival = _latest_gtfs_service_time(gtfs, "2026-11-27")
-        close_time = _service_date_close_time("2026-11-27", latest_arrival, timedelta())
+        latest_arrival = latest_gtfs_service_time(gtfs, "2026-11-27")
+        close_time = service_date_close_time("2026-11-27", latest_arrival, timedelta())
 
         self.assertEqual(latest_arrival, 25 * 3600 + 30 * 60)
         self.assertEqual(close_time, datetime(2026, 11, 28, 1, 30, tzinfo=close_time.tzinfo))
@@ -1031,7 +1069,6 @@ class TripJourneyAggregationTests(unittest.TestCase):
                     "scheduled_duration_sec": 90 * 60,
                 }
             },
-            "trip_departure_hours": {"trip-overnight": 23},
         }
 
         stats, parsing_stats, journeys = aggregate_by_hour(passages, gtfs=gtfs)
@@ -1082,7 +1119,6 @@ class TripJourneyAggregationTests(unittest.TestCase):
                     "scheduled_duration_sec": 40 * 60,
                 }
             },
-            "trip_departure_hours": {"trip-1": 8},
         }
 
         stats, _, journeys = aggregate_by_hour(
@@ -1152,7 +1188,7 @@ class TripJourneyAggregationTests(unittest.TestCase):
         self.assertEqual(journeys[0]["effective_duration_sec"], 45 * 60)
         self.assertEqual(journeys[0]["duration_delta_sec"], 5 * 60)
 
-    def test_duration_estimate_does_not_infer_delays_from_predicted_passage_times(self):
+    def test_duration_requires_an_inferred_terminal_arrival(self):
         passages = [
             {
                 "ligne": "31",
@@ -1374,7 +1410,7 @@ class TripJourneyAggregationTests(unittest.TestCase):
                 "coursetheorique": source_trip_id,
                 "id": "39334",
                 "idtarretdestination": "50208",
-                "heurepassage": "2026-11-24 05:55:00",
+                "heurepassage": "2026-11-24 05:56:00",
                 "delaipassage": "1 min",
                 "_snapshot_time": datetime(2026, 11, 24, 4, 53),
                 "last_update_fme": "2026-11-24 05:52:00",
@@ -1411,7 +1447,6 @@ class TripJourneyAggregationTests(unittest.TestCase):
                     "scheduled_duration_sec": 36 * 60,
                 }
             },
-            "trip_departure_hours": {gtfs_trip_id: 5},
         }
 
         stats, _, journeys = aggregate_by_hour(
@@ -1430,26 +1465,100 @@ class TripJourneyAggregationTests(unittest.TestCase):
         self.assertEqual(journeys[0]["effective_duration_sec"], 36 * 60)
         self.assertEqual(journeys[0]["duration_delta_sec"], 0)
 
-    def test_prefers_vehicle_identifier_when_present(self):
+    def _single_trip_gtfs(self):
+        return {
+            "trip_schedules": {
+                "trip-1": {
+                    "first_stop_id": "start",
+                    "last_stop_id": "end",
+                    "departure_time_sec": 8 * 3600,
+                    "arrival_time_sec": 8 * 3600 + 40 * 60,
+                    "scheduled_duration_sec": 40 * 60,
+                }
+            }
+        }
+
+    def _start_passage(self, **overrides):
+        passage = {
+            "ligne": "31",
+            "direction": "Vieux Lyon",
+            "coursetheorique": "trip-1",
+            "id": "start",
+            "idtarretdestination": "end",
+            "heurepassage": "2026-11-20 08:03:00",
+            "delaipassage": "11 min",
+            "type": "E",
+            "_snapshot_time": datetime(2026, 11, 20, 6, 52),
+            "last_update_fme": "2026-11-20 07:52:00",
+        }
+        passage.update(overrides)
+        return passage
+
+    def test_start_delay_compares_estimated_time_to_gtfs_not_waiting_time(self):
+        # `delaipassage` (11 min) est le temps d'attente affiché, pas le retard.
+        journeys = aggregate_trip_journeys([self._start_passage()], self._single_trip_gtfs())
+
+        self.assertEqual(journeys[0]["start_delay_sec"], 3 * 60)
+        self.assertEqual(journeys[0]["vehicle_label"], "trip-1")
+
+    def test_start_delay_accepts_proche_and_clock_waiting_times(self):
+        for waiting_time in ("Proche", "23h34"):
+            with self.subTest(waiting_time=waiting_time):
+                journeys = aggregate_trip_journeys(
+                    [self._start_passage(delaipassage=waiting_time)],
+                    self._single_trip_gtfs(),
+                )
+                self.assertEqual(journeys[0]["start_delay_sec"], 3 * 60)
+
+    def test_start_delay_can_be_early(self):
+        journeys = aggregate_trip_journeys(
+            [self._start_passage(heurepassage="2026-11-20 07:59:00")],
+            self._single_trip_gtfs(),
+        )
+
+        self.assertEqual(journeys[0]["start_delay_sec"], -60)
+
+    def test_start_delay_ignores_theoretical_passages(self):
+        journeys = aggregate_trip_journeys(
+            [self._start_passage(type="T")], self._single_trip_gtfs()
+        )
+
+        self.assertIsNone(journeys[0]["start_delay_sec"])
+
+    def test_start_delay_keeps_the_latest_fresh_estimate(self):
         passages = [
-            {
-                "ligne": "31",
-                "direction": "Vieux Lyon",
-                "coursetheorique": "trip-1",
-                "id": "start",
-                "idtarretdestination": "end",
-                "heurepassage": "2026-11-20 08:00:00",
-                "delaipassage": "0 min",
-                "vehicle_id": "BUS-17",
-                "_snapshot_time": datetime(2026, 11, 20, 7, 59),
-            },
+            self._start_passage(),
+            self._start_passage(
+                heurepassage="2026-11-20 08:05:00",
+                _snapshot_time=datetime(2026, 11, 20, 7, 2),
+                last_update_fme="2026-11-20 08:02:00",
+            ),
         ]
 
-        journeys = aggregate_trip_journeys(passages, None)
+        journeys = aggregate_trip_journeys(passages, self._single_trip_gtfs())
 
-        self.assertEqual(journeys[0]["vehicle_label"], "BUS-17")
-        self.assertEqual(journeys[0]["trip_id"], "trip-1")
-        self.assertIsNone(journeys[0]["effective_duration_sec"])
+        self.assertEqual(journeys[0]["start_delay_sec"], 5 * 60)
+
+    def test_hourly_delay_metrics_use_departure_delays(self):
+        stats, _, _ = aggregate_by_hour(
+            [self._start_passage()], gtfs=self._single_trip_gtfs()
+        )
+
+        self.assertEqual(stats[0]["median_delay_sec"], 3 * 60)
+        self.assertEqual(stats[0]["p90_delay_sec"], 3 * 60)
+        self.assertEqual(stats[0]["on_time_ratio"], 0)
+
+
+class GtfsTripIdTests(unittest.TestCase):
+    def test_decodes_escaped_characters_from_the_realtime_feed(self):
+        # Formes relevées le 01/12/2026 dans `coursetheorique`.
+        self.assertEqual(
+            normalize_gtfs_trip_id("115_115B-001A_x0040__00401002"), "115_115B-001A@_00401002"
+        )
+        self.assertEqual(
+            normalize_gtfs_trip_id("66_66B-061A_x00A3__00301016"), "66_66B-061A£_00301016"
+        )
+        self.assertEqual(normalize_gtfs_trip_id("3085_1234746182"), "3085_1234746182")
 
 
 class TerminalDisappearanceTests(unittest.TestCase):
@@ -1599,10 +1708,73 @@ class SnapshotArchiveTests(unittest.TestCase):
                 "GRANDLYON_API_PASSWORD": "test-password",
             }),
             patch("scripts.aggregate_tcl_passages.load_gtfs", return_value=self._daily_gtfs()),
-            patch("scripts.aggregate_tcl_passages.load_alerts", None),
+            patch("scripts.aggregate_tcl_passages.load_alerts", return_value=None),
             patch("scripts.import_to_db.database_config", return_value={"host": "localhost"}),
             patch("scripts.import_to_db.import_rows"),
         )
+
+    def test_daily_main_uses_the_gtfs_version_in_force_for_each_service_date(self):
+        from tests.test_gtfs_versions import write_gtfs
+        from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, register_version
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            data_dir, gtfs_dir = root / "data", root / "gtfs"
+            data_dir.mkdir()
+            gtfs_dir.mkdir()
+            november, _ = register_version(
+                gtfs_dir, write_gtfs(root / "nov.zip", "20261101", "20261130"), date(2026, 11, 1)
+            )
+            december, _ = register_version(
+                gtfs_dir, write_gtfs(root / "dec.zip", "20261201", "20261231"), date(2026, 11, 28)
+            )
+            (gtfs_dir / CURRENT_GTFS_FILENAME).write_bytes(december.path.read_bytes())
+            for day, capture in (("2026-11-20", "20261120T070000.000000Z"),
+                                 ("2026-12-02", "20261202T070000.000000Z")):
+                content = json.dumps({"values": [{
+                    "ligne": "31", "direction": "Vieux Lyon", "coursetheorique": "trip-1",
+                    "id": "stop-1", "heurepassage": f"{day} 08:00:00", "delaipassage": "0 min",
+                }]}).encode("utf-8")
+                with tarfile.open(data_dir / f"{day}.tar.gz", "w:gz") as archive:
+                    member = tarfile.TarInfo(f"{capture}.json")
+                    member.size = len(content)
+                    archive.addfile(member, io.BytesIO(content))
+
+            november_gtfs = self._daily_gtfs()
+            argv_patch, env_patch, gtfs_patch, alerts_patch, config_patch, import_patch = (
+                self._daily_main_patches()
+            )
+            with (
+                argv_patch, env_patch, gtfs_patch, alerts_patch, config_patch,
+                import_patch as import_rows,
+                patch("scripts.import_to_db.import_collection_gaps"),
+                patch(
+                    "scripts.aggregate_tcl_passages.load_gtfs_file", return_value=november_gtfs
+                ) as load_version,
+            ):
+                sys.argv = [
+                    "aggregate_tcl_passages.py",
+                    "--input-dir", str(data_dir),
+                    "--output", str(root / "daily.json"),
+                    "--daily-import",
+                    "--gtfs-dir", str(gtfs_dir),
+                ]
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    result = main()
+
+            self.assertEqual(result, 0, output.getvalue())
+            load_version.assert_called_once_with(november.path)
+            imported_scopes = sorted(
+                scope
+                for call in import_rows.call_args_list
+                for scope in call.kwargs["replacement_scopes"]
+            )
+            self.assertEqual(
+                imported_scopes, [(date(2026, 11, 20), "31"), (date(2026, 12, 2), "31")]
+            )
+            # Lancement sans filtre : les archives sont déplacées une fois tout importé.
+            self.assertEqual(sorted(p.name for p in data_dir.glob("*.tar.gz")), [])
 
     def test_main_aggregates_archive_and_moves_it_after_success(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -1689,6 +1861,7 @@ class SnapshotArchiveTests(unittest.TestCase):
                     "--input-dir", str(data_dir),
                     "--output", str(root / "daily.json"),
                     "--daily-import",
+                    "--gtfs-dir", str(root / "gtfs"),
                 ]
                 output = io.StringIO()
                 with redirect_stdout(output):
@@ -1725,6 +1898,7 @@ class SnapshotArchiveTests(unittest.TestCase):
                     "--input-dir", str(data_dir),
                     "--output", str(root / "daily.json"),
                     "--daily-import",
+                    "--gtfs-dir", str(root / "gtfs"),
                     "--service-date", "2026-11-20",
                 ]
                 output = io.StringIO()
@@ -1777,6 +1951,7 @@ class SnapshotArchiveTests(unittest.TestCase):
                     "--input-dir", str(data_dir),
                     "--output", str(root / "daily.json"),
                     "--daily-import",
+                    "--gtfs-dir", str(root / "gtfs"),
                     "--service-date-from", "2026-11-20",
                     "--service-date-to", "2026-11-21",
                 ]
@@ -1834,6 +2009,7 @@ class SnapshotArchiveTests(unittest.TestCase):
                     "--input-dir", str(data_dir),
                     "--output", str(root / "daily.json"),
                     "--daily-import",
+                    "--gtfs-dir", str(root / "gtfs"),
                 ]
                 with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                     result = main()

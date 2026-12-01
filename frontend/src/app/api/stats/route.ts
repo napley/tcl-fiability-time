@@ -133,7 +133,8 @@ export async function GET(request: Request) {
            json_build_object(
              'gap_start_at', gaps.gap_start_at,
              'gap_end_at', gaps.gap_end_at,
-             'duration_seconds', gaps.duration_seconds
+             'duration_seconds', gaps.duration_seconds,
+             'cause', gaps.cause
            ) ORDER BY gaps.gap_start_at
          ) AS gaps
          FROM collection_gaps AS gaps

@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+from http.client import HTTPException
 from concurrent.futures import Future, ThreadPoolExecutor
 import json
 import os
@@ -15,6 +16,11 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+try:
+    from scripts.snapshot_lock import snapshot_directory_lock
+except ImportError:  # lancement direct : python3 scripts/collect_tcl_passages.py
+    from snapshot_lock import snapshot_directory_lock
+
 
 API_URL = (
     "https://data.grandlyon.com/fr/datapusher/ws/rdata/"
@@ -25,13 +31,21 @@ API_URL = (
 )
 
 MAX_RESPONSE_SIZE = 100 * 1024 * 1024  # 100 Mo
+# Identifiants refusés : systemd ne relance pas le service (RestartPreventExitStatus=78).
+AUTH_FAILURE_EXIT_CODE = 78
+SNAPSHOT_SUFFIX = ".json"
+# Un appel raté laisse une trace `<horodatage>.error` : la détection des coupures
+# distingue ainsi une API indisponible d'un serveur ou collecteur arrêté.
+FAILURE_MARKER_SUFFIX = ".error"
 
 
 def _snapshot_date(path: Path) -> date | None:
-    try:
-        return datetime.strptime(path.name, "%Y%m%dT%H%M%S.%fZ.json").date()
-    except ValueError:
-        return None
+    for suffix in (SNAPSHOT_SUFFIX, FAILURE_MARKER_SUFFIX):
+        try:
+            return datetime.strptime(path.name, f"%Y%m%dT%H%M%S.%fZ{suffix}").date()
+        except ValueError:
+            continue
+    return None
 
 
 def _archive_matches(archive_path: Path, snapshots: list[Path]) -> bool:
@@ -54,9 +68,38 @@ def _archive_matches(archive_path: Path, snapshots: list[Path]) -> bool:
     return True
 
 
+def _write_atomically(destination: Path, content: bytes) -> Path:
+    temporary = destination.with_name(f".{destination.name}.tmp")
+    temporary.write_bytes(content)
+    os.replace(temporary, destination)
+    return destination
+
+
+def write_snapshot(output_dir: Path, timestamp: datetime, body: bytes) -> Path:
+    """Écrit un instantané de façon atomique : un lecteur ne voit jamais de JSON partiel."""
+    return _write_atomically(
+        output_dir / timestamp.strftime(f"%Y%m%dT%H%M%S.%fZ{SNAPSHOT_SUFFIX}"), body
+    )
+
+
+def write_failure_marker(output_dir: Path, timestamp: datetime, reason: str) -> Path:
+    """Trace un appel à l'API en échec (motif court, sans identifiants)."""
+    return _write_atomically(
+        output_dir / timestamp.strftime(f"%Y%m%dT%H%M%S.%fZ{FAILURE_MARKER_SUFFIX}"),
+        reason.replace("\n", " ")[:500].encode("utf-8"),
+    )
+
+
 def archive_completed_days(output_dir: Path, today: date) -> list[Path]:
+    """Archive les journées UTC terminées, sous verrou exclusif (voir snapshot_lock)."""
+    with snapshot_directory_lock(output_dir, exclusive=True):
+        return _archive_completed_days_unlocked(output_dir, today)
+
+
+def _archive_completed_days_unlocked(output_dir: Path, today: date) -> list[Path]:
     snapshots_by_day: dict[date, list[Path]] = {}
-    for snapshot in output_dir.glob("*.json"):
+    candidates = [*output_dir.glob(f"*{SNAPSHOT_SUFFIX}"), *output_dir.glob(f"*{FAILURE_MARKER_SUFFIX}")]
+    for snapshot in candidates:
         snapshot_day = _snapshot_date(snapshot)
         if snapshot_day is not None and snapshot_day < today:
             snapshots_by_day.setdefault(snapshot_day, []).append(snapshot)
@@ -122,6 +165,7 @@ def collect(output_dir: Path, interval: float, username: str, password: str) -> 
                 last_archive_check = time.monotonic()
 
             started_at = time.monotonic()
+            failure = None
             try:
                 with urlopen(request, timeout=20) as response:
                     content_length = int(response.getheader("Content-Length", 0))
@@ -133,21 +177,25 @@ def collect(output_dir: Path, interval: float, username: str, password: str) -> 
                 json.loads(body)
             except HTTPError as error:
                 if error.code == 401:
-                    raise SystemExit(
-                        "Authentification refusée (HTTP 401) : vérifiez vos identifiants Grand Lyon."
-                    ) from error
-                print(f"Échec de la récupération : {error}", file=sys.stderr)
+                    write_failure_marker(output_dir, datetime.now(timezone.utc), "HTTP 401")
+                    print(
+                        "Authentification refusée (HTTP 401) : vérifiez vos identifiants Grand Lyon.",
+                        file=sys.stderr,
+                    )
+                    raise SystemExit(AUTH_FAILURE_EXIT_CODE) from error
+                failure = f"HTTP {error.code}"
             except json.JSONDecodeError as error:
-                print(f"Réponse JSON invalide : {error}", file=sys.stderr)
+                failure = f"Réponse JSON invalide : {error}"
             except ValueError as error:
-                print(f"Échec de la récupération : {error}", file=sys.stderr)
-            except (URLError, TimeoutError) as error:
-                print(f"Échec de la récupération : {error}", file=sys.stderr)
+                failure = str(error)
+            except (OSError, HTTPException, TimeoutError) as error:  # URLError inclus
+                failure = f"{type(error).__name__} : {error}"
+            if failure is not None:
+                print(f"Échec de la récupération : {failure}", file=sys.stderr)
+                write_failure_marker(output_dir, datetime.now(timezone.utc), failure)
             else:
                 timestamp = datetime.now(timezone.utc)
-                filename = timestamp.strftime("%Y%m%dT%H%M%S.%fZ.json")
-                destination = output_dir / filename
-                destination.write_bytes(body)
+                destination = write_snapshot(output_dir, timestamp, body)
                 print(f"{timestamp.isoformat()} — {len(body)} octets enregistrés dans {destination}")
 
             time.sleep(max(0, interval - (time.monotonic() - started_at)))

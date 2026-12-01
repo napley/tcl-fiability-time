@@ -1,14 +1,84 @@
 import io
+import os
 import tarfile
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts.collection_gaps import detect_capture_gaps, scan_capture_gaps
 
 
 class CaptureGapDetectionTests(unittest.TestCase):
+    def setUp(self):
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("COLLECTION_PAUSE_UNTIL", None)
+        env_file = patch("scripts.collection_gaps.PROJECT_ENV_FILE", Path("/nonexistent/.env"))
+        env_file.start()
+        self.addCleanup(env_file.stop)
+
+    def test_switch_date_is_read_from_the_project_env_file(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            env_file = Path(temporary_directory) / ".env"
+            env_file.write_text("POSTGRES_DB=db\nCOLLECTION_PAUSE_UNTIL=2026-12-01\n")
+            captures = [
+                datetime(2026, 12, 1, 23, 58, tzinfo=timezone.utc),
+                datetime(2026, 12, 2, 3, 32, tzinfo=timezone.utc),
+            ]
+            with patch("scripts.collection_gaps.PROJECT_ENV_FILE", env_file):
+                self.assertEqual(len(detect_capture_gaps(captures)), 1)
+
+    def test_night_gaps_count_after_the_switch_to_continuous_collection(self):
+        before_switch = [
+            datetime(2026, 11, 30, 23, 58, tzinfo=timezone.utc),
+            datetime(2026, 12, 1, 3, 32, tzinfo=timezone.utc),
+        ]
+        after_switch = [
+            datetime(2026, 12, 1, 23, 58, tzinfo=timezone.utc),
+            datetime(2026, 12, 2, 3, 32, tzinfo=timezone.utc),
+        ]
+        os.environ["COLLECTION_PAUSE_UNTIL"] = "2026-12-01"
+
+        self.assertEqual(detect_capture_gaps(before_switch), [])
+        gaps = detect_capture_gaps(after_switch)
+        self.assertEqual(len(gaps), 1)
+        self.assertEqual(gaps[0]["duration_seconds"], (3 * 60 + 34) * 60)
+
+    def _causes(self, failure_minutes, gap_minutes=60):
+        start = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
+        failures = [start + timedelta(minutes=minute) for minute in failure_minutes]
+        gaps = detect_capture_gaps(
+            [start, start + timedelta(minutes=gap_minutes)], timedelta(minutes=5), failures
+        )
+        return [
+            (
+                int((gap["gap_start_at"] - start).total_seconds() // 60),
+                int((gap["gap_end_at"] - start).total_seconds() // 60),
+                gap["cause"],
+            )
+            for gap in gaps
+        ]
+
+    def test_gap_without_any_attempt_is_a_collector_outage(self):
+        self.assertEqual(self._causes([]), [(0, 60, "collecte")])
+
+    def test_gap_with_regular_failed_attempts_is_an_api_outage(self):
+        self.assertEqual(self._causes(range(2, 60, 2)), [(0, 60, "api")])
+
+    def test_server_outage_followed_by_api_failures_is_split(self):
+        # Serveur arrêté 40 min, puis l'API échoue jusqu'à la reprise.
+        self.assertEqual(
+            self._causes([40, 42, 44, 46, 48, 50, 52, 54, 56, 58]),
+            [(0, 40, "collecte"), (40, 60, "api")],
+        )
+
+    def test_short_failure_tail_is_absorbed_by_the_outage(self):
+        # Au redémarrage, un seul appel échoue 2 min avant la reprise.
+        self.assertEqual(self._causes([58]), [(0, 60, "collecte")])
+
     def test_detects_only_capture_intervals_longer_than_threshold(self):
         start = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
         captures = [

@@ -1,14 +1,16 @@
 [Unit]
-Description=Collecte des prochains passages TCL et Rhônexpress
+Description=Collecte des prochains passages TCL et Rhônexpress (24 h/24)
 Documentation=https://data.grandlyon.com
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/chemin/vers/tcl-fiability-time
-ExecStart=/usr/bin/python3 -u /chemin/vers/tcl-fiability-time/scripts/collect_tcl_passages.py --interval 120 --output-dir /srv/tcl/data
+WorkingDirectory=@PROJECT_DIR@
+ExecStart=@PYTHON@ -u @PROJECT_DIR@/scripts/collect_tcl_passages.py --interval 120 --output-dir @DATA_DIR@
 Restart=on-failure
+# Identifiants refusés (code 78) : inutile de relancer en boucle.
+RestartPreventExitStatus=78
 RestartSec=10
 StandardOutput=journal
 StandardError=journal

@@ -1,0 +1,109 @@
+import argparse
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
+
+from scripts.aggregate_tcl_passages import _run_catch_up, last_closed_service_date
+
+PARIS = ZoneInfo("Europe/Paris")
+BUFFER = timedelta(hours=2, minutes=10)
+
+
+def gtfs_with_last_arrival(arrival_time_sec: int) -> dict:
+    return {
+        "trip_schedules": {"night": {
+            "departure_time_sec": arrival_time_sec - 3600,
+            "arrival_time_sec": arrival_time_sec,
+        }},
+        "calendar": [],
+        "calendar_dates": [],
+    }
+
+
+class LastClosedServiceDateTests(unittest.TestCase):
+    def test_night_service_keeps_the_day_open_until_its_last_arrival_plus_buffer(self):
+        gtfs = gtfs_with_last_arrival(26 * 3600)  # dernière arrivée à 02:00 le lendemain
+
+        # Date de service du 01/12 : fermeture le 02/12 à 04:10.
+        self.assertEqual(
+            last_closed_service_date(gtfs, BUFFER, datetime(2026, 12, 2, 4, 0, tzinfo=PARIS)),
+            date(2026, 11, 30),
+        )
+        self.assertEqual(
+            last_closed_service_date(gtfs, BUFFER, datetime(2026, 12, 2, 9, 0, tzinfo=PARIS)),
+            date(2026, 12, 1),
+        )
+
+
+class CatchUpTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.state_file = Path(directory.name) / "state.json"
+        self.gtfs = gtfs_with_last_arrival(26 * 3600)
+        self.now = datetime(2026, 12, 5, 9, 0, tzinfo=PARIS)
+
+    def _args(self):
+        return argparse.Namespace(
+            state_file=self.state_file,
+            service_date_close_buffer_hours=2.0,
+            service_date_from=None,
+            service_date_to=None,
+        )
+
+    def _run(self, status=0):
+        calls = []
+
+        def fake_daily_import(args, gtfs, username, password):
+            calls.append((args.service_date_from, args.service_date_to))
+            return status
+
+        with patch("scripts.aggregate_tcl_passages._run_daily_import", side_effect=fake_daily_import):
+            with redirect_stdout(io.StringIO()):
+                result = _run_catch_up(self._args(), self.gtfs, "u", "p", now=self.now)
+        return result, calls
+
+    def _write_state(self, service_date: str):
+        self.state_file.write_text(json.dumps({"last_imported_service_date": service_date}))
+
+    def _state(self):
+        return json.loads(self.state_file.read_text())["last_imported_service_date"]
+
+    def test_first_run_imports_only_the_last_closed_date(self):
+        result, calls = self._run()
+
+        self.assertEqual((result, calls), (0, [(date(2026, 12, 4), date(2026, 12, 4))]))
+        self.assertEqual(self._state(), "2026-12-04")
+
+    def test_catches_up_every_date_missed_since_the_last_success(self):
+        self._write_state("2026-12-01")
+
+        _, calls = self._run()
+
+        self.assertEqual(calls, [(date(2026, 12, 2), date(2026, 12, 4))])
+        self.assertEqual(self._state(), "2026-12-04")
+
+    def test_nothing_to_do_when_up_to_date(self):
+        self._write_state("2026-12-04")
+
+        result, calls = self._run()
+
+        self.assertEqual((result, calls), (0, []))
+
+    def test_failure_keeps_the_state_for_the_next_run(self):
+        self._write_state("2026-12-01")
+
+        result, _ = self._run(status=1)
+
+        self.assertEqual(result, 1)
+        self.assertEqual(self._state(), "2026-12-01")
+
+
+if __name__ == "__main__":
+    unittest.main()

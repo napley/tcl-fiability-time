@@ -8,9 +8,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 try:
-    from scripts.collection_gaps import unpaused_gap_segments
+    from scripts.collection_gaps import CAUSE_COLLECTOR_DOWN, GAP_CAUSES, unpaused_gap_segments
 except ImportError:
-    from collection_gaps import unpaused_gap_segments
+    from collection_gaps import CAUSE_COLLECTOR_DOWN, GAP_CAUSES, unpaused_gap_segments
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -113,16 +113,35 @@ COLLECTION_GAP_CREATE = """
         gap_start_at TIMESTAMPTZ NOT NULL,
         gap_end_at TIMESTAMPTZ NOT NULL,
         duration_seconds INTEGER NOT NULL CHECK (duration_seconds > 0),
+        cause TEXT NOT NULL DEFAULT 'collecte' CHECK (cause IN ('collecte', 'api')),
         PRIMARY KEY (gap_start_at, gap_end_at),
         CHECK (gap_end_at > gap_start_at)
     )
 """
-COLLECTION_GAP_UPSERT = """
-    INSERT INTO collection_gaps (gap_start_at, gap_end_at, duration_seconds)
-    VALUES (%s, %s, %s)
-    ON CONFLICT (gap_start_at, gap_end_at) DO UPDATE SET
-        duration_seconds = EXCLUDED.duration_seconds
+# Bases créées avant la distinction des causes : les coupures connues sont des arrêts de collecte.
+COLLECTION_GAP_CAUSE_MIGRATION = """
+    ALTER TABLE collection_gaps
+    ADD COLUMN IF NOT EXISTS cause TEXT NOT NULL DEFAULT 'collecte'
 """
+# Une coupure nouvellement détectée fait foi sur toute sa durée : elle remplace
+# les enregistrements qui la chevauchent (découpage ou cause différents).
+COLLECTION_GAP_REPLACE_OVERLAPS = """
+    DELETE FROM collection_gaps WHERE gap_start_at < %s AND gap_end_at > %s
+"""
+COLLECTION_GAP_UPSERT = """
+    INSERT INTO collection_gaps (gap_start_at, gap_end_at, duration_seconds, cause)
+    VALUES (%s, %s, %s, %s)
+    ON CONFLICT (gap_start_at, gap_end_at) DO UPDATE SET
+        duration_seconds = EXCLUDED.duration_seconds,
+        cause = EXCLUDED.cause
+"""
+
+
+def _store_collection_gaps(cursor, gaps) -> None:
+    for gap_start_at, gap_end_at, _, _ in gaps:
+        cursor.execute(COLLECTION_GAP_REPLACE_OVERLAPS, (gap_end_at, gap_start_at))
+    cursor.executemany(COLLECTION_GAP_UPSERT, gaps)
+
 TRIP_JOURNEY_UPSERT = """
     INSERT INTO trip_journeys (
         service_date, line_id, direction_id, hour_slot, trip_id, vehicle_label,
@@ -144,8 +163,8 @@ TRIP_JOURNEY_UPSERT = """
 
 
 def _remove_scheduled_pause_from_stored_gaps(cursor, threshold: timedelta) -> None:
-    cursor.execute("SELECT gap_start_at, gap_end_at FROM collection_gaps")
-    for gap_start_at, gap_end_at in cursor.fetchall():
+    cursor.execute("SELECT gap_start_at, gap_end_at, cause FROM collection_gaps")
+    for gap_start_at, gap_end_at, cause in cursor.fetchall():
         gap_start_at = gap_start_at.astimezone(timezone.utc)
         gap_end_at = gap_end_at.astimezone(timezone.utc)
         segments = unpaused_gap_segments(gap_start_at, gap_end_at)
@@ -157,7 +176,7 @@ def _remove_scheduled_pause_from_stored_gaps(cursor, threshold: timedelta) -> No
             (gap_start_at, gap_end_at),
         )
         replacements = [
-            (start, end, round((end - start).total_seconds()))
+            (start, end, round((end - start).total_seconds()), cause)
             for start, end in segments
             if end - start > threshold
         ]
@@ -442,11 +461,15 @@ def validate_collection_gaps(records):
         if type(duration_seconds) is not int or duration_seconds != expected_duration:
             raise ValueError(f"{location}.duration_seconds must match the capture interval")
 
+        cause = record.get("cause", CAUSE_COLLECTOR_DOWN)
+        if cause not in GAP_CAUSES:
+            raise ValueError(f"{location}.cause must be one of {', '.join(GAP_CAUSES)}")
+
         key = (gap_start_at, gap_end_at)
         if key in seen:
             raise ValueError(f"{location} duplicates a collection gap")
         seen.add(key)
-        normalized.append((gap_start_at, gap_end_at, duration_seconds))
+        normalized.append((gap_start_at, gap_end_at, duration_seconds, cause))
     return normalized
 
 
@@ -512,6 +535,7 @@ def import_rows(
                 cursor.execute(TRIP_JOURNEY_OBSERVED_MIGRATION)
                 cursor.execute(TRIP_JOURNEY_INDEX)
                 cursor.execute(COLLECTION_GAP_CREATE)
+                cursor.execute(COLLECTION_GAP_CAUSE_MIGRATION)
                 if collection_gaps is not None:
                     _remove_scheduled_pause_from_stored_gaps(
                         cursor, timedelta(minutes=5)
@@ -547,7 +571,7 @@ def import_rows(
                 if trip_journeys:
                     cursor.executemany(TRIP_JOURNEY_UPSERT, trip_journeys)
                 if collection_gaps:
-                    cursor.executemany(COLLECTION_GAP_UPSERT, collection_gaps)
+                    _store_collection_gaps(cursor, collection_gaps)
     except (psycopg.Error, OSError) as error:
         raise RuntimeError(f"PostgreSQL import failed: {error}") from error
 
@@ -567,9 +591,10 @@ def import_collection_gaps(records, config, threshold=timedelta(minutes=5)):
         with psycopg.connect(**config) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(COLLECTION_GAP_CREATE)
+                cursor.execute(COLLECTION_GAP_CAUSE_MIGRATION)
                 _remove_scheduled_pause_from_stored_gaps(cursor, threshold)
                 if normalized:
-                    cursor.executemany(COLLECTION_GAP_UPSERT, normalized)
+                    _store_collection_gaps(cursor, normalized)
     except (psycopg.Error, OSError) as error:
         raise RuntimeError(f"PostgreSQL collection-gap import failed: {error}") from error
 

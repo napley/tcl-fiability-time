@@ -24,22 +24,24 @@ Chaque instantané JSON contient :
 |-------|---------|-------------|
 | `ligne` | `T4` | Identifiant de la ligne |
 | `direction` | `Hôp. Feyzin Vénissieux` | Sens de la ligne |
-| `heurepassage` | `2026-11-21 22:55:07` | Heure **prévue** du passage |
-| `delaipassage` | `22 min` | Délai affiché (retard ou avance) |
-| `type` | `E` | Type de transport (E=bus, T=tram/métro) |
+| `heurepassage` | `2026-11-21 22:55:07` | Heure de passage **estimée** (ou théorique si `type` = `T`) |
+| `delaipassage` | `22 min` | Temps d’attente affiché (pas un retard) |
+| `type` | `E` | Hypothèse : E = estimé, T = théorique |
 | `coursetheorique` | `550_T4A-1326T_01301060` | Identifiant de la course |
 | `id` | `39413` | ID numérique de l'arrêt observé (pas le nom) |
 | `idtarretdestination` | `48197` | ID numérique du terminus de destination |
 | `last_update_fme` | `2026-11-21 22:33:00` | Dernière mise à jour des données |
 
-**Important** : ce sont des **prochains passages** (prévisions), pas des passages passés. Le `delaipassage` est le retard estimé par le système TCL en temps réel.
+**Important** : ce sont des **prochains passages** (prévisions), pas des passages passés. Le `delaipassage` est un temps d’attente; le retard se calcule par rapport au GTFS (voir [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md)).
 
 ### Formats de `delaipassage`
 
 Le champ `delaipassage` peut contenir :
-- `"22 min"` ou `"-1 min"` → retard ou avance en minutes;
-- `"Proche"` → véhicule proche du départ; ne fournit pas de retard numérique pour l’estimation d’une durée complète;
-- `"23h34"` → heure de passage, pas un retard, ignorée pour les statistiques de retard.
+- `"22 min"` → passage dans 22 minutes;
+- `"Proche"` → passage dans moins d’une minute;
+- `"23h34"` → passage dans une heure ou plus, affiché en heure.
+
+Aucune de ces valeurs n’est un retard : le retard au départ est `heurepassage` moins l’horaire GTFS.
 
 L’agrégateur actuel traite ces formats. Le traitement journalier est disponible à la demande; son déclenchement automatique après collecte reste à décider.
 
@@ -245,7 +247,7 @@ Une ligne par départ GTFS planifié dans chaque périmètre date/ligne agrégé
 |---|---|---|
 | `service_date`, `line_id`, `direction_id`, `hour_slot` | DATE/TEXT/SMALLINT | Identité du créneau de départ théorique |
 | `trip_id` | TEXT | Identifiant `coursetheorique` |
-| `vehicle_label` | TEXT | Numéro véhicule s'il existe, sinon identifiant de course |
+| `vehicle_label` | TEXT | Identifiant de course (la source ne fournit pas le véhicule) |
 | `start_stop_id`, `end_stop_id` | TEXT | Terminus GTFS de la course |
 | `scheduled_duration_sec` | INTEGER | Durée terminus-à-terminus prévue par le GTFS |
 | `effective_duration_sec` | INTEGER | Durée estimée : durée prévue + retard d'arrivée inféré par disparition − retard observé au départ |
@@ -364,7 +366,7 @@ Compose démarre les deux services, PostgreSQL et Next.js, avec une seule comman
 
 ### Schéma SQL local
 
-Le détecteur exclut la pause planifiée de 01:00 à 04:30, heure `Europe/Paris`, et découpe les interruptions qui la chevauchent. La prochaine synchronisation via `make pipeline` ou `make detect-gaps ... --register-in-database` retire également de PostgreSQL les anciennes alertes correspondant à cette pause.
+Le détecteur exclut la pause planifiée de 01:00 à 04:30, heure `Europe/Paris`, jusqu’à `COLLECTION_PAUSE_UNTIL` (collecte 24 h/24 ensuite), et découpe les interruptions qui la chevauchent. La prochaine synchronisation via `make pipeline` ou `make detect-gaps ... --register-in-database` retire également de PostgreSQL les anciennes alertes correspondant à cette pause.
 
 Le fichier `postgres/init.sql` crée les tables `hourly_line_stats`, `service_alerts`, `trip_journeys` et `collection_gaps`, ainsi que les index nécessaires. L’importeur applique aussi les DDL idempotents nécessaires pour mettre à niveau un volume PostgreSQL déjà initialisé. Les statistiques, alertes, courses et coupures sont mises à jour par UPSERT.
 

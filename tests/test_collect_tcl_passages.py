@@ -1,10 +1,14 @@
 import tarfile
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
-from scripts.collect_tcl_passages import archive_completed_days
+from scripts.collect_tcl_passages import (
+    archive_completed_days,
+    write_failure_marker,
+    write_snapshot,
+)
 
 
 class ArchiveCompletedDaysTests(unittest.TestCase):
@@ -35,6 +39,30 @@ class ArchiveCompletedDaysTests(unittest.TestCase):
 
             self.assertEqual(archive_completed_days(output_dir, date(2026, 11, 20)), [])
             self.assertFalse(snapshot.exists())
+
+    def test_snapshot_write_leaves_no_partial_json(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+            path = write_snapshot(
+                output_dir, datetime(2026, 12, 1, 15, 54, tzinfo=timezone.utc), b'{"values":[]}'
+            )
+
+            self.assertEqual(path.name, "20261201T155400.000000Z.json")
+            self.assertEqual(sorted(p.name for p in output_dir.iterdir()), [path.name])
+
+    def test_failure_markers_are_archived_with_the_day(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+            marker = write_failure_marker(
+                output_dir, datetime(2026, 11, 19, 23, 0, tzinfo=timezone.utc), "HTTP 503"
+            )
+            write_snapshot(output_dir, datetime(2026, 11, 19, 23, 2, tzinfo=timezone.utc), b"{}")
+
+            archives = archive_completed_days(output_dir, date(2026, 11, 20))
+
+            self.assertFalse(marker.exists())
+            with tarfile.open(archives[0], "r:gz") as archive:
+                self.assertEqual(archive.extractfile(marker.name).read(), b"HTTP 503")
 
 
 if __name__ == "__main__":

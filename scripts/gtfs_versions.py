@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""
+Historique des versions du GTFS statique TCL.
+
+Le GTFS publié par TCL change de temps en temps. Pour recalculer une ancienne
+date de service avec les horaires alors en vigueur, chaque version distincte
+(empreinte SHA-256) est conservée dans `<gtfs_dir>/versions/` avec :
+- `first_seen` : date de première observation de cette version ;
+- `valid_from` / `valid_to` : période couverte par `calendar.txt` et
+  `calendar_dates.txt`.
+
+`<gtfs_dir>/GTFS_TCL.ZIP` reste une copie de la dernière version observée.
+
+Usage :
+    python3 scripts/gtfs_versions.py list [--gtfs-dir data/gtfs]
+    python3 scripts/gtfs_versions.py refresh [--gtfs-dir data/gtfs]
+"""
+
+import argparse
+import base64
+import csv
+import hashlib
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import zipfile
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+GTFS_URL = (
+    "https://download.data.grandlyon.com/files/rdata/"
+    "tcl_sytral.tcltheorique/GTFS_TCL.ZIP"
+)
+CURRENT_GTFS_FILENAME = "GTFS_TCL.ZIP"
+VERSIONS_DIRNAME = "versions"
+
+
+@dataclass(frozen=True)
+class GtfsVersion:
+    path: Path
+    sha256: str
+    first_seen: date
+    valid_from: date | None
+    valid_to: date | None
+
+    def covers(self, service_date: date) -> bool:
+        return (self.valid_from is None or self.valid_from <= service_date) and (
+            self.valid_to is None or service_date <= self.valid_to
+        )
+
+    def label(self) -> str:
+        period = f"{self.valid_from or '?'} → {self.valid_to or '?'}"
+        return f"{self.path.name} (vue le {self.first_seen}, valide {period})"
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _gtfs_date(value: str) -> date | None:
+    try:
+        return datetime.strptime(value.strip(), "%Y%m%d").date()
+    except ValueError:
+        return None
+
+
+def calendar_coverage(zip_path: Path) -> tuple[date | None, date | None]:
+    """Période couverte par les services : calendar.txt et ajouts de calendar_dates.txt."""
+    dates: list[date] = []
+    with zipfile.ZipFile(zip_path) as archive:
+        names = set(archive.namelist())
+        if "calendar.txt" in names:
+            with archive.open("calendar.txt") as source:
+                for row in csv.DictReader(io.TextIOWrapper(source, encoding="utf-8-sig")):
+                    dates.extend(
+                        parsed for parsed in (
+                            _gtfs_date(row.get("start_date", "")),
+                            _gtfs_date(row.get("end_date", "")),
+                        ) if parsed
+                    )
+        if "calendar_dates.txt" in names:
+            with archive.open("calendar_dates.txt") as source:
+                for row in csv.DictReader(io.TextIOWrapper(source, encoding="utf-8-sig")):
+                    parsed = _gtfs_date(row.get("date", ""))
+                    if parsed and row.get("exception_type", "").strip() == "1":
+                        dates.append(parsed)
+    return (min(dates), max(dates)) if dates else (None, None)
+
+
+def _metadata_path(version_path: Path) -> Path:
+    return version_path.with_suffix(".json")
+
+
+def _read_version(version_path: Path) -> GtfsVersion:
+    metadata = json.loads(_metadata_path(version_path).read_text(encoding="utf-8"))
+    return GtfsVersion(
+        path=version_path,
+        sha256=metadata["sha256"],
+        first_seen=date.fromisoformat(metadata["first_seen"]),
+        valid_from=date.fromisoformat(metadata["valid_from"]) if metadata.get("valid_from") else None,
+        valid_to=date.fromisoformat(metadata["valid_to"]) if metadata.get("valid_to") else None,
+    )
+
+
+def _atomic_copy(source: Path, destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent
+    )
+    os.close(descriptor)
+    try:
+        shutil.copyfile(source, temporary)
+        Path(temporary).replace(destination)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def register_version(gtfs_dir: Path, zip_path: Path, first_seen: date) -> tuple[GtfsVersion, bool]:
+    """Archive `zip_path` s'il s'agit d'une version inconnue. Renvoie (version, nouvelle ?)."""
+    sha256 = file_sha256(zip_path)
+    for version in list_versions(gtfs_dir, migrate_current=False):
+        if version.sha256 == sha256:
+            return version, False
+
+    with zipfile.ZipFile(zip_path) as archive:
+        if archive.testzip() is not None:
+            raise zipfile.BadZipFile(f"Archive GTFS corrompue : {zip_path}")
+    valid_from, valid_to = calendar_coverage(zip_path)
+    version_path = (
+        gtfs_dir / VERSIONS_DIRNAME / f"GTFS_TCL-{first_seen:%Y%m%d}-{sha256[:12]}.zip"
+    )
+    _atomic_copy(zip_path, version_path)
+    _metadata_path(version_path).write_text(
+        json.dumps({
+            "sha256": sha256,
+            "first_seen": first_seen.isoformat(),
+            "valid_from": valid_from.isoformat() if valid_from else None,
+            "valid_to": valid_to.isoformat() if valid_to else None,
+        }, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return _read_version(version_path), True
+
+
+def list_versions(gtfs_dir: Path, migrate_current: bool = True) -> list[GtfsVersion]:
+    """Versions connues, triées par date de première observation.
+
+    Un `GTFS_TCL.ZIP` antérieur au versionnement est archivé à la première
+    lecture, avec la date de modification du fichier comme `first_seen`.
+    """
+    current = gtfs_dir / CURRENT_GTFS_FILENAME
+    versions_dir = gtfs_dir / VERSIONS_DIRNAME
+    versions = []
+    if versions_dir.is_dir():
+        versions = [
+            _read_version(path)
+            for path in sorted(versions_dir.glob("GTFS_TCL-*.zip"))
+            if _metadata_path(path).is_file()
+        ]
+    if migrate_current and current.is_file():
+        sha256 = file_sha256(current)
+        if all(version.sha256 != sha256 for version in versions):
+            first_seen = date.fromtimestamp(current.stat().st_mtime)
+            register_version(gtfs_dir, current, first_seen)
+            return list_versions(gtfs_dir, migrate_current=False)
+    return sorted(versions, key=lambda version: (version.first_seen, version.path.name))
+
+
+def select_version(versions: list[GtfsVersion], service_date: date) -> GtfsVersion | None:
+    """Version en vigueur pour une date de service.
+
+    Parmi les versions dont le calendrier couvre la date, on retient la plus
+    récente déjà publiée ce jour-là ; à défaut (date antérieure au début de
+    l'historique), la plus ancienne qui la couvre.
+    """
+    covering = [version for version in versions if version.covers(service_date)]
+    if not covering:
+        return None
+    published = [version for version in covering if version.first_seen <= service_date]
+    if published:
+        return max(published, key=lambda version: (version.first_seen, version.path.name))
+    return min(covering, key=lambda version: (version.first_seen, version.path.name))
+
+
+def plan_versions(
+    versions: list[GtfsVersion], service_dates: list[date]
+) -> tuple[list[tuple[GtfsVersion, list[date]]], list[date]]:
+    """Regroupe les dates consécutives servies par la même version.
+
+    Renvoie les groupes et les dates qu'aucune version ne couvre.
+    """
+    groups: list[tuple[GtfsVersion, list[date]]] = []
+    uncovered = []
+    for service_date in sorted(set(service_dates)):
+        version = select_version(versions, service_date)
+        if version is None:
+            uncovered.append(service_date)
+        elif groups and groups[-1][0] == version:
+            groups[-1][1].append(service_date)
+        else:
+            groups.append((version, [service_date]))
+    return groups, uncovered
+
+
+def fetch_gtfs(destination: Path, username: str, password: str) -> None:
+    """Télécharge le GTFS publié vers `destination`."""
+    credentials = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
+    request = Request(GTFS_URL, headers={"Authorization": f"Basic {credentials}"})
+    try:
+        with urlopen(request, timeout=60) as response:
+            body = response.read()
+    except HTTPError as error:
+        if error.code == 401:
+            raise SystemExit(
+                "Authentification refusée (HTTP 401) : vérifiez vos identifiants Grand Lyon."
+            ) from error
+        raise
+    if not body or body.startswith(b"Unauthorized"):
+        raise SystemExit("Authentification refusée pour le GTFS : vérifiez vos identifiants Grand Lyon.")
+    destination.write_bytes(body)
+
+
+def refresh_gtfs(
+    gtfs_dir: Path, username: str, password: str, today: date | None = None
+) -> tuple[GtfsVersion, bool]:
+    """Télécharge le GTFS, l'archive s'il est nouveau et met à jour GTFS_TCL.ZIP."""
+    today = today or date.today()
+    gtfs_dir.mkdir(parents=True, exist_ok=True)
+    list_versions(gtfs_dir)  # archive un ancien GTFS_TCL.ZIP avant de le remplacer
+    descriptor, temporary = tempfile.mkstemp(prefix=".GTFS_TCL.", suffix=".download", dir=gtfs_dir)
+    os.close(descriptor)
+    try:
+        fetch_gtfs(Path(temporary), username, password)
+        version, is_new = register_version(gtfs_dir, Path(temporary), today)
+        current = gtfs_dir / CURRENT_GTFS_FILENAME
+        if not current.is_file() or file_sha256(current) != version.sha256:
+            _atomic_copy(version.path, current)
+        return version, is_new
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Historique des versions du GTFS TCL.")
+    parser.add_argument("command", choices=("list", "refresh"))
+    parser.add_argument("--gtfs-dir", type=Path, default=Path(__file__).resolve().parent.parent / "data" / "gtfs")
+    args = parser.parse_args()
+
+    if args.command == "refresh":
+        username = os.environ.get("GRANDLYON_API_USERNAME")
+        password = os.environ.get("GRANDLYON_API_PASSWORD")
+        if not username or not password:
+            parser.error("définissez GRANDLYON_API_USERNAME et GRANDLYON_API_PASSWORD")
+        version, is_new = refresh_gtfs(args.gtfs_dir, username, password)
+        print(("Nouvelle version : " if is_new else "Version inchangée : ") + version.label())
+        return 0
+
+    versions = list_versions(args.gtfs_dir)
+    if not versions:
+        print(f"Aucune version GTFS dans {args.gtfs_dir}")
+        return 1
+    for version in versions:
+        print(version.label())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
