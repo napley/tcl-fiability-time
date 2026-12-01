@@ -9,7 +9,7 @@ Le fonctionnement complet du projet est décrit dans **[`README.md`](README.md)*
 - **`id`** est l’arrêt du passage, **`idtarretdestination`** le terminus de la course.
 - **Aucun identifiant de véhicule** dans les sources : ne pas en inventer.
 - **Ne pas dater un passage par sa disparition du flux** : le flux retire un passage 2 à 7 min après son heure annoncée, quel que soit le véhicule. Les retards viennent des estimations `E` près des terminus ; ce sont des estimations, pas des mesures.
-- **Journée de service** : 03:01 → 03:00 le lendemain, heure de Paris ; les horaires GTFS dépassent 24:00 la nuit.
+- **Journée de service** = date civile du départ prévu (00:00 → 23:59, heure de Paris) ; un horaire GTFS au-delà de 24:00 appartient au jour civil suivant.
 - **Horodatages** : noms de fichiers en UTC, champs de l’API en heure de Paris sans fuseau.
 - **GTFS** : chaque date de service utilise la version en vigueur ce jour-là (`scripts/gtfs_versions.py`), jamais « le » GTFS courant par défaut.
 - **Coupures** : un trou entre captures n’est pas une ligne sans données, et inversement (voir la section « Coupures de collecte » du README).

@@ -55,9 +55,10 @@ def capture_window_for_service_dates(
 ) -> tuple[date | None, date | None]:
     """Dates UTC des captures utiles pour des dates de service.
 
-    Une date de service D court de D 03:01 à D+1 03:00 (heure de Paris) et reste
-    ouverte jusqu'au dernier horaire GTFS plus la marge de fermeture : on lit
-    les captures de D−1 à D+2 pour couvrir les prévisions et la fermeture.
+    Une date de service D regroupe les courses parties le jour civil D (heure de
+    Paris) ; les dernières finissent après minuit et la journée reste ouverte
+    jusqu'à leur arrivée plus la marge de fermeture. On lit les captures de D−1 à
+    D+2 (dates UTC) pour couvrir les prévisions et la fermeture.
     """
     return (
         service_date_from - timedelta(days=1) if service_date_from else None,

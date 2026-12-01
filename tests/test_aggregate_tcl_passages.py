@@ -225,10 +225,10 @@ class SnapshotIterationTests(unittest.TestCase):
         self.assertEqual(snapshots[0][3], [{"id": "snapshot"}])
 
     def test_daily_import_flushes_gtfs_service_dates_and_keeps_latest_observation(self):
-        overnight_schedule = {
+        overnight_schedule = {  # départ 23:00 le 20, arrivée 00:00 le 21
             "route_id": "route-31",
-            "departure_time_sec": 25 * 3600,
-            "arrival_time_sec": 26 * 3600,
+            "departure_time_sec": 23 * 3600,
+            "arrival_time_sec": 24 * 3600,
             "scheduled_duration_sec": 3600,
             "first_stop_id": "start",
             "last_stop_id": "end",
@@ -263,14 +263,14 @@ class SnapshotIterationTests(unittest.TestCase):
 
         snapshots = [
             (
-                datetime(2026, 11, 20, 23, 55, tzinfo=timezone.utc),
+                datetime(2026, 11, 20, 21, 55, tzinfo=timezone.utc),
                 "first",
-                [passage("night-trip", "2026-11-21 01:02:00", "7 min", "2026-11-21 00:55:00")],
+                [passage("night-trip", "2026-11-20 23:02:00", "7 min", "2026-11-20 22:55:00")],
             ),
             (
-                datetime(2026, 11, 21, 0, 3, tzinfo=timezone.utc),
+                datetime(2026, 11, 20, 22, 3, tzinfo=timezone.utc),
                 "last-night-update",
-                [passage("night-trip", "2026-11-21 01:04:00", "1 min", "2026-11-21 01:03:00")],
+                [passage("night-trip", "2026-11-20 23:04:00", "1 min", "2026-11-20 23:03:00")],
             ),
             (
                 datetime(2026, 11, 21, 2, 0, tzinfo=timezone.utc),
@@ -303,10 +303,10 @@ class SnapshotIterationTests(unittest.TestCase):
     def test_daily_import_can_select_one_gtfs_service_date(self):
         gtfs = {
             "trip_schedules": {
-                "night-trip": {
+                "night-trip": {  # départ 22:30 le 20
                     "route_id": "route-31",
-                    "departure_time_sec": 25 * 3600,
-                    "arrival_time_sec": 26 * 3600,
+                    "departure_time_sec": 22 * 3600 + 30 * 60,
+                    "arrival_time_sec": 23 * 3600 + 30 * 60,
                     "scheduled_duration_sec": 3600,
                     "first_stop_id": "start",
                     "last_stop_id": "end",
@@ -340,7 +340,7 @@ class SnapshotIterationTests(unittest.TestCase):
             (
                 datetime(2026, 11, 20, 20, 0, tzinfo=timezone.utc),
                 "night-service",
-                [passage("night-trip", "2026-11-21 01:05:00")],
+                [passage("night-trip", "2026-11-20 22:35:00")],
             ),
             (
                 datetime(2026, 11, 21, 2, 0, tzinfo=timezone.utc),
@@ -682,9 +682,9 @@ class SnapshotIterationTests(unittest.TestCase):
 
 
 class TripJourneyAggregationTests(unittest.TestCase):
-    def test_alert_matching_uses_the_civil_date_after_midnight(self):
+    def test_alert_matching_uses_the_service_date_and_hour(self):
         stats = [{
-            "service_date": "2026-11-27",
+            "service_date": "2026-11-28",
             "line_id": "TB11",
             "hour_slot": 1,
             "has_alert": False,
@@ -696,40 +696,43 @@ class TripJourneyAggregationTests(unittest.TestCase):
 
         self.assertEqual(check.call_args.args[1:4], ("2026-11-28", "TB11", 1))
 
-    def test_operational_day_boundary_is_0301_local_time(self):
+    def test_service_date_is_the_civil_date_of_the_scheduled_departure(self):
         self.assertEqual(
-            service_date_for_passage(datetime(2026, 11, 28, 3, 0), 3 * 3600),
+            service_date_for_passage(datetime(2026, 11, 27, 23, 50), 23 * 3600 + 50 * 60),
             "2026-11-27",
         )
         self.assertEqual(
-            service_date_for_passage(datetime(2026, 11, 28, 3, 1), 3 * 3600 + 60),
+            service_date_for_passage(datetime(2026, 11, 28, 0, 30), 30 * 60),
+            "2026-11-28",
+        )
+        # Horaire GTFS 25:00 du calendrier du 27 : départ le 28 à 01:00.
+        self.assertEqual(
+            service_date_for_passage(datetime(2026, 11, 28, 1, 5), 25 * 3600),
             "2026-11-28",
         )
 
-    def test_nightly_gtfs_schedule_keeps_daily_batch_open_until_next_calendar_day(self):
+    def test_last_departure_of_the_day_keeps_it_open_after_midnight(self):
         gtfs = {
             "trip_schedules": {
-                "tb11-night-trip": {
-                    "service_id": "night",
-                    "departure_time_sec": 3600,
-                    "arrival_time_sec": 5400,
-                }
+                # Départ 23:40 le 27, arrivée 00:25 le 28.
+                "late-evening": {"service_id": "friday", "departure_time_sec": 23 * 3600 + 40 * 60,
+                                 "arrival_time_sec": 24 * 3600 + 25 * 60},
+                # Horaire GTFS 25:00 du calendrier du 27 : appartient au 28.
+                "night": {"service_id": "friday", "departure_time_sec": 25 * 3600,
+                          "arrival_time_sec": 25 * 3600 + 30 * 60},
             },
             "calendar": [],
-            "calendar_dates": [{
-                "service_id": "night",
-                "date": "20261128",
-                "exception_type": "1",
-            }],
+            "calendar_dates": [{"service_id": "friday", "date": "20261127", "exception_type": "1"}],
         }
 
         latest_arrival = latest_gtfs_service_time(gtfs, "2026-11-27")
         close_time = service_date_close_time("2026-11-27", latest_arrival, timedelta())
 
-        self.assertEqual(latest_arrival, 25 * 3600 + 30 * 60)
-        self.assertEqual(close_time, datetime(2026, 11, 28, 1, 30, tzinfo=close_time.tzinfo))
+        self.assertEqual(latest_arrival, 24 * 3600 + 25 * 60)
+        self.assertEqual(close_time, datetime(2026, 11, 28, 0, 25, tzinfo=close_time.tzinfo))
+        self.assertEqual(latest_gtfs_service_time(gtfs, "2026-11-28"), 3600 + 30 * 60)
 
-    def test_night_departures_belong_to_the_previous_operational_service_date(self):
+    def test_night_departures_belong_to_their_civil_departure_date(self):
         passages = [
             {
                 "ligne": "TB11",
@@ -780,9 +783,9 @@ class TripJourneyAggregationTests(unittest.TestCase):
         self.assertEqual(len(stats), 1)
         self.assertEqual(
             (stats[0]["service_date"], stats[0]["hour_slot"], stats[0]["scheduled_trip_count"]),
-            ("2026-11-27", 1, 1),
+            ("2026-11-28", 1, 1),
         )
-        self.assertEqual(journeys[0]["service_date"], "2026-11-27")
+        self.assertEqual(journeys[0]["service_date"], "2026-11-28")
         self.assertEqual(journeys[0]["departure_time_sec"], 3600)
         self.assertEqual(journeys[0]["end_delay_sec"], 300)
 
@@ -830,13 +833,13 @@ class TripJourneyAggregationTests(unittest.TestCase):
         self.assertEqual(len(stats), 1)
         self.assertEqual(
             (stats[0]["service_date"], stats[0]["hour_slot"], stats[0]["trip_count"]),
-            ("2026-11-27", 0, 1),
+            ("2026-11-28", 0, 1),
         )
         self.assertEqual(stats[0]["scheduled_trip_count"], 1)
         self.assertEqual(len(journeys), 1)
         self.assertTrue(journeys[0]["is_observed"])
         self.assertEqual(journeys[0]["departure_time_sec"], 0)
-        self.assertEqual(journeys[0]["service_date"], "2026-11-27")
+        self.assertEqual(journeys[0]["service_date"], "2026-11-28")
 
     def test_scheduled_journeys_include_observed_and_unobserved_departures(self):
         passages = [
@@ -975,8 +978,15 @@ class TripJourneyAggregationTests(unittest.TestCase):
 
         stats, _, _ = aggregate_by_hour(passages, gtfs=gtfs)
 
+        # Le départ de 00:00 appartient à son jour civil : présent le lundi 23,
+        # absent le mardi 24 dont le service est supprimé par calendar_dates.
+        monday_night = next(
+            stat for stat in stats
+            if stat["service_date"] == "2026-11-23" and stat["hour_slot"] == 0
+        )
+        self.assertEqual((monday_night["trip_count"], monday_night["scheduled_trip_count"]), (0, 1))
         self.assertFalse(any(
-            stat["service_date"] == "2026-11-23" and stat["hour_slot"] == 0
+            stat["service_date"] == "2026-11-24" and stat["hour_slot"] == 0
             for stat in stats
         ))
 
@@ -987,12 +997,6 @@ class TripJourneyAggregationTests(unittest.TestCase):
         self.assertEqual(monday_observed["trip_count"], 1)
         self.assertEqual(monday_observed["observation_count"], 1)
         self.assertEqual(monday_observed["scheduled_trip_count"], 1)
-        tuesday_night = next(
-            stat for stat in stats
-            if stat["service_date"] == "2026-11-24" and stat["hour_slot"] == 0
-        )
-        self.assertEqual(tuesday_night["trip_count"], 0)
-        self.assertEqual(tuesday_night["scheduled_trip_count"], 1)
 
     def test_fallback_groups_all_observations_of_a_trip_in_one_departure_hour(self):
         passages = [

@@ -113,9 +113,7 @@ def aggregate_and_import_by_service_date(
                 annotate_stats_with_alerts(stats_list, alerts)
             service_alerts = []
             if alerts:
-                reference_date = datetime.strptime(
-                    f"{service_date} 03:01:00", "%Y-%m-%d %H:%M:%S"
-                )
+                reference_date = datetime.strptime(f"{service_date} 00:00:00", "%Y-%m-%d %H:%M:%S")
                 service_alerts = extract_service_alerts(alerts, service_date, reference_date)
 
             replacement_scopes = [

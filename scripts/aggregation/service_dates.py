@@ -1,29 +1,29 @@
-"""Rapprochement GTFS des courses et calcul des dates de service et horaires."""
+"""Rapprochement GTFS des courses et calcul des dates de service et horaires.
+
+Date de service d'une course = date civile (heure de Paris) de son départ prévu
+au premier arrêt. Les horaires GTFS au-delà de 24:00 (courses de nuit rattachées
+au calendrier de la veille) tombent donc sur le jour civil suivant.
+"""
 
 import re
 from datetime import date, datetime, time as datetime_time, timedelta, timezone
 from functools import lru_cache
 
 from scripts.gtfs_loader import get_active_service_ids
-from scripts.aggregation.constants import PARIS_TIMEZONE, SERVICE_DAY_START_SECONDS
+from scripts.aggregation.constants import PARIS_TIMEZONE
 from scripts.aggregation.observations import parse_passage_datetime
 
 
 @lru_cache(maxsize=65_536)
-def operational_service_date_for_departure(calendar_date: date, departure_time_sec: int) -> str:
-    day_offset, departure_seconds = divmod(departure_time_sec, 86400)
-    if departure_seconds < SERVICE_DAY_START_SECONDS:
-        day_offset -= 1
-    return date.fromordinal(calendar_date.toordinal() + day_offset).isoformat()
+def service_date_for_departure(calendar_date: date, departure_time_sec: int) -> str:
+    """Date civile du départ : jour du calendrier GTFS + jours au-delà de 24:00."""
+    return date.fromordinal(calendar_date.toordinal() + departure_time_sec // 86400).isoformat()
 
-def calendar_date_for_operational_service_date(
-    service_date: str, departure_time_sec: int
-) -> date:
-    day_offset, clock_seconds = divmod(departure_time_sec, 86400)
-    early_departure_offset = int(clock_seconds < SERVICE_DAY_START_SECONDS)
-    return date.fromisoformat(service_date) - timedelta(
-        days=day_offset - early_departure_offset
-    )
+
+def gtfs_calendar_date_for_service_date(service_date: str, departure_time_sec: int) -> date:
+    """Jour du calendrier GTFS d'une course partant à la date civile donnée."""
+    return date.fromisoformat(service_date) - timedelta(days=departure_time_sec // 86400)
+
 
 @lru_cache(maxsize=262_144)
 def calendar_service_date_for_passage(
@@ -67,15 +67,9 @@ def calendar_service_date_for_passage(
             best_key, best_day = key, candidate_day
     return date.fromordinal(best_day)
 
-def operational_service_date_for_datetime(passage_time: datetime) -> str:
-    passage_seconds = (
-        passage_time.hour * 3600
-        + passage_time.minute * 60
-        + passage_time.second
-    )
-    return (passage_time.date() - timedelta(
-        days=int(passage_seconds < SERVICE_DAY_START_SECONDS)
-    )).isoformat()
+def service_date_for_datetime(passage_time: datetime) -> str:
+    """Date de service sans horaire GTFS : date civile du passage."""
+    return passage_time.date().isoformat()
 
 def service_date_for_passage(
     passage_time: datetime,
@@ -83,12 +77,12 @@ def service_date_for_passage(
     arrival_time_sec: int | None = None,
 ) -> str:
     if departure_time_sec is None:
-        return operational_service_date_for_datetime(passage_time)
+        return service_date_for_datetime(passage_time)
 
     calendar_date = calendar_service_date_for_passage(
         passage_time, departure_time_sec, arrival_time_sec
     )
-    return operational_service_date_for_departure(calendar_date, departure_time_sec)
+    return service_date_for_departure(calendar_date, departure_time_sec)
 
 _ESCAPED_CHARACTER = re.compile(r"_x([0-9A-Fa-f]{4})_")
 
@@ -170,7 +164,7 @@ def latest_gtfs_service_time(gtfs: dict, service_date: str | None = None) -> int
             continue
 
         calendar_date = (
-            calendar_date_for_operational_service_date(service_date, departure_time_sec)
+            gtfs_calendar_date_for_service_date(service_date, departure_time_sec)
             if service_date
             else None
         )

@@ -19,7 +19,7 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
 ## Prochaines étapes
 
 1. **Déployer sur le serveur** : `make install`, `sudo bash deployment/install.sh` (fuseau du serveur : Europe/Paris), puis suivre la première agrégation (`journalctl -u tcl-aggregate.service`).
-2. **Recalculer l’historique** : les journées importées avant le 01/12/2026 utilisent l’ancien calcul du retard au départ. Vérifier la couverture du GTFS (`make gtfs-list`), puis relancer `make pipeline` sur les dates concernées (`--input-dir …/processed_archives` pour les archives déjà déplacées).
+2. **Recalculer l’historique** : les journées importées avant le 01/12/2026 utilisent les anciens calculs (retards, journée 03:01 → 03:00). Vérifier la couverture du GTFS (`make gtfs-list`), puis relancer `make pipeline` sur les dates concernées (`--input-dir …/processed_archives` pour les archives déjà déplacées).
 3. **Suivre la couverture des retards** avec `make diagnose` sur les nouvelles journées (référence au 01/12/2026 : départ 69 % des courses, arrivée 64 %, durée 62 %). Hypothèses tranchées le 01/12/2026 : `T` = horaire théorique ; la disparition d’un passage ne date pas son passage réel.
    - l’identifiant `n` des alertes est-il stable d’un appel à l’autre (clé primaire de `service_alerts`) ?
 4. **Mesurer la compression des archives** sur une vraie journée (`zcat AAAA-MM-JJ.tar.gz | xz -6 -T0 | wc -c`) et passer en `.tar.xz` si le gain est net.
@@ -43,7 +43,7 @@ La couleur de la grille reflète le retard estimé à l’arrivée (`end_delay_s
 
 ### Journée de service
 
-Une date de service couvre 03:01 → 03:00 le lendemain (Europe/Paris) : les départs de nuit sont rattachés à la veille, et une journée n’est importée qu’après sa dernière arrivée GTFS plus 2 h 10 de marge.
+Une date de service est le jour civil du départ prévu (00:00 → 23:59, Europe/Paris), choisi le 01/12/2026 à la place de la coupure 03:01 → 03:00 : avec une collecte 24 h/24, la grille suit l’ordre naturel des heures, au prix d’une nuit coupée à minuit. Une journée n’est importée qu’après l’arrivée de sa dernière course plus 2 h 10 de marge.
 
 ## V2 — Vue détaillée inter-arrêt
 

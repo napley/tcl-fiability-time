@@ -84,16 +84,10 @@ export async function GET(request: Request) {
          COALESCE(collection_gap_matches.gaps, '[]'::json) AS collection_gaps
        FROM hourly_line_stats AS stats
        INNER JOIN selected_dates USING (service_date)
-       LEFT JOIN LATERAL (
-         SELECT ARRAY[
-           stats.service_date::timestamp + (stats.hour_slot * INTERVAL '1 hour')
-             + CASE WHEN stats.hour_slot < 3 THEN INTERVAL '1 day' ELSE INTERVAL '0' END,
-           CASE WHEN stats.hour_slot = 3 THEN
-             stats.service_date::timestamp + INTERVAL '1 day'
-               + (stats.hour_slot * INTERVAL '1 hour')
-           END
-         ] AS starts_at
-       ) AS service_hour_windows ON TRUE
+       -- Créneau horaire : date de service (jour civil) + heure de départ, heure de Paris.
+       CROSS JOIN LATERAL (
+         SELECT stats.service_date::timestamp + (stats.hour_slot * INTERVAL '1 hour') AS hour_start
+       ) AS slot
        LEFT JOIN LATERAL (
          SELECT
            percentile_cont(0.5) WITHIN GROUP (ORDER BY journeys.duration_delta_sec)
@@ -121,12 +115,8 @@ export async function GET(request: Request) {
          ) AS alerts
          FROM service_alerts AS alerts
          WHERE alerts.affected_lines @> ARRAY[stats.line_id]::text[]
-           AND EXISTS (
-             SELECT 1
-             FROM unnest(service_hour_windows.starts_at) AS windows(hour_start)
-             WHERE (alerts.starts_at IS NULL OR alerts.starts_at < windows.hour_start + INTERVAL '1 hour')
-               AND (alerts.ends_at IS NULL OR alerts.ends_at >= windows.hour_start)
-           )
+           AND (alerts.starts_at IS NULL OR alerts.starts_at < slot.hour_start + INTERVAL '1 hour')
+           AND (alerts.ends_at IS NULL OR alerts.ends_at >= slot.hour_start)
        ) AS alert_matches ON TRUE
        LEFT JOIN LATERAL (
          SELECT json_agg(
@@ -138,12 +128,8 @@ export async function GET(request: Request) {
            ) ORDER BY gaps.gap_start_at
          ) AS gaps
          FROM collection_gaps AS gaps
-         WHERE EXISTS (
-           SELECT 1
-           FROM unnest(service_hour_windows.starts_at) AS windows(hour_start)
-           WHERE gaps.gap_end_at > (windows.hour_start AT TIME ZONE 'Europe/Paris')
-             AND gaps.gap_start_at < ((windows.hour_start + INTERVAL '1 hour') AT TIME ZONE 'Europe/Paris')
-         )
+         WHERE gaps.gap_end_at > (slot.hour_start AT TIME ZONE 'Europe/Paris')
+           AND gaps.gap_start_at < ((slot.hour_start + INTERVAL '1 hour') AT TIME ZONE 'Europe/Paris')
        ) AS collection_gap_matches ON TRUE
        WHERE stats.line_id = $1
        ORDER BY stats.service_date DESC, stats.hour_slot, stats.direction_id`,

@@ -149,7 +149,7 @@ Points d’attention :
 
 ### Journée de service
 
-Une date de service D couvre **03:01 → 03:00 le lendemain, heure de Paris**. Les départs de nuit (ex. TB11 à 01:00) sont rattachés à la veille, tandis que le calendrier GTFS est vérifié sur la vraie date civile du départ. D est **close** après la dernière arrivée GTFS de la journée plus une marge (2 h par défaut, `--service-date-close-buffer-hours`) et 10 min de fraîcheur, soit tôt le matin de D+1.
+La date de service d’une course est la **date civile de son départ prévu** (heure de Paris) : la journée D regroupe les départs de 00:00 à 23:59. Un horaire GTFS au-delà de 24:00 (course de nuit rattachée au calendrier de la veille, ex. `25:00`) tombe donc sur le jour suivant : un bus de nuit du samedi à 01:00 apparaît dans la colonne du dimanche. Le calendrier actif est vérifié sur le jour du calendrier GTFS de la course. D est **close** après l’arrivée de sa dernière course (souvent après minuit) plus une marge (2 h par défaut, `--service-date-close-buffer-hours`) et 10 min de fraîcheur, soit tôt le matin de D+1. Avant le 01/12/2026, la journée allait de 03:01 à 03:00 : les journées importées avant ce changement doivent être recalculées.
 
 ### Rapprochement avec le GTFS
 

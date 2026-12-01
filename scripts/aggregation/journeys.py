@@ -32,8 +32,8 @@ from scripts.aggregation.observations import (
 from scripts.aggregation.service_dates import (
     calendar_service_date_for_passage,
     normalize_gtfs_trip_id,
-    operational_service_date_for_departure,
-    operational_service_date_for_datetime,
+    service_date_for_departure,
+    service_date_for_datetime,
     schedule_direction_id,
     trip_schedule_for,
 )
@@ -133,9 +133,9 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
             passage_time, departure_time_sec, arrival_time_sec
         )
         service_date = (
-            operational_service_date_for_departure(calendar_service_date, departure_time_sec)
+            service_date_for_departure(calendar_service_date, departure_time_sec)
             if departure_time_sec is not None
-            else operational_service_date_for_datetime(passage_time)
+            else service_date_for_datetime(passage_time)
         )
         scheduled_trip_id = (
             str(schedule.get("trip_id") or normalize_gtfs_trip_id(trip_id)).strip()
