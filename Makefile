@@ -25,7 +25,7 @@ help:
 	  '  pipeline            Stream/import by service date (AGGREGATE_ARGS accepts --service-date or --service-date-from/--service-date-to)' \
 	  '  detect-gaps         Scan snapshot timestamps, including processed archives (DETECT_GAPS_ARGS="...")' \
 	  '  gtfs-list           List archived GTFS versions and their validity periods' \
-	  '  gtfs-refresh        Download the published GTFS and archive it if it changed (reads .env)' \
+	  '  gtfs-refresh        Download the published GTFS and archive it if it changed (.env or /etc/tcl-collect/credentials)' \
 	  '  diagnose            Check feed hypotheses at trip endpoints (DIAGNOSE_ARGS="--date-from YYYY-MM-DD ...")' \
 	  '  test                Run the Python unit tests' \
 	  '' \
@@ -79,7 +79,7 @@ diagnose:
 	$(PYTHON) scripts/diagnose_journeys.py $(DIAGNOSE_ARGS)
 
 gtfs-refresh:
-	set -a; [ ! -f .env ] || . ./.env; set +a; $(PYTHON) scripts/gtfs_versions.py refresh
+	$(PYTHON) scripts/gtfs_versions.py refresh
 
 test:
 	$(PYTHON) -m unittest discover -v
