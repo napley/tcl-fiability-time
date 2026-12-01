@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS trip_journeys (
     start_delay_sec INTEGER,
     end_delay_sec INTEGER,
     is_observed BOOLEAN NOT NULL DEFAULT TRUE,
+    -- Arrêts où les retards ont été estimés (terminus ou arrêt voisin)
+    start_delay_stop_id TEXT,
+    end_delay_stop_id TEXT,
     PRIMARY KEY (service_date, line_id, direction_id, hour_slot, trip_id),
     CHECK (effective_duration_sec IS NULL OR scheduled_duration_sec IS NOT NULL),
     CHECK (

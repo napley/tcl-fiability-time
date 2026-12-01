@@ -37,6 +37,12 @@ SNAPSHOT_SUFFIX = ".json"
 # Un appel raté laisse une trace `<horodatage>.error` : la détection des coupures
 # distingue ainsi une API indisponible d'un serveur ou collecteur arrêté.
 FAILURE_MARKER_SUFFIX = ".error"
+# Archives quotidiennes en xz niveau 7 : 5 fois plus petites que gzip sur les
+# captures réelles (environ 50 Mo par jour au lieu de 257 Mo), avec environ
+# 190 Mo de mémoire pour la compression. Le niveau 9 ne gagne rien de plus.
+ARCHIVE_SUFFIX = ".tar.xz"
+ARCHIVE_PRESET = 7
+LEGACY_ARCHIVE_SUFFIX = ".tar.gz"
 
 
 def _snapshot_date(path: Path) -> date | None:
@@ -49,7 +55,7 @@ def _snapshot_date(path: Path) -> date | None:
 
 
 def _archive_matches(archive_path: Path, snapshots: list[Path]) -> bool:
-    with tarfile.open(archive_path, "r:gz") as archive:
+    with tarfile.open(archive_path, "r:*") as archive:
         members = {member.name: member for member in archive.getmembers() if member.isfile()}
         for snapshot in snapshots:
             member = members.get(snapshot.name)
@@ -106,22 +112,32 @@ def _archive_completed_days_unlocked(output_dir: Path, today: date) -> list[Path
 
     created_archives = []
     for snapshot_day, snapshots in sorted(snapshots_by_day.items()):
-        archive_path = output_dir / f"{snapshot_day.isoformat()}.tar.gz"
-        if archive_path.exists():
-            if not _archive_matches(archive_path, snapshots):
-                raise RuntimeError(f"Archive existante invalide : {archive_path}")
+        archive_path = output_dir / f"{snapshot_day.isoformat()}{ARCHIVE_SUFFIX}"
+        existing = next(
+            (
+                path for path in (
+                    archive_path,
+                    output_dir / f"{snapshot_day.isoformat()}{LEGACY_ARCHIVE_SUFFIX}",
+                )
+                if path.exists()
+            ),
+            None,
+        )
+        if existing is not None:
+            if not _archive_matches(existing, snapshots):
+                raise RuntimeError(f"Archive existante invalide : {existing}")
         else:
             temp_path = None
             try:
                 with tempfile.NamedTemporaryFile(
                     dir=output_dir,
                     prefix=f".{snapshot_day.isoformat()}.",
-                    suffix=".tar.gz.tmp",
+                    suffix=f"{ARCHIVE_SUFFIX}.tmp",
                     delete=False,
                 ) as temp_file:
                     temp_path = Path(temp_file.name)
 
-                with tarfile.open(temp_path, "w:gz", compresslevel=6) as archive:
+                with tarfile.open(temp_path, "w:xz", preset=ARCHIVE_PRESET) as archive:
                     for snapshot in sorted(snapshots):
                         archive.add(snapshot, arcname=snapshot.name)
 

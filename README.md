@@ -55,11 +55,11 @@ tcl-fiability-time/
 │   ├── collect_tcl_passages.py       # Collecte toutes les 2 min, archivage quotidien
 │   ├── aggregate_tcl_passages.py     # CLI de l'agrégation (export JSON ou --daily-import)
 │   ├── aggregation/                  # Logique d'agrégation
-│   │   ├── sources.py                # Lecture chronologique des JSON et archives .tar.gz
+│   │   ├── sources.py                # Lecture chronologique des JSON et archives (.tar.xz, .tar.gz)
 │   │   ├── observations.py           # Champs d'un passage : dates, attente, fraîcheur, type E/T
 │   │   ├── service_dates.py          # Rapprochement GTFS et dates de service
 │   │   ├── store.py                  # Dédoublonnage (mémoire ou SQLite temporaire)
-│   │   ├── journeys.py               # Retard au départ, arrivée inférée au terminus
+│   │   ├── journeys.py               # Retards estimés au départ et à l’arrivée, durée
 │   │   ├── hourly.py                 # Statistiques horaires, annotation des alertes
 │   │   ├── pipeline.py               # Pipeline journalier par date de service
 │   │   ├── reporting.py              # Affichage console
@@ -68,7 +68,7 @@ tcl-fiability-time/
 │   ├── gtfs_versions.py              # Historique des versions du GTFS (CLI list/refresh)
 │   ├── alerts_loader.py              # Alertes trafic
 │   ├── collection_gaps.py            # Détection et cause des coupures (CLI d'audit)
-│   ├── diagnose_journeys.py          # Diagnostic des hypothèses aux terminus (make diagnose)
+│   ├── diagnose_journeys.py          # Diagnostic du flux et des retards (make diagnose)
 │   ├── snapshot_lock.py              # Verrou collecte ↔ agrégation
 │   └── import_to_db.py               # Import JSON → PostgreSQL
 ├── postgres/init.sql                 # Schéma initial
@@ -79,7 +79,7 @@ tcl-fiability-time/
 ├── tests/                            # unittest
 └── data/                             # Données locales, ignorées par Git
     ├── tcl-passages/                 # Instantanés JSON, marqueurs .error, archives du jour
-    ├── processed_archives/           # Archives déjà agrégées (mode non filtré)
+    ├── processed_archives/           # Ancien emplacement d'archives, toujours relu sur place
     ├── gtfs/GTFS_TCL.ZIP, gtfs/versions/
     ├── alerts_archive/
     └── daily_pipeline_state.json     # Dernière date importée par le rattrapage
@@ -120,14 +120,15 @@ Une ligne du flux temps réel = un passage prévu d’une course à **un** arrê
 | `coursetheorique` | `520_T1A-080AM_00402014` | Identifiant de course, à rapprocher du `trip_id` GTFS |
 | `heurepassage` | `2026-12-01 16:05:15` | Heure de passage **estimée**, heure de Paris |
 | `delaipassage` | `11 min`, `Proche`, `16h55` | **Temps d’attente** affiché, pas un retard |
-| `type` | `E`, `T` | Hypothèse : `E` = estimé, `T` = théorique (pas le mode de transport) |
+| `type` | `E`, `T` | `E` = estimation temps réel, `T` = horaire théorique (pas le mode de transport) |
 | `last_update_fme` | `2026-12-01 15:54:00` | Heure de génération du flux, identique pour toute la capture |
 
 Points d’attention :
 
 - **`delaipassage` n’est pas un retard** : c’est `heurepassage` moins l’heure de génération du flux. Le retard se calcule toujours par rapport au GTFS.
 - **Aucun identifiant de véhicule** dans les sources : `vehicle_label` contient l’identifiant de course.
-- Le flux ne donne pas d’événement de franchissement : les arrivées sont **inférées** (voir [Calculs](#calculs)), ce ne sont pas des mesures GPS.
+- **`type` = `T` est l’horaire théorique** : son heure annoncée est toujours égale à l’horaire GTFS (vérifié le 01/12/2026 sur 618 000 relevés). Au terminus, 87 % des courses n’ont que des passages `T`.
+- Le flux ne donne pas d’événement de passage : les retards sont des **estimations** de TCL (voir [Calculs](#calculs)), pas des mesures GPS.
 
 ## Collecte
 
@@ -137,7 +138,7 @@ Points d’attention :
 |---|---|
 | `YYYYMMDDTHHMMSS.ffffffZ.json` | Réponse brute, horodatage UTC, écrite de façon atomique (fichier temporaire puis renommage) |
 | `YYYYMMDDTHHMMSS.ffffffZ.error` | Marqueur d’appel raté (motif court) : erreur HTTP ou réseau, délai de 20 s, JSON invalide, réponse > 100 Mo |
-| `YYYY-MM-DD.tar.gz` | Archive d’un jour UTC terminé (JSON et marqueurs), créée au premier cycle après minuit UTC |
+| `YYYY-MM-DD.tar.xz` | Archive d’un jour UTC terminé (JSON et marqueurs), créée au premier cycle après minuit UTC, en xz niveau 7 : environ 50 Mo par jour au lieu de 257 Mo en gzip (3,7 Go bruts). Les anciennes archives `.tar.gz` restent lues et reconnues |
 | `.snapshots.lock` | Verrou : l’archivage le prend en exclusif, l’agrégation journalière en partagé pendant sa lecture |
 
 - L’archivage tourne dans un thread séparé, vérifie l’archive octet par octet avant de supprimer les sources, et conserve les fichiers en cas d’échec.
@@ -148,7 +149,7 @@ Points d’attention :
 
 ### Journée de service
 
-Une date de service D couvre **03:01 → 03:00 le lendemain, heure de Paris**. Les départs de nuit (ex. TB11 à 01:00) sont rattachés à la veille, tandis que le calendrier GTFS est vérifié sur la vraie date civile du départ. D est **close** après la dernière arrivée GTFS de la journée plus une marge (2 h par défaut, `--service-date-close-buffer-hours`) et 10 min de fraîcheur, soit tôt le matin de D+1.
+La date de service d’une course est la **date civile de son départ prévu** (heure de Paris) : la journée D regroupe les départs de 00:00 à 23:59. Un horaire GTFS au-delà de 24:00 (course de nuit rattachée au calendrier de la veille, ex. `25:00`) tombe donc sur le jour suivant : un bus de nuit du samedi à 01:00 apparaît dans la colonne du dimanche. Le calendrier actif est vérifié sur le jour du calendrier GTFS de la course. D est **close** après l’arrivée de sa dernière course (souvent après minuit) plus une marge (2 h par défaut, `--service-date-close-buffer-hours`) et 10 min de fraîcheur, soit tôt le matin de D+1. Avant le 01/12/2026, la journée allait de 03:01 à 03:00 : les journées importées avant ce changement doivent être recalculées.
 
 ### Rapprochement avec le GTFS
 
@@ -162,19 +163,21 @@ Pour chaque passage (`coursetheorique` + `ligne`) :
 
 Chaque course est rangée dans le créneau (`hour_slot`) de son **heure de départ théorique au terminus**, pas de son arrivée : un bus parti à 7h50 avec 20 min de retard reste dans le créneau 7h, ce qui évite de rougir artificiellement l’heure suivante et garde la « pyramide » comparable d’un jour à l’autre.
 
-### Retard au départ
+### Retards au départ et à l’arrivée
 
-`start_delay_sec` = dernière `heurepassage` **estimée** au premier arrêt − départ GTFS prévu. L’observation doit être fraîche (horodatage de capture et `last_update_fme` vieux de 10 min au plus) et non théorique (`type` ≠ `T`). `Proche` ou `23h34` dans `delaipassage` n’empêchent pas le calcul : seule `heurepassage` compte.
+Le flux ne fournit ni GPS ni événement de passage. Pour chaque course, on retient la **dernière estimation temps réel** (`type` = `E`) faite juste avant le passage, et on la compare à l’horaire GTFS **du même arrêt** :
 
-### Arrivée inférée au terminus
+| Mesure | Arrêt utilisé | Formule |
+|---|---|---|
+| `start_delay_sec` | premier arrêt, sinon premier arrêt avec une estimation dans les 10 premières minutes prévues du trajet | heure estimée − départ GTFS de l’arrêt |
+| `end_delay_sec` | terminus, sinon dernier arrêt avec une estimation dans les 10 dernières minutes prévues | heure estimée − arrivée GTFS de l’arrêt |
 
-Quand le passage au terminus final disparaît du flux et que la capture rapprochée suivante confirme l’absence, l’arrivée retenue est le milieu entre la dernière capture où il était présent et la première où il ne l’est plus (±1 min à la cadence nominale). `end_delay_sec` = arrivée inférée − arrivée GTFS. La disparition n’est retenue que si le **dernier horaire annoncé** pour ce passage était au plus 5 min après elle (`ARRIVAL_ANNOUNCEMENT_TOLERANCE`) :
+- L’estimation doit être fraîche (`last_update_fme` vieux de 10 min au plus) et observée entre 10 min avant et 10 min après le passage annoncé (`ENDPOINT_ESTIMATE_MAX_LEAD`, `ENDPOINT_ESTIMATE_MAX_LAG`, `ENDPOINT_STOP_WINDOW` dans `scripts/aggregation/constants.py`). Seule `heurepassage` compte : `Proche` ou `23h34` dans `delaipassage` n’empêchent pas le calcul.
+- `start_delay_stop_id` et `end_delay_stop_id` indiquent l’arrêt de mesure. Le terminus n’a une estimation que pour environ une course sur huit (18 % des arrivées mesurées au terminus le 01/12/2026) : la plupart des arrivées sont mesurées à l’avant-dernier arrêt ou peu avant.
+- Les passages théoriques (`type` = `T`, égaux à l’horaire GTFS) ne servent jamais de mesure.
+- **Pourquoi pas la disparition du passage ?** Le flux retire un passage 2 à 7 minutes après son heure annoncée (médiane ≈ +2,4 min aux arrêts, +4,9 min au terminus), qu’il soit estimé ou théorique : la disparition date ce retrait, pas le passage du véhicule.
 
-- un bus annoncé en avance et qui disparaît avant l’horaire GTFS est compté (écart négatif) ;
-- un passage qui disparaît alors qu’il était encore annoncé bien plus tard (course supprimée, trou du flux) est rejeté ;
-- une coupure plus longue que le seuil entre captures rend l’arrivée indisponible.
-
-Les annonces servent seulement à valider la disparition : l’heure retenue reste celle de la disparition, jamais la prévision de TCL.
+Ce sont des **estimations** temps réel de TCL faites au plus près du passage, pas des mesures.
 
 ### Durée complète et indicateurs
 
@@ -195,7 +198,7 @@ Mêmes seuils partout :
 | 🔴 Rouge | > +15 min | `#ef4444` |
 | ⚪ Gris | non estimable | `#94a3b8` |
 
-- **Grille** (`arrival_status_color`, calculé par `/api/stats`) : médiane de `end_delay_sec`, l’écart à l’arrivée au terminus.
+- **Grille** (`arrival_status_color`, calculé par `/api/stats` avec `frontend/src/lib/delays.ts`) : médiane de `end_delay_sec`, l’écart estimé à l’arrivée.
 - **Popover par course** : `duration_delta_sec`.
 - **Export JSON** (`status_color`) : médiane de `duration_delta_sec`.
 
@@ -212,11 +215,11 @@ make pipeline                                                     # toutes les s
 make pipeline AGGREGATE_ARGS="--service-date 2026-11-28"          # une date de service
 make pipeline AGGREGATE_ARGS="--service-date-from 2026-11-20 --service-date-to 2026-11-29"
 make pipeline AGGREGATE_ARGS="--catch-up"                         # dates closes non encore importées
-make pipeline AGGREGATE_ARGS="--input-dir /chemin/processed_archives --service-date 2026-11-20"
 ```
 
-- **Sans filtre** : toutes les sources sont lues, les lots encore ouverts sont importés en fin de lecture, puis les archives `.tar.gz` traitées sont déplacées dans `<input-dir>/processed_archives/` (qui n’est plus relu ensuite).
-- **Avec une date ou une plage** : seules ces dates sont importées et **remplacées entièrement** en base (sauf avec `--line`, qui ne remplace que la ligne). Seules les captures de la veille au surlendemain (UTC) sont lues; les archives `AAAA-MM-JJ.tar.gz` hors fenêtre ne sont pas ouvertes et rien n’est déplacé.
+- **Les archives ne sont jamais déplacées ni modifiées** : elles restent là où la collecte les écrit (sous-dossiers compris, comme un ancien `processed_archives/`).
+- **Sans filtre** : toutes les sources sont lues et les lots encore ouverts sont importés en fin de lecture.
+- **Avec une date ou une plage** : seules ces dates sont importées et **remplacées entièrement** en base (sauf avec `--line`, qui ne remplace que la ligne). Seules les captures de la veille au surlendemain (UTC) sont lues; les archives `AAAA-MM-JJ.tar.xz` (ou `.tar.gz`) hors fenêtre ne sont pas ouvertes.
 - **`--catch-up`** : calcule la dernière date close et traite toutes les dates depuis la dernière réussite enregistrée dans `--state-file` (défaut `data/daily_pipeline_state.json`; première exécution : la dernière date close seulement). Un échec n’avance pas l’état; une date sans statistique est signalée sans bloquer la suite.
 - Chaque date est calculée avec la **version du GTFS en vigueur** ce jour-là (voir [GTFS et versions](#gtfs-et-versions)).
 - Une observation qui arrive pour une date déjà importée arrête le traitement : augmenter `--service-date-close-buffer-hours` et relancer. Relancer une date déjà importée est sans risque.
@@ -235,7 +238,7 @@ python3 scripts/import_to_db.py --file data/aggregated_tcl_passages.json
 ```
 
 - `--input-dir` (alias `--data-dir`) et `--output-dir` valent `data/` par défaut ; `--output` fixe un chemin exact. Le JSON est écrit atomiquement.
-- Après un export complet réussi, les archives sont déplacées dans `processed_archives/`; elles restent en place en cas d’échec ou de filtre (dates, ligne).
+- Les archives ne sont jamais déplacées.
 - `source_window.is_complete_aggregation` indique qu’aucun filtre n’a été appliqué. Pour un tel export, l’importeur remplace les statistiques et courses de chaque couple date/ligne couvert ; `--keep-existing-scope` désactive ce remplacement, `--replace-scope` le force.
 
 Structure du JSON exporté (extrait) :
@@ -325,9 +328,9 @@ PostgreSQL 16 (`make up`, port `5432`, volume nommé). `postgres/init.sql` crée
 
 Application Next.js (App Router, TypeScript) dans Compose, en mode développement (`npm run dev`, rechargement à chaud). Elle se connecte à PostgreSQL via `DB_HOST=db`.
 
-- **Grille « pyramide horaire »** : une colonne par jour, 24 créneaux; largeur des barres proportionnelle à `trip_count` (ou aux départs prévus, en gris « prévu », sans observation) ; couleur = écart à l’arrivée au terminus.
+- **Grille « pyramide horaire »** : une colonne par jour, 24 créneaux de 00:00 à 23:00 ; largeur des barres proportionnelle au volume du créneau (départs prévus, ou courses observées si elles sont plus nombreuses), en gris « prévu » sans observation ; couleur = écart estimé à l’arrivée.
 - **En-tête de jour** : couleur globale, part des heures dans la cible ±5 min (hors coupures), créneaux renseignés, coupures avec leur cause.
-- **Popover** : chaque départ prévu, observé ou non, avec horaires prévus et estimés, durée et écart.
+- **Popover** : chaque départ prévu, observé ou non, avec horaires prévus et estimés, durée, écart, et l’endroit des estimations (au terminus même ou à un arrêt voisin).
 
 | Route | Rôle |
 |---|---|
@@ -335,7 +338,7 @@ Application Next.js (App Router, TypeScript) dans Compose, en mode développemen
 | `GET /api/stats?line=T4[&date=…\|&from=…&to=…]` | Statistiques horaires, alertes et coupures (cause comprise) qui chevauchent les créneaux ; sans date : 15 dernières dates |
 | `GET /api/trips?line=T4&date=YYYY-MM-DD&hour=8[&direction=…]` | Courses d’un créneau, chargées au survol |
 
-Composants principaux : `LineSelector`, `HourlyGrid`, `HourlyBar`, `AlertBadge`, `CollectionGapBadge` (`frontend/src/components/`) ; libellés des causes dans `frontend/src/lib/collectionGaps.ts`.
+Composants principaux : `LineSelector`, `HourlyGrid`, `HourlyBar`, `AlertBadge`, `CollectionGapBadge` (`frontend/src/components/`). Seuils et couleurs des retards : `frontend/src/lib/delays.ts` (seule définition côté frontend, aussi utilisée par `/api/stats`) ; libellés des causes de coupure : `frontend/src/lib/collectionGaps.ts`.
 
 ## Déploiement sur le serveur
 
@@ -389,11 +392,11 @@ make frontend-check         # lint, typecheck et build du frontend
 make diagnose DIAGNOSE_ARGS="--date-from 2026-12-02 --lines T1,C3,TB11 --csv data/diagnostic.csv"
 ```
 
-`make diagnose` (`scripts/diagnose_journeys.py`) vérifie sur des captures réelles les hypothèses du calcul, en suivant chaque course à son premier arrêt et à son terminus :
+`make diagnose` (`scripts/diagnose_journeys.py`) contrôle le flux et la mesure des retards sur des captures réelles :
 
-1. **`type` = `T` est-il théorique ?** Part des relevés `T` et `E` dont l’heure annoncée est égale à l’horaire GTFS.
-2. **L’arrivée reflète-t-elle le bus ?** Écarts à l’arrivée selon le type du dernier relevé au terminus ; s’ils sont presque tous à ±1,5 min de l’horaire pour `T`, l’arrivée suit l’horaire et non le véhicule.
-3. **Le retard au départ est-il disponible ?** Part des courses avec une estimation `E` fraîche au premier arrêt, part mesurable par la disparition du passage au premier arrêt, et écart entre les deux méthodes.
+1. **Types** : part des annonces `T` et `E` égales à l’horaire GTFS aux terminus (`T` doit rester à 100 %).
+2. **Délai de retrait du flux** au terminus (disparition − dernière annonce), qui explique pourquoi la disparition n’est pas utilisée.
+3. **Retards calculés comme dans l’agrégation** : part des courses avec un départ, une arrivée (dont au terminus même) et une durée, et répartition des retards. Référence au 01/12/2026 : départ 69 %, arrivée 64 % (médiane +1,9 min), durée 62 %.
 
 Les dates sont celles des captures (UTC). `--csv` écrit le détail par course.
 

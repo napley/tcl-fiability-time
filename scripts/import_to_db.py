@@ -93,6 +93,12 @@ TRIP_JOURNEY_OBSERVED_MIGRATION = """
     ALTER TABLE trip_journeys
     ADD COLUMN IF NOT EXISTS is_observed BOOLEAN NOT NULL DEFAULT TRUE
 """
+# Arrêts où le retard au départ et à l'arrivée ont été estimés (terminus ou arrêt voisin).
+TRIP_JOURNEY_DELAY_STOPS_MIGRATION = """
+    ALTER TABLE trip_journeys
+    ADD COLUMN IF NOT EXISTS start_delay_stop_id TEXT,
+    ADD COLUMN IF NOT EXISTS end_delay_stop_id TEXT
+"""
 STATUS_COLOR_MIGRATION = """
     ALTER TABLE hourly_line_stats
     DROP CONSTRAINT IF EXISTS hourly_line_stats_status_color_check,
@@ -146,8 +152,9 @@ TRIP_JOURNEY_UPSERT = """
     INSERT INTO trip_journeys (
         service_date, line_id, direction_id, hour_slot, trip_id, vehicle_label,
         start_stop_id, end_stop_id, scheduled_duration_sec, effective_duration_sec,
-        duration_delta_sec, start_delay_sec, end_delay_sec, is_observed, departure_time_sec
-    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        duration_delta_sec, start_delay_sec, end_delay_sec, is_observed, departure_time_sec,
+        start_delay_stop_id, end_delay_stop_id
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     ON CONFLICT (service_date, line_id, direction_id, hour_slot, trip_id) DO UPDATE SET
         vehicle_label = EXCLUDED.vehicle_label,
         start_stop_id = EXCLUDED.start_stop_id,
@@ -158,7 +165,9 @@ TRIP_JOURNEY_UPSERT = """
         start_delay_sec = EXCLUDED.start_delay_sec,
         end_delay_sec = EXCLUDED.end_delay_sec,
         is_observed = EXCLUDED.is_observed,
-        departure_time_sec = EXCLUDED.departure_time_sec
+        departure_time_sec = EXCLUDED.departure_time_sec,
+        start_delay_stop_id = EXCLUDED.start_delay_stop_id,
+        end_delay_stop_id = EXCLUDED.end_delay_stop_id
 """
 
 
@@ -367,6 +376,12 @@ def _validate_trip_journeys(records):
         trip_id = _required_string(record, "trip_id", location)
         vehicle_label = _required_string(record, "vehicle_label", location)
         stop_ids = []
+        delay_stop_ids = []
+        for field in ("start_delay_stop_id", "end_delay_stop_id"):
+            value = record.get(field)
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise ValueError(f"{location}.{field} must be a non-empty string or null")
+            delay_stop_ids.append(value)
         for field in ("start_stop_id", "end_stop_id"):
             value = record.get(field)
             if value is not None and (not isinstance(value, str) or not value.strip()):
@@ -413,6 +428,7 @@ def _validate_trip_journeys(records):
             end_delay_sec,
             is_observed,
             departure_time_sec,
+            *delay_stop_ids,
         ))
 
     return normalized
@@ -533,6 +549,7 @@ def import_rows(
                 cursor.execute(TRIP_JOURNEY_CREATE)
                 cursor.execute(TRIP_JOURNEY_DEPARTURE_TIME_MIGRATION)
                 cursor.execute(TRIP_JOURNEY_OBSERVED_MIGRATION)
+                cursor.execute(TRIP_JOURNEY_DELAY_STOPS_MIGRATION)
                 cursor.execute(TRIP_JOURNEY_INDEX)
                 cursor.execute(COLLECTION_GAP_CREATE)
                 cursor.execute(COLLECTION_GAP_CAUSE_MIGRATION)

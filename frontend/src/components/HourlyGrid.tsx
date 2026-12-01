@@ -1,6 +1,7 @@
+import { collectionGapCauseLabel } from '@/lib/collectionGaps';
+import { delayStatus, ON_TIME_MAX_SEC, STATUS_COLORS } from '@/lib/delays';
 import type { HourlyStat } from '@/types';
 import HourlyBar from './HourlyBar';
-import { collectionGapCauseLabel } from '@/lib/collectionGaps';
 
 interface HourlyGridProps {
   stats: HourlyStat[];
@@ -40,22 +41,11 @@ function median(values: number[]): number | null {
     : sorted[middle];
 }
 
-function statusColorForArrivalDelay(delay: number | null): HourlyStat['arrival_status_color'] {
-  if (delay === null) {
-    return 'indisponible';
-  }
-  if (delay < -300) {
-    return 'bleu';
-  }
-  if (delay <= 300) {
-    return 'vert';
-  }
-
-  return delay <= 900 ? 'orange' : 'rouge';
-}
-
-function scheduledTripCount(hourStats: HourlyStat[]): number {
-  return hourStats.reduce((total, stat) => total + Number(stat.scheduled_trip_count), 0);
+/** Volume d'un créneau : départs prévus, ou courses observées si elles sont plus nombreuses. */
+function tripVolume(hourStats: HourlyStat[]): number {
+  const scheduled = hourStats.reduce((total, stat) => total + Number(stat.scheduled_trip_count), 0);
+  const observed = hourStats.reduce((total, stat) => total + Number(stat.trip_count), 0);
+  return Math.max(scheduled, observed);
 }
 
 function formatCaptureTime(value: string): string {
@@ -83,7 +73,7 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
 
   const maxTrips = Math.max(
     0,
-    ...Array.from(statsByDateAndHour.values(), scheduledTripCount),
+    ...Array.from(statsByDateAndHour.values(), tripVolume),
   );
   const dailySummaries = new Map<string, DailySummary>();
 
@@ -101,7 +91,7 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
       .filter((delay): delay is number => delay !== null);
     const hoursWithinTarget = dailyHours.filter((hourStats) =>
       hourStats.every((stat) =>
-        stat.median_end_delay_sec !== null && Math.abs(stat.median_end_delay_sec) <= 300,
+        stat.median_end_delay_sec !== null && Math.abs(stat.median_end_delay_sec) <= ON_TIME_MAX_SEC,
       ),
     ).length;
     const collectionGaps = [...new Map(
@@ -112,7 +102,7 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
     ).values()];
 
     dailySummaries.set(date, {
-      statusColor: statusColorForArrivalDelay(median(hourlyMedianArrivalDelays)),
+      statusColor: delayStatus(median(hourlyMedianArrivalDelays)),
       withinTargetPercentage: dailyHours.length > 0
         ? Math.round((hoursWithinTarget / dailyHours.length) * 100)
         : null,
@@ -144,12 +134,13 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
       <>
         <span className="day-summary">
           <span
-            className={`day-status day-status-${summary.statusColor}`}
+            className="day-status"
+            style={{ backgroundColor: STATUS_COLORS[summary.statusColor] }}
             aria-label={`Journée ${summary.statusColor}`}
           />
           {summary.withinTargetPercentage === null
             ? '—'
-            : `${summary.withinTargetPercentage}%`} des heures avec arrivée au terminus dans la cible ±5 min
+            : `${summary.withinTargetPercentage}%`} des heures avec arrivées dans la cible ±5 min
         </span>
         <span className="day-coverage">
           {summary.observedHours}/24 créneaux renseignés

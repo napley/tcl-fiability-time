@@ -228,7 +228,8 @@ class ImportValidationTests(unittest.TestCase):
         self.assertEqual(len(journeys), 1)
         self.assertEqual(journeys[0][0:5], (date(2026, 11, 21), "T4", "0", 8, "trip-1"))
         self.assertEqual(journeys[0][8:11], (2400, 2700, 300))
-        self.assertEqual(journeys[0][-1], 8 * 3600 + 5 * 60)
+        self.assertEqual(journeys[0][14], 8 * 3600 + 5 * 60)
+        self.assertEqual(journeys[0][15:17], (None, None))  # arrêts de mesure absents : anciens agrégats
 
     def test_accepts_duration_based_status_colors(self):
         for color in ("bleu", "vert", "orange", "rouge", "indisponible"):
@@ -276,8 +277,8 @@ class ImportValidationTests(unittest.TestCase):
 
         _, _, journeys = validate_data(document)
 
-        self.assertIsNone(journeys[0][-1])
-        self.assertTrue(journeys[0][-2])
+        self.assertIsNone(journeys[0][14])
+        self.assertTrue(journeys[0][13])
 
     def test_accepts_planned_journey_without_observation(self):
         document = sample_document()
@@ -285,7 +286,7 @@ class ImportValidationTests(unittest.TestCase):
 
         _, _, journeys = validate_data(document)
 
-        self.assertFalse(journeys[0][-2])
+        self.assertFalse(journeys[0][13])
 
     def test_rejects_non_boolean_journey_observation_state(self):
         document = sample_document()

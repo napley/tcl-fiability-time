@@ -67,7 +67,7 @@ Une ligne = un passage prévu d'une course à **un** arrêt. Une même course ap
 | `coursetheorique` | texte | `520_T1A-080AM_00402014` | Identifiant de course, à rapprocher du `trip_id` GTFS. Formats hétérogènes (voir plus bas). |
 | `heurepassage` | `AAAA-MM-JJ HH:MM:SS` | `2026-12-01 16:05:15` | Heure de passage **attendue** à l'arrêt, heure locale de Paris, sans fuseau. |
 | `delaipassage` | texte | `11 min`, `Proche`, `16h55` | **Temps d'attente affiché** avant le passage (voir ci-dessous). |
-| `type` | `E` ou `T` | `E` | Hypothèse : `E` = estimé (temps réel), `T` = théorique (voir ci-dessous). |
+| `type` | `E` ou `T` | `E` | `E` = estimation temps réel, `T` = horaire théorique (voir ci-dessous). |
 | `last_update_fme` | `AAAA-MM-JJ HH:MM:SS` | `2026-12-01 15:54:00` | Date de génération du flux, à la minute, **identique pour toutes les lignes** de l'instantané. |
 | `gid` | entier | `27` | Numéro de ligne dans la réponse ; non stable, sans intérêt métier. |
 
@@ -94,7 +94,7 @@ Les 100 lignes sont cohérentes avec un instant de génération compris entre 15
 
 **Le retard d'un passage n'est donc pas donné par le flux.** Il faut le calculer : `heurepassage` (estimée) − heure prévue au même arrêt dans le GTFS (`stop_times.txt`).
 
-### `type` : estimé ou théorique (hypothèse)
+### `type` : estimé ou théorique
 
 `type` ne désigne pas le mode de transport : une même course mélange `E` et `T` (ligne 55, tram T1). Observations :
 
@@ -102,7 +102,13 @@ Les 100 lignes sont cohérentes avec un instant de génération compris entre 15
 - la plupart des lignes `E` ont des secondes (`16:24:51`) ;
 - la ligne `3085` (car vers Givors) n'a que des `T`, avec des valeurs `HHhMM`.
 
-Hypothèse : `E` = horaire estimé par le système d'aide à l'exploitation, `T` = horaire théorique faute de donnée temps réel. À confirmer sur plusieurs instantanés ; si c'est le cas, une ligne `T` ne porte aucune information de retard.
+**Confirmé le 01/12/2026** sur 392 captures consécutives et le GTFS : 100 % des annonces `T` sont égales à l'horaire GTFS et ne changent jamais d'une capture à l'autre ; les annonces `E` évoluent (95 % changent au terminus). `T` = horaire théorique, `E` = estimation temps réel. Un passage `T` ne porte aucune information de retard.
+
+Couverture des estimations `E` le long du trajet : environ 65 % des courses au premier arrêt, 75 % aux arrêts intermédiaires, 65 % à l'avant-dernier arrêt, mais **13 % seulement au terminus**, qui reste presque toujours théorique.
+
+### Retrait des passages du flux
+
+Un passage disparaît du flux quelques minutes **après** son heure annoncée, qu'il soit `E` ou `T` : médiane +2,4 min aux arrêts (P10 +0,5, P90 +3,9), +4,9 min au terminus (P10 +2,9, P90 +6,9). La disparition date donc ce retrait, pas le passage du véhicule : elle n'est pas utilisée pour mesurer les retards.
 
 ### Formats de `coursetheorique`
 
@@ -196,4 +202,4 @@ Corrigés :
 Restent à vérifier :
 
 - **Stabilité de `n`**, clé primaire de `service_alerts` : comparer deux appels successifs.
-- **Hypothèse sur `type`** et comportement des passages `T` aux terminus : l'arrivée est déduite de la disparition du passage au terminus ; si ce passage est théorique, sa disparition pourrait suivre l'horaire prévu plutôt que l'arrivée réelle. Au départ, un passage théorique ne donne pas de retard. `make diagnose` (`scripts/diagnose_journeys.py`) mesure ces trois points sur une journée de captures.
+Vérifiés le 01/12/2026 (voir plus haut) : `type` = `T` est théorique ; la disparition d'un passage ne date pas son passage réel. L'arrivée est désormais estimée par la dernière annonce `E` près du terminus (voir README, « Calculs ») ; `make diagnose` suit ces indicateurs.

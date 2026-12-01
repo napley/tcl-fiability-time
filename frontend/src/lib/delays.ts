@@ -1,0 +1,54 @@
+/**
+ * Seuils et couleurs des retards : seule définition côté frontend (grille, popover,
+ * légende, /api/stats). Mêmes seuils que `status_color_for_duration_delta` côté
+ * Python (scripts/aggregation/hourly.py) pour le champ `status_color` de l'export.
+ */
+
+export type DelayStatus = 'bleu' | 'vert' | 'orange' | 'rouge' | 'indisponible';
+
+/** Retard (secondes) en dessous duquel on est en avance, au-dessus duquel on est en retard. */
+export const EARLY_BELOW_SEC = -300;
+export const ON_TIME_MAX_SEC = 300;
+export const DELAYED_MAX_SEC = 900;
+
+export function delayStatus(seconds: number | null | undefined): DelayStatus {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return 'indisponible';
+  if (seconds < EARLY_BELOW_SEC) return 'bleu';
+  if (seconds <= ON_TIME_MAX_SEC) return 'vert';
+  return seconds <= DELAYED_MAX_SEC ? 'orange' : 'rouge';
+}
+
+export const STATUS_COLORS: Record<DelayStatus, string> = {
+  bleu: '#3b82f6',
+  vert: '#22c55e',
+  orange: '#f97316',
+  rouge: '#ef4444',
+  indisponible: '#94a3b8',
+};
+
+/** Ordre de gravité, pour retenir le pire statut d'un créneau. */
+export const STATUS_RANK: Record<DelayStatus, number> = {
+  indisponible: -1,
+  bleu: 0,
+  vert: 1,
+  orange: 2,
+  rouge: 3,
+};
+
+/** Libellés de la légende (couleur de la grille = écart estimé à l'arrivée). */
+export const STATUS_LABELS: Record<DelayStatus, string> = {
+  bleu: 'Arrivée estimée avec plus de 5 min d’avance',
+  vert: 'Arrivée estimée dans ±5 min',
+  orange: 'Arrivée estimée avec 5 à 15 min de retard',
+  rouge: 'Arrivée estimée avec plus de 15 min de retard',
+  indisponible: 'Arrivée non estimable',
+};
+
+/** Classe CSS du texte d'un écart (teintes plus foncées pour la lisibilité). */
+export const STATUS_TEXT_CLASS: Record<DelayStatus, string> = {
+  bleu: ' is-early',
+  vert: ' is-on-time',
+  orange: ' is-delayed',
+  rouge: ' is-late',
+  indisponible: '',
+};

@@ -8,7 +8,6 @@ from pathlib import Path
 from scripts.alerts_loader import extract_service_alerts
 from scripts.collection_gaps import detect_capture_gaps
 from scripts.aggregation.hourly import aggregate_by_hour, annotate_stats_with_alerts
-from scripts.aggregation.journeys import TerminalDisappearanceTracker
 from scripts.aggregation.reporting import display_service_date_summary
 from scripts.aggregation.service_dates import (
     capture_time_in_paris,
@@ -92,14 +91,6 @@ def aggregate_and_import_by_service_date(
             and not line_filter
         )
     started_at = time.perf_counter()
-    terminal_tracker = TerminalDisappearanceTracker(
-        gtfs,
-        max_snapshot_gap=gap_threshold,
-        line_filter=line_filter,
-        service_date_filter=service_date_filter,
-        service_date_from_filter=service_date_from_filter,
-        service_date_to_filter=service_date_to_filter,
-    )
 
     def flush_service_date(service_date: str) -> None:
         nonlocal imported_stats_count, imported_journeys_count
@@ -107,18 +98,12 @@ def aggregate_and_import_by_service_date(
         try:
             bucket.flush()
             store = DeduplicatedPassageStore(bucket.connection, bucket.raw_passages_count)
-            terminal_disappearance_times = {
-                key: value
-                for key, value in terminal_tracker.disappearance_times.items()
-                if key[0] == service_date
-            }
             stats_list, parsing_stats, trip_journeys = aggregate_by_hour(
                 store,
                 line_filter=line_filter,
                 gtfs=gtfs,
                 raw_passages_count=bucket.raw_passages_count,
                 already_deduplicated=True,
-                terminal_disappearance_times=terminal_disappearance_times,
             )
             if not stats_list:
                 print(f"⚠ Aucune statistique exploitable pour le {service_date}; lot non importé")
@@ -128,9 +113,7 @@ def aggregate_and_import_by_service_date(
                 annotate_stats_with_alerts(stats_list, alerts)
             service_alerts = []
             if alerts:
-                reference_date = datetime.strptime(
-                    f"{service_date} 03:01:00", "%Y-%m-%d %H:%M:%S"
-                )
+                reference_date = datetime.strptime(f"{service_date} 00:00:00", "%Y-%m-%d %H:%M:%S")
                 service_alerts = extract_service_alerts(alerts, service_date, reference_date)
 
             replacement_scopes = [
@@ -160,21 +143,6 @@ def aggregate_and_import_by_service_date(
         finally:
             bucket.close()
             completed_dates.add(service_date)
-            terminal_tracker.last_seen = {
-                key: value
-                for key, value in terminal_tracker.last_seen.items()
-                if key[0] != service_date
-            }
-            terminal_tracker.pending_disappearances = {
-                key: value
-                for key, value in terminal_tracker.pending_disappearances.items()
-                if key[0] != service_date
-            }
-            terminal_tracker.disappearance_times = {
-                key: value
-                for key, value in terminal_tracker.disappearance_times.items()
-                if key[0] != service_date
-            }
 
     try:
         for snapshot_time, source_label, passages in snapshots:
@@ -195,7 +163,6 @@ def aggregate_and_import_by_service_date(
                         flush=True,
                     )
             previous_snapshot_time = snapshot_time
-            terminal_tracker.observe_snapshot(snapshot_time, passages)
             if verbose or snapshots_count == 1 or snapshots_count % 100 == 0:
                 print(
                     f"  Instantanés lus : {snapshots_count} (dernier : {source_label})",

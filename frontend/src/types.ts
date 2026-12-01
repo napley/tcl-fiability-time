@@ -1,3 +1,5 @@
+import type { DelayStatus } from '@/lib/delays';
+
 export interface LineOption {
   line_id: string;
 }
@@ -32,7 +34,7 @@ export interface HourlyStat {
   median_end_delay_sec: number | null;
   estimated_trip_count: number;
   arrival_estimated_trip_count: number;
-  arrival_status_color: 'bleu' | 'vert' | 'orange' | 'rouge' | 'indisponible';
+  arrival_status_color: DelayStatus;
   has_alert: boolean;
   alert_label: string;
   alerts: ServiceAlert[];
@@ -55,5 +57,9 @@ export interface TripJourney {
   duration_delta_sec: number | null;
   start_delay_sec: number | null;
   end_delay_sec: number | null;
+  /** Arrêt où le retard au départ a été estimé (premier arrêt ou suivant proche). */
+  start_delay_stop_id: string | null;
+  /** Arrêt où le retard à l'arrivée a été estimé (terminus ou arrêt précédent proche). */
+  end_delay_stop_id: string | null;
   is_observed: boolean;
 }

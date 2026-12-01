@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from scripts.aggregation.pipeline import aggregate_and_import_by_service_date
 from scripts.aggregation.sources import iter_snapshot_documents, last_capture_before
+from scripts.collection_gaps import scan_capture_times
 
 
 def write_archive(path: Path, capture_names: list[str]) -> None:
@@ -133,6 +134,30 @@ class FailureMarkerReadingTests(unittest.TestCase):
                 datetime(2026, 12, 2, 8, 0, tzinfo=timezone.utc),
             ],
         )
+
+
+class ArchiveFormatTests(unittest.TestCase):
+    def _archive(self, path: Path, mode: str, names: list[str]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(path, mode) as archive:
+            for name in names:
+                content = json.dumps({"values": [{"id": name}]}).encode("utf-8")
+                member = tarfile.TarInfo(f"{name}.json")
+                member.size = len(content)
+                archive.addfile(member, io.BytesIO(content))
+
+    def test_reads_xz_and_gzip_archives_in_place_including_processed_archives(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_dir = Path(temporary_directory)
+            self._archive(data_dir / "processed_archives" / "2026-11-19.tar.gz", "w:gz",
+                          ["20261119T120000.000000Z"])
+            self._archive(data_dir / "2026-11-20.tar.xz", "w:xz", ["20261120T120000.000000Z"])
+
+            ids = [passages[0]["id"] for _, _, _, passages in iter_snapshot_documents(data_dir)]
+            captures, _ = scan_capture_times(data_dir)
+
+        self.assertEqual(ids, ["20261119T120000.000000Z", "20261120T120000.000000Z"])
+        self.assertEqual(len(captures), 2)
 
 
 if __name__ == "__main__":

@@ -50,8 +50,8 @@ def captures():
 
 class DiagnoseJourneysTests(unittest.TestCase):
     def setUp(self):
-        capture_times, trips = collect_tracks(captures(), GTFS, None)
-        self.summary, self.rows = analyse(capture_times, trips)
+        capture_times, trips, type_matches = collect_tracks(captures(), GTFS, None)
+        self.summary, self.rows = analyse(capture_times, trips, type_matches)
 
     def test_theoretical_passages_match_the_schedule_unlike_estimates(self):
         matching_t, total_t = self.summary["type_matches"]["T"]
@@ -60,25 +60,25 @@ class DiagnoseJourneysTests(unittest.TestCase):
         self.assertEqual(matching_e, 0)
         self.assertGreater(total_e, 0)
 
-    def test_arrival_of_a_theoretical_passage_sits_on_the_schedule(self):
-        by_type = self.summary["end_delays_by_type"]
-        self.assertEqual(by_type["T"], [-60])          # disparue entre 08:18 et 08:20
-        self.assertEqual(by_type["E"], [7 * 60])        # vue à 08:26, absente à 08:28 → 08:27
+    def test_removal_lag_after_the_last_announcement_is_reported(self):
+        # Passage annoncé 08:20 (T) ou 08:27 (E), retiré entre deux captures : +1 min ici.
+        self.assertEqual(self.summary["lags"], {"T": [-1.0], "E": [0.0]})
 
-    def test_departure_methods_are_compared(self):
-        estimee = next(row for row in self.rows if row["trip_id"] == "estimee")
-        self.assertEqual(estimee["start_delay_estimate_sec"], 4 * 60)
-        self.assertEqual(estimee["start_delay_disappearance_sec"], 3 * 60)
-        theorique = next(row for row in self.rows if row["trip_id"] == "theorique")
-        self.assertIsNone(theorique["start_delay_estimate_sec"])
-        self.assertEqual(self.summary["counts"]["start_estimate"], 1)
-        self.assertEqual(self.summary["counts"]["start_disappearance"], 2)
+    def test_delays_come_from_real_time_estimates_only(self):
+        rows = {row["trip_id"]: row for row in self.rows}
+        self.assertEqual(rows["estimee"]["start_delay_sec"], 4 * 60)
+        self.assertEqual(rows["estimee"]["end_delay_sec"], 7 * 60)
+        self.assertEqual(rows["estimee"]["end_stop_id"], "end")
+        self.assertNotIn("start_delay_sec", rows["theorique"])
+        self.assertNotIn("end_delay_sec", rows["theorique"])
+        counts = self.summary["counts"]
+        self.assertEqual((counts["start"], counts["end"], counts["duration"]), (1, 1, 1))
 
     def test_report_is_printed(self):
         output = io.StringIO()
         with redirect_stdout(output):
             print_report(self.summary)
-        self.assertIn("Type des passages", output.getvalue())
+        self.assertIn("Retards mesurés comme dans l'agrégation", output.getvalue())
 
 
 if __name__ == "__main__":

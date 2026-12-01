@@ -9,7 +9,8 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
 - **Collecte** 24 h/24 toutes les 2 minutes (systemd), écriture atomique des instantanés, archivage quotidien, marqueurs d’échec d’appel à l’API.
 - **Agrégation quotidienne** (`tcl-aggregate.timer`, 09h00) avec rattrapage des dates de service closes non importées, import PostgreSQL transactionnel par date de service.
 - **GTFS versionné** : chaque date de service est calculée avec la version en vigueur ce jour-là.
-- **Calculs** : retard au départ = heure estimée au premier arrêt − horaire GTFS (passages théoriques `type` = `T` écartés); arrivée inférée par la disparition du passage au terminus final; durée complète et écart à la durée prévue par course.
+- **Calculs** : retards au départ et à l’arrivée = dernière estimation temps réel (`E`) près de chaque terminus − horaire GTFS du même arrêt (passages théoriques `T` écartés, disparition du flux non utilisée) ; durée complète et écart à la durée prévue par course.
+- **GTFS chargé en flux** : 320 Mo au lieu de 3,5 Go pour le GTFS TCL complet, horaires de tous les arrêts disponibles.
 - **Coupures de collecte** détectées et classées par cause (serveur ou collecteur arrêté, API indisponible).
 - **Frontend** Next.js (grille « pyramide horaire », détails par course, alertes, coupures) et PostgreSQL 16 sous Docker Compose.
 
@@ -18,12 +19,10 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
 ## Prochaines étapes
 
 1. **Déployer sur le serveur** : `make install`, `sudo bash deployment/install.sh` (fuseau du serveur : Europe/Paris), puis suivre la première agrégation (`journalctl -u tcl-aggregate.service`).
-2. **Recalculer l’historique** : les journées importées avant le 01/12/2026 utilisent l’ancien calcul du retard au départ. Vérifier la couverture du GTFS (`make gtfs-list`), puis relancer `make pipeline` sur les dates concernées (`--input-dir …/processed_archives` pour les archives déjà déplacées).
-3. **Vérifier les hypothèses ouvertes** avec `make diagnose` sur une journée de captures réelles (voir README, « Tests et vérifications ») :
-   - `type` = `T` signifie-t-il bien « horaire théorique » ? Un passage théorique au terminus disparaît-il à l’heure prévue plutôt qu’à l’arrivée réelle ?
-   - le retard au départ est-il disponible pour assez de courses avec l’estimation `E` ? Sinon, mesurer le départ par la disparition du passage au premier arrêt, comme l’arrivée.
+2. **Recalculer l’historique** : les journées importées avant le 01/12/2026 utilisent les anciens calculs (retards, journée 03:01 → 03:00). Vérifier la couverture du GTFS (`make gtfs-list`), puis relancer `make pipeline` sur **toute la plage** de dates d’un coup (les courses de 00:00 à 03:00 changent de date de service ; un ancien sous-dossier `processed_archives/` est relu sur place).
+3. **Suivre la couverture des retards** avec `make diagnose` sur les nouvelles journées (référence au 01/12/2026 : départ 69 % des courses, arrivée 64 %, durée 62 %). Hypothèses tranchées le 01/12/2026 : `T` = horaire théorique ; la disparition d’un passage ne date pas son passage réel.
    - l’identifiant `n` des alertes est-il stable d’un appel à l’autre (clé primaire de `service_alerts`) ?
-4. **Mesurer la compression des archives** sur une vraie journée (`zcat AAAA-MM-JJ.tar.gz | xz -6 -T0 | wc -c`) et passer en `.tar.xz` si le gain est net.
+4. **Recompresser les anciennes archives `.tar.gz` en `.tar.xz`** si la place manque (les nouvelles le sont depuis le 01/12/2026 : environ 50 Mo par jour au lieu de 257 Mo).
 5. **Améliorations envisagées pour les coupures et données manquantes** :
    - afficher les lignes sans aucune observation d’une journée (départs GTFS prévus en gris), pour qu’une journée muette ne disparaisse pas de la grille ;
    - signaler les captures anormalement pauvres (flux dégradé) pour ne pas les confondre avec des lignes sans données.
@@ -40,11 +39,11 @@ Chaque course est classée dans le créneau de son **heure de départ théorique
 2. **Cohérence pour l’usager** : le créneau 8h–9h liste les départs de 08h04, 08h12… même si le dernier termine à 09h35.
 3. **Pyramide stable** : une course annulée ou très en retard ne change pas de case d’un jour à l’autre, ce qui permet de comparer deux mardis.
 
-La couleur de la grille reflète le retard à l’arrivée inféré (`end_delay_sec`); le détail par course colore aussi l’écart de durée complète (`duration_delta_sec`). Ce sont des inférences à partir des captures, pas des mesures GPS.
+La couleur de la grille reflète le retard estimé à l’arrivée (`end_delay_sec`); le détail par course colore aussi l’écart de durée complète (`duration_delta_sec`). Ce sont des estimations temps réel de TCL, pas des mesures GPS.
 
 ### Journée de service
 
-Une date de service couvre 03:01 → 03:00 le lendemain (Europe/Paris) : les départs de nuit sont rattachés à la veille, et une journée n’est importée qu’après sa dernière arrivée GTFS plus 2 h 10 de marge.
+Une date de service est le jour civil du départ prévu (00:00 → 23:59, Europe/Paris), choisi le 01/12/2026 à la place de la coupure 03:01 → 03:00 : avec une collecte 24 h/24, la grille suit l’ordre naturel des heures, au prix d’une nuit coupée à minuit. Une journée n’est importée qu’après l’arrivée de sa dernière course plus 2 h 10 de marge.
 
 ## V2 — Vue détaillée inter-arrêt
 
@@ -87,5 +86,5 @@ En V2, construire la séquence d’arrêts à partir des arrêts réellement des
 
 ## Évolutions envisagées de la collecte
 
-- **Format d’archive** : `.tar.xz` si la mesure sur données réelles le justifie (voir étape 4); éventuellement un `.jsonl` journalier en ajout continu, plus robuste à un arrêt brutal.
+- **Format d’archive** : éventuellement un `.jsonl` journalier en ajout continu, plus robuste à un arrêt brutal que les JSON individuels.
 - **Identifiant de véhicule** : absent des trois sources actuelles. Il faudrait un flux de positions (GTFS-RT `VehiclePositions` ou équivalent) s’il est publié par data.grandlyon.com.

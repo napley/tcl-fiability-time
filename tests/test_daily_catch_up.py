@@ -27,12 +27,13 @@ def gtfs_with_last_arrival(arrival_time_sec: int) -> dict:
 
 
 class LastClosedServiceDateTests(unittest.TestCase):
-    def test_night_service_keeps_the_day_open_until_its_last_arrival_plus_buffer(self):
-        gtfs = gtfs_with_last_arrival(26 * 3600)  # dernière arrivée à 02:00 le lendemain
+    def test_last_evening_trip_keeps_the_day_open_until_its_arrival_plus_buffer(self):
+        # Dernier départ 23:30, arrivée 00:30 le lendemain.
+        gtfs = gtfs_with_last_arrival(24 * 3600 + 30 * 60)
 
-        # Date de service du 01/12 : fermeture le 02/12 à 04:10.
+        # Date de service du 01/12 : fermeture le 02/12 à 02:40.
         self.assertEqual(
-            last_closed_service_date(gtfs, BUFFER, datetime(2026, 12, 2, 4, 0, tzinfo=PARIS)),
+            last_closed_service_date(gtfs, BUFFER, datetime(2026, 12, 2, 2, 30, tzinfo=PARIS)),
             date(2026, 11, 30),
         )
         self.assertEqual(

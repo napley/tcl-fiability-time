@@ -1,4 +1,4 @@
-import ScheduleGrid from './components/ScheduleGrid';
+import Dashboard from '@/components/Dashboard';
 
 export default function HomePage() {
   return (
@@ -10,7 +10,7 @@ export default function HomePage() {
           Consultez les retards et le nombre de courses par heure, direction et jour.
         </p>
       </header>
-      <ScheduleGrid />
+      <Dashboard />
     </main>
   );
 }

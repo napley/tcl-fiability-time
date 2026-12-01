@@ -3,7 +3,7 @@
 import statistics
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
-from datetime import date, datetime, time as datetime_time, timedelta
+from datetime import date, datetime, time as datetime_time
 
 from scripts.alerts_loader import check_alert_overlap
 from scripts.gtfs_loader import get_active_service_ids
@@ -11,8 +11,8 @@ from scripts.aggregation.constants import ON_TIME_DEPARTURE_MAX_DELAY_SEC
 from scripts.aggregation.journeys import aggregate_trip_journeys
 from scripts.aggregation.observations import parse_passage_datetime, parse_waiting_time
 from scripts.aggregation.service_dates import (
-    calendar_date_for_operational_service_date,
-    operational_service_date_for_datetime,
+    gtfs_calendar_date_for_service_date,
+    service_date_for_datetime,
     schedule_direction_id,
     service_date_for_passage,
     trip_schedule_for,
@@ -52,7 +52,6 @@ def aggregate_by_hour(
     gtfs: dict | None = None,
     raw_passages_count: int | None = None,
     already_deduplicated: bool = False,
-    terminal_disappearance_times: dict[tuple[str, str, str, str], datetime] | None = None,
 ) -> tuple[list[dict], dict, list[dict]]:
     """
     Agrège les passages par (ligne, direction, heure de départ théorique).
@@ -102,9 +101,9 @@ def aggregate_by_hour(
             continue
 
         raw_service_date = passage_time.date().isoformat()
-        operational_service_date = operational_service_date_for_datetime(passage_time)
+        civil_service_date = service_date_for_datetime(passage_time)
         if not direction_id or not trip_id:
-            source_scopes.add((operational_service_date, line_id))
+            source_scopes.add((civil_service_date, line_id))
             continue
         course_key = (raw_service_date, line_id, direction_id, trip_id)
         schedule_key = (line_id, trip_id)
@@ -130,7 +129,7 @@ def aggregate_by_hour(
             current = assignments.get(course_key)
             if current is None or passage_time < current["first_observation"]:
                 assignments[course_key] = {
-                    "service_date": operational_service_date,
+                    "service_date": civil_service_date,
                     "hour_slot": passage_time.hour,
                     "schedule": None,
                     "first_observation": passage_time,
@@ -169,7 +168,7 @@ def aggregate_by_hour(
         course_key = (passage_time.date().isoformat(), line_id, direction, trip_id)
         assignment = assignments.get(course_key)
         if assignment is None:
-            service_date = operational_service_date_for_datetime(passage_time)
+            service_date = service_date_for_datetime(passage_time)
             hour_slot = passage_time.hour
             fallback_count += 1
         else:
@@ -237,7 +236,7 @@ def aggregate_by_hour(
                 continue
             hour_slot = (departure_time_sec // 3600) % 24
             for service_date in service_dates:
-                calendar_date = calendar_date_for_operational_service_date(
+                calendar_date = gtfs_calendar_date_for_service_date(
                     service_date, departure_time_sec
                 )
                 calendar_date_key = calendar_date.isoformat()
@@ -263,6 +262,8 @@ def aggregate_by_hour(
                     "duration_delta_sec": None,
                     "start_delay_sec": None,
                     "end_delay_sec": None,
+                    "start_delay_stop_id": None,
+                    "end_delay_stop_id": None,
                     "is_observed": False,
                 }
 
@@ -314,11 +315,7 @@ def aggregate_by_hour(
         and str(passage.get("ligne", "")).strip()
         and str(passage.get("direction", "")).strip()
     )
-    trip_journeys = aggregate_trip_journeys(
-        journey_passages,
-        gtfs,
-        terminal_disappearance_times=terminal_disappearance_times,
-    )
+    trip_journeys = aggregate_trip_journeys(journey_passages, gtfs)
     trip_journeys_by_key = dict(scheduled_journeys)
     for journey in trip_journeys:
         key = (journey["service_date"], journey["line_id"], journey["trip_id"])
@@ -332,6 +329,8 @@ def aggregate_by_hour(
             "duration_delta_sec",
             "start_delay_sec",
             "end_delay_sec",
+            "start_delay_stop_id",
+            "end_delay_stop_id",
         ):
             scheduled_journey[field] = journey[field]
         scheduled_journey["is_observed"] = True
@@ -398,26 +397,15 @@ def annotate_stats_with_alerts(
     Modifie stats_list en place.
     """
     for stat in stats_list:
-        operational_date = date.fromisoformat(stat["service_date"])
+        service_date = date.fromisoformat(stat["service_date"])
         hour_slot = stat["hour_slot"]
-        calendar_dates = [operational_date]
-        if hour_slot < 3:
-            calendar_dates = [operational_date + timedelta(days=1)]
-        elif hour_slot == 3:
-            calendar_dates.append(operational_date + timedelta(days=1))
-
-        overlapping = []
-        for calendar_date in calendar_dates:
-            slot_start = datetime.combine(
-                calendar_date, datetime_time(hour_slot)
-            )
-            overlapping.extend(check_alert_overlap(
-                alerts,
-                calendar_date.isoformat(),
-                stat["line_id"],
-                hour_slot,
-                reference_date or slot_start,
-            ))
+        overlapping = check_alert_overlap(
+            alerts,
+            service_date.isoformat(),
+            stat["line_id"],
+            hour_slot,
+            reference_date or datetime.combine(service_date, datetime_time(hour_slot)),
+        )
         overlapping = list({str(alert.get("n", id(alert))): alert for alert in overlapping}.values())
 
         if overlapping:

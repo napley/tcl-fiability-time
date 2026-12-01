@@ -365,12 +365,10 @@ def extract_service_alerts(
             except ValueError:
                 pass
 
-        # A service date runs from 03:01 to 03:00 the following day.
+        # Une date de service est une journée civile (00:00 → 23:59, heure de Paris).
         debut_str = alert.get("debut", "")
-        day_start = datetime.strptime(
-            f"{service_date} 03:01:00", "%Y-%m-%d %H:%M:%S"
-        )
-        day_end = day_start + timedelta(days=1) - timedelta(minutes=1)
+        day_start = datetime.strptime(f"{service_date} 00:00:00", "%Y-%m-%d %H:%M:%S")
+        day_end = day_start + timedelta(days=1) - timedelta(seconds=1)
 
         overlaps_day = True
         if debut_str and fin_str:
