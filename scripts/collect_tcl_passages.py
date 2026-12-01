@@ -17,8 +17,10 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 try:
+    from scripts.env_files import load_env_files
     from scripts.snapshot_lock import snapshot_directory_lock
 except ImportError:  # lancement direct : python3 scripts/collect_tcl_passages.py
+    from env_files import load_env_files
     from snapshot_lock import snapshot_directory_lock
 
 
@@ -237,6 +239,7 @@ def main() -> None:
     if args.interval <= 0:
         parser.error("--interval doit être supérieur à zéro")
 
+    load_env_files()
     username = os.environ.get("GRANDLYON_API_USERNAME")
     password = os.environ.get("GRANDLYON_API_PASSWORD")
     if not username or not password:

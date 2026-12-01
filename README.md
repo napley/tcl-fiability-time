@@ -374,7 +374,9 @@ sudo bash deployment/uninstall.sh            # désinstaller (données et identi
 
 ## Configuration
 
-Fichier `.env` à la racine (modèle : `.env.example`, ignoré par Git — ne jamais commiter d’identifiants) :
+Fichier `.env` à la racine (modèle : `.env.example`, ignoré par Git — ne jamais commiter d’identifiants).
+
+Les scripts (`make pipeline`, `make collect`, `make gtfs-refresh`…) lisent dans l’ordre : l’environnement du processus, le `.env` du projet, puis `/etc/tcl-collect/credentials` (fichier des services, lisible avec `sudo` seulement) ; une valeur déjà trouvée n’est jamais écrasée. Sur le serveur, lancez-les avec `sudo` pour utiliser les identifiants des services sans les recopier dans le `.env` :
 
 | Variable | Usage |
 |---|---|

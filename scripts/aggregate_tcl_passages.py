@@ -32,6 +32,7 @@ if __package__ in (None, ""):
     # Lancement direct (python3 scripts/aggregate_tcl_passages.py) : rendre `scripts` importable.
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from scripts.env_files import load_env_files
 from scripts.alerts_loader import (
     archive_alerts,
     extract_service_alerts,
@@ -60,26 +61,6 @@ from scripts.aggregation.sources import (
 from scripts.aggregation.store import deduplicate_passages_on_disk  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
-# Charger les variables d'environnement depuis .env (si présent)
-def _load_env() -> None:
-    """Charge les variables d'environnement depuis .env à la racine du projet."""
-    env_path = Path(__file__).resolve().parent.parent / ".env"
-    if env_path.is_file():
-        with open(env_path, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                key, _, value = line.partition("=")
-                key = key.strip()
-                value = value.strip().strip("\"'")
-                if key and key != "DB_HOST" and key not in os.environ:
-                    os.environ[key] = value
-
-
-_load_env()
-
 
 def export_json(
     stats_list: list[dict],
@@ -860,6 +841,8 @@ def _run_export(args, gtfs, gtfs_username, gtfs_password) -> int:
 
 
 def main():
+    # Identifiants et réglages : .env du projet, puis /etc/tcl-collect/credentials.
+    load_env_files()
     parser = _build_parser()
     args = parser.parse_args()
     _validate_args(parser, args)

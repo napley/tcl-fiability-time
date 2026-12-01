@@ -33,6 +33,11 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+try:
+    from scripts.env_files import load_env_files
+except ImportError:  # lancement direct : python3 scripts/gtfs_versions.py
+    from env_files import load_env_files
+
 GTFS_URL = (
     "https://download.data.grandlyon.com/files/rdata/"
     "tcl_sytral.tcltheorique/GTFS_TCL.ZIP"
@@ -257,10 +262,15 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.command == "refresh":
+        load_env_files()
         username = os.environ.get("GRANDLYON_API_USERNAME")
         password = os.environ.get("GRANDLYON_API_PASSWORD")
         if not username or not password:
-            parser.error("définissez GRANDLYON_API_USERNAME et GRANDLYON_API_PASSWORD")
+            parser.error(
+                "identifiants introuvables : définissez GRANDLYON_API_USERNAME et "
+                "GRANDLYON_API_PASSWORD (environnement, .env ou /etc/tcl-collect/credentials, "
+                "ce dernier lisible avec sudo)"
+            )
         version, is_new = refresh_gtfs(args.gtfs_dir, username, password)
         print(("Nouvelle version : " if is_new else "Version inchangée : ") + version.label())
         return 0
