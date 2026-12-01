@@ -90,7 +90,7 @@ tcl-fiability-time/
 
 ```bash
 cp .env.example .env    # puis renseigner GRANDLYON_API_USERNAME / GRANDLYON_API_PASSWORD
-make install            # .venv (psycopg) et dépendances du frontend
+make install            # .venv et dépendances Python
 make up                 # PostgreSQL + Next.js (http://localhost:3000)
 make collect            # collecte manuelle (Ctrl+C pour arrêter)
 make pipeline           # agrégation et import par date de service
@@ -99,6 +99,8 @@ make help               # toutes les cibles
 ```
 
 Le `Makefile` détecte automatiquement le moteur Compose disponible : il privilégie `podman compose`, puis utilise `docker compose` si Podman Compose n’est pas disponible. Si les deux sont installés, Podman est choisi. Pour forcer Docker (ou un autre fournisseur Compose), utilisez `make COMPOSE='docker compose' up`. Si aucun moteur n’est trouvé, les cibles Compose affichent une erreur explicite. Les arguments passent par `COLLECT_ARGS`, `AGGREGATE_ARGS`, `IMPORT_ARGS` et `DETECT_GAPS_ARGS`, par exemple `make pipeline AGGREGATE_ARGS="--service-date 2026-11-28"`.
+
+Les commandes frontend (`frontend-install`, `frontend-lint`, `frontend-typecheck` et `frontend-build`) s’exécutent dans des conteneurs Compose ponctuels; `frontend-dev` lance le service Next.js dans Compose. Node.js/npm n’ont donc pas besoin d’être installés sur l’hôte. `make install` ne prépare que l’environnement Python. Les vérifications frontend ne nécessitent pas que le serveur Next.js tourne déjà; le build utilise temporairement `.next-make-build`, séparé de `.next`, pour ne pas perturber le serveur de développement.
 
 ## Sources de données
 
@@ -329,7 +331,7 @@ PostgreSQL 16 (`make up`, port `5432`, volume nommé). `postgres/init.sql` crée
 
 ## Frontend
 
-Application Next.js (App Router, TypeScript) dans Compose, en mode développement (`npm run dev`, rechargement à chaud). Elle se connecte à PostgreSQL via `DB_HOST=db`.
+Application Next.js (App Router, TypeScript) dans Compose, en mode développement (`npm run dev`, rechargement à chaud). Elle se connecte à PostgreSQL via `DB_HOST=db`. Toutes les commandes npm passent par le conteneur : `make frontend-dev` lance le service, tandis que `make frontend-check` effectue lint, vérification TypeScript et build dans des conteneurs ponctuels. Utilisez `make frontend-install` après une modification des dépendances npm.
 
 - **Grille « pyramide horaire »** : une colonne par jour, 24 créneaux de 00:00 à 23:00 ; largeur des barres proportionnelle au volume du créneau (départs prévus, ou courses observées si elles sont plus nombreuses), en gris « prévu » sans observation ; couleur = écart estimé à l’arrivée.
 - **En-tête de jour** : couleur globale, part des heures dans la cible ±5 min (hors coupures), créneaux renseignés, coupures avec leur cause.
@@ -407,4 +409,4 @@ Les dates sont celles des captures (UTC). `--csv` écrit le détail par course.
 
 Les tests couvrent la collecte (écriture atomique, marqueurs, archivage), la lecture et le dédoublonnage, le rapprochement GTFS, le retard au départ et les durées, les versions du GTFS, les coupures et leur cause, le rattrapage, les alertes et l’import. Leurs jeux de données reprennent le format réel des API.
 
-Prérequis : Python 3.10+ (bibliothèque standard, plus `psycopg` pour l’import), Node.js pour le frontend, Podman ou Docker Compose.
+Prérequis : Python 3.10+ (bibliothèque standard, plus `psycopg` pour l’import), et Podman Compose ou Docker Compose pour les commandes frontend et PostgreSQL. Node.js/npm ne sont requis ni sur l’hôte ni pour les tests frontend.

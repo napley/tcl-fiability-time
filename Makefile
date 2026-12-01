@@ -2,8 +2,8 @@
 
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 PYTHON_BOOTSTRAP ?= python3
-NPM ?= npm
 COMPOSE ?= $(shell if command -v podman >/dev/null 2>&1 && podman compose version >/dev/null 2>&1; then printf '%s' 'podman compose'; elif command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then printf '%s' 'docker compose'; else printf '%s' '__compose_unavailable__'; fi)
+FRONTEND_RUN = $(COMPOSE) run --rm --no-deps -T frontend
 
 COLLECT_ARGS ?=
 AGGREGATE_ARGS ?=
@@ -11,14 +11,14 @@ IMPORT_ARGS ?=
 DETECT_GAPS_ARGS ?=
 DIAGNOSE_ARGS ?=
 
-.PHONY: help install collect aggregate import pipeline detect-gaps gtfs-list gtfs-refresh diagnose test frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell
+.PHONY: help install collect aggregate import pipeline detect-gaps gtfs-list gtfs-refresh diagnose test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell
 
 help:
 	@printf '%s\n' \
 	  'Usage: make <target> [VARIABLE=value]' \
 	  '' \
 	  'Setup and data:' \
-	  '  install             Create .venv (Python) and install frontend dependencies if npm is available' \
+	  '  install             Create .venv and install Python dependencies' \
 	  '  collect             Collect live TCL snapshots (COLLECT_ARGS="...")' \
 	  '  aggregate           Aggregate JSON/.tar.gz (AGGREGATE_ARGS accepts --input-dir/--output-dir)' \
 	  '  import              Import the aggregate into PostgreSQL (IMPORT_ARGS="...")' \
@@ -30,12 +30,13 @@ help:
 	  '  test                Run the Python unit tests' \
 	  '' \
 	  'Frontend:' \
-	  '  frontend-install    Install frontend dependencies' \
-	  '  frontend-dev        Run Next.js on the host' \
-	  '  frontend-lint       Run ESLint' \
-	  '  frontend-typecheck  Run the TypeScript check' \
-	  '  frontend-build      Build the Next.js application' \
-	  '  frontend-check      Run lint, typecheck, and build' \
+	  '  frontend-image      Build the frontend image (npm dependencies stay in Docker)' \
+	  '  frontend-install    Install frontend dependencies in its container volume' \
+	  '  frontend-dev        Run the Next.js Compose service in the foreground' \
+	  '  frontend-lint       Run ESLint in a one-off container' \
+	  '  frontend-typecheck  Run the TypeScript check in a one-off container' \
+	  '  frontend-build      Build Next.js in an isolated one-off container' \
+	  '  frontend-check      Run frontend checks in containers' \
 	  '  check               Run Python tests and frontend checks' \
 	  '' \
 	  'Compose (auto: Podman first, then Docker; override with COMPOSE="docker compose"):' \
@@ -51,11 +52,6 @@ help:
 install:
 	$(PYTHON_BOOTSTRAP) -m venv .venv
 	./.venv/bin/python -m pip install -r requirements.txt
-	@if command -v $(NPM) >/dev/null 2>&1; then \
-	  $(NPM) ci --prefix frontend; \
-	else \
-	  echo "npm absent : dépendances du frontend non installées (inutile sur le serveur, le frontend tourne dans son conteneur)."; \
-	fi
 
 collect:
 	$(PYTHON) scripts/collect_tcl_passages.py $(COLLECT_ARGS)
@@ -84,20 +80,23 @@ gtfs-refresh:
 test:
 	$(PYTHON) -m unittest discover -v
 
-frontend-install:
-	$(NPM) ci --prefix frontend
+frontend-image: compose-check
+	$(COMPOSE) build frontend
 
-frontend-dev:
-	$(NPM) --prefix frontend run dev
+frontend-install: frontend-image
+	$(FRONTEND_RUN) npm ci
 
-frontend-lint:
-	$(NPM) --prefix frontend run lint
+frontend-dev: compose-check
+	$(COMPOSE) up --build frontend
 
-frontend-typecheck:
-	$(NPM) --prefix frontend run typecheck
+frontend-lint: frontend-install
+	$(FRONTEND_RUN) npm run lint
 
-frontend-build:
-	$(NPM) --prefix frontend run build
+frontend-typecheck: frontend-install
+	$(FRONTEND_RUN) npm run typecheck
+
+frontend-build: frontend-install
+	$(COMPOSE) run --rm --no-deps -T -e NODE_ENV=production -e NEXT_BUILD_DIR=.next-make-build frontend sh -c 'set -e; backup_dir=$$(mktemp -d); cp next-env.d.ts "$$backup_dir/next-env.d.ts"; cp tsconfig.json "$$backup_dir/tsconfig.json"; trap '\''cp "$$backup_dir/next-env.d.ts" next-env.d.ts; cp "$$backup_dir/tsconfig.json" tsconfig.json; rm -rf "$$backup_dir" .next-make-build'\'' EXIT; npm run build'
 
 frontend-check: frontend-lint frontend-typecheck frontend-build
 

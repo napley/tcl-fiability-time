@@ -3,6 +3,7 @@
 .env
 node_modules/
 .next/
+.next-make-build/
 *.tsbuildinfo
 .venv/
 .idea/

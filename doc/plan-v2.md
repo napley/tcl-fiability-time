@@ -10,7 +10,7 @@ Ce plan est écrit pour être suivi étape par étape, sans décision d’archit
 
 ```bash
 make test                                   # tous les tests Python doivent passer
-cd frontend && npx tsc --noEmit && npm run lint   # dès qu’un fichier du frontend change
+make frontend-check                         # lint, typecheck et build dans les conteneurs
 ```
 
 **Règles à respecter dans tout le plan** :
@@ -204,7 +204,7 @@ ORDER BY s.ord
 - Calcul en TypeScript de `drift_sec` pour chaque arrêt : `delay_sec − delay_sec du dernier arrêt précédent connu`, `null` si l’un des deux manque.
 - Type `TripStop` dans `frontend/src/types.ts` (`position`, `stop_id`, `stop_name: string | null`, `stop_lat`, `stop_lon`, `scheduled_arrival_sec`, `delay_sec: number | null`, `drift_sec: number | null`).
 
-**Acceptation** : `npx tsc --noEmit` et `npm run lint` passent ; avec une base de test, la route renvoie les arrêts dans l’ordre, `stop_name` rempli, `drift_sec` cohérent.
+**Acceptation** : `make frontend-typecheck` et `make frontend-lint` passent ; avec une base de test, la route renvoie les arrêts dans l’ordre, `stop_name` rempli, `drift_sec` cohérent.
 
 ### Étape 6 — Affichage « thermomètre »
 
@@ -215,7 +215,7 @@ ORDER BY s.ord
 3. **Où placer l’état** : le popover de `HourlyBar` se ferme quand la souris le quitte ; un dialogue ouvert depuis le popover disparaîtrait avec lui. L’état `selectedTrip` doit donc vivre dans `Dashboard` : ajoutez `const [selectedTrip, setSelectedTrip] = useState<{ lineId; serviceDate; tripId; label } | null>(null)`, passez une prop `onOpenTripStops` à `HourlyGrid`, puis à chaque `HourlyBar`, et rendez `<TripStopsDialog … onClose={() => setSelectedTrip(null)} />` dans `Dashboard` quand `selectedTrip` n’est pas `null`. Pendant que le dialogue est ouvert, passez `tooltipsEnabled={false}` à la grille.
 4. Dans `HourlyBar`, pour chaque course **observée** du popover, ajoutez un bouton « Détail par arrêt » qui appelle `onOpenTripStops(...)`.
 
-**Acceptation** : typecheck, lint et `npm run build` passent ; vérification manuelle dans un navigateur avec une base de test (ouverture, fermeture au clavier, segments colorés, arrêts sans retard affichés « — »).
+**Acceptation** : `make frontend-check` passe ; vérification manuelle dans un navigateur avec une base de test (ouverture, fermeture au clavier, segments colorés, arrêts sans retard affichés « — »).
 
 ### Étape 7 — Documentation
 
@@ -239,7 +239,7 @@ Le GTFS TCL n’a pas de tracé : la carte relie les arrêts **par des segments 
 ## 5. Définition de « terminé »
 
 - [ ] Étapes 1 à 7 commitées séparément, chacune avec ses tests.
-- [ ] `make test`, `npx tsc --noEmit`, `npm run lint` et `npm run build` passent.
+- [ ] `make test` et `make frontend-check` passent.
 - [ ] Vérification sur une journée réelle : environ 70 % des arrêts ont un retard, dérives cohérentes (pas de saut de plusieurs dizaines de minutes entre deux arrêts consécutifs).
 - [ ] Les données de la V1 (grille, couleurs, retards aux terminus) sont identiques avant et après.
 - [ ] README et ROADMAP à jour.
