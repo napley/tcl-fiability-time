@@ -68,6 +68,8 @@ CREATE TABLE IF NOT EXISTS collection_gaps (
     gap_start_at TIMESTAMPTZ NOT NULL,
     gap_end_at TIMESTAMPTZ NOT NULL,
     duration_seconds INTEGER NOT NULL CHECK (duration_seconds > 0),
+    -- 'collecte' : serveur ou collecteur arrêté ; 'api' : appels à l'API en échec
+    cause TEXT NOT NULL DEFAULT 'collecte' CHECK (cause IN ('collecte', 'api')),
     PRIMARY KEY (gap_start_at, gap_end_at),
     CHECK (gap_end_at > gap_start_at)
 );

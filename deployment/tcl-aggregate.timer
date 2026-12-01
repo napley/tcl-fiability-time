@@ -1,0 +1,12 @@
+[Unit]
+Description=Agrégation quotidienne TCL à 09h00 (après la fermeture de la veille)
+
+[Timer]
+# La date de service D (03:01 → 03:00) est close après la dernière arrivée GTFS
+# plus 2 h 10 de marge, soit tôt le matin de D+1 : 09h00 laisse de la marge.
+OnCalendar=*-*-* 09:00:00
+Persistent=true
+Unit=tcl-aggregate.service
+
+[Install]
+WantedBy=timers.target

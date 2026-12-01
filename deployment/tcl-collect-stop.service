@@ -1,6 +1,0 @@
-[Unit]
-Description=Arrêter la collecte TCL à 01h00
-
-[Service]
-Type=oneshot
-ExecStart=/bin/systemctl stop tcl-collect.service

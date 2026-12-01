@@ -1,35 +1,31 @@
 #!/usr/bin/env python3
 """
-Chargement du GTFS statique TCL pour mapper les courses vers leurs heures de départ.
+Chargement du GTFS statique TCL : horaires théoriques des courses.
 
-Ce module télécharge le GTFS statique depuis data.grandlyon.com (avec authentification)
-et le parse pour extraire :
-- trips.txt : mapping trip_id → route_id + direction_id + service_id
-- stop_times.txt : heure de départ théorique au premier arrêt (stop_sequence=1)
-- routes.txt : normalisation des IDs de lignes
+Le module lit trips.txt, stop_times.txt, routes.txt, stops.txt, calendar.txt et
+calendar_dates.txt pour obtenir, pour chaque course, ses arrêts de départ et
+d'arrivée, ses horaires et ses jours de circulation.
+
+Les versions successives du GTFS sont conservées par `scripts/gtfs_versions.py`.
 
 Usage :
-    from scripts.gtfs_loader import load_gtfs, get_trip_departure_hour
+    from scripts.gtfs_loader import load_gtfs, load_gtfs_file
 
-    # Charger le GTFS (téléchargement automatique si absent)
+    # Dernière version (retéléchargée si des identifiants sont fournis)
     gtfs = load_gtfs(gtfs_dir=Path("data/gtfs"), username=..., password=...)
 
-    # Obtenir l'heure de départ théorique d'une course
-    hour = get_trip_departure_hour(gtfs, "550_T4A-1326T_01301060")
+    # Version précise
+    gtfs = load_gtfs_file(Path("data/gtfs/versions/GTFS_TCL-20261201-0123456789ab.zip"))
 """
 
 import csv
 import io
-import os
 import zipfile
 from datetime import date
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
-GTFS_URL = (
-    "https://download.data.grandlyon.com/files/rdata/"
-    "tcl_sytral.tcltheorique/GTFS_TCL.ZIP"
-)
+from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, refresh_gtfs
 
 
 def parse_gtfs_time_seconds(value: str) -> int | None:
@@ -45,44 +41,6 @@ def parse_gtfs_time_seconds(value: str) -> int | None:
     if hours < 0 or not 0 <= minutes < 60 or not 0 <= seconds < 60:
         return None
     return hours * 3600 + minutes * 60 + seconds
-
-
-def download_gtfs(gtfs_dir: Path, username: str, password: str) -> Path:
-    """
-    Télécharge le GTFS statique TCL depuis download.data.grandlyon.com.
-    
-    Retourne le chemin du fichier ZIP téléchargé.
-    Lève SystemExit si l'authentification échoue.
-    """
-    import base64
-    from urllib.request import Request, urlopen
-
-    gtfs_dir.mkdir(parents=True, exist_ok=True)
-    gtfs_zip = gtfs_dir / "GTFS_TCL.ZIP"
-
-    credentials = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
-    request = Request(GTFS_URL, headers={"Authorization": f"Basic {credentials}"})
-
-    try:
-        with urlopen(request, timeout=30) as response:
-            content_length = int(response.getheader("Content-Length", 0))
-            body = response.read()
-
-        if not body or body.startswith(b"Unauthorized"):
-            raise SystemExit(
-                "Authentification refusée pour le GTFS : vérifiez vos identifiants Grand Lyon."
-            )
-
-        gtfs_zip.write_bytes(body)
-        print(f"  ✓ GTFS téléchargé : {len(body)} octets")
-        return gtfs_zip
-
-    except HTTPError as e:
-        if e.code == 401:
-            raise SystemExit(
-                "Authentification refusée (HTTP 401) : vérifiez vos identifiants Grand Lyon."
-            ) from e
-        raise
 
 
 def parse_gtfs_csv(zip_file: zipfile.ZipFile, filename: str) -> list[dict]:
@@ -140,31 +98,40 @@ def load_gtfs(
     
     Retourne un dictionnaire avec :
     - trips: dict[trip_id, {route_id, direction_id, service_id}]
-    - stop_times: dict[trip_id, list[{stop_id, arrival_time, departure_time, stop_sequence}]]
+    - trip_schedules: dict[trip_id, {premier/dernier arrêt, départ, arrivée, durée, service_id}]
+    - trip_schedule_suffix_index: {route_id: {suffixe: {direction_id: horaire}}}
     - routes: dict[route_id, {route_short_name, route_long_name}]
-    - trip_departure_hours: dict[trip_id, int] (heure de départ au premier arrêt)
+    - stops: dict[stop_id, {stop_name}]
+    - calendar, calendar_dates: lignes brutes des fichiers GTFS
     
     Retourne None si le GTFS n'est pas disponible.
     """
     if gtfs_dir is None:
         gtfs_dir = Path("data/gtfs")
 
-    gtfs_zip_path = gtfs_dir / "GTFS_TCL.ZIP"
+    gtfs_zip_path = gtfs_dir / CURRENT_GTFS_FILENAME
 
-    # Télécharger si nécessaire
-    if not gtfs_zip_path.exists():
-        if username and password:
-            print("  Téléchargement du GTFS statique TCL...")
-            try:
-                download_gtfs(gtfs_dir, username, password)
-            except (SystemExit, HTTPError, URLError) as e:
-                print(f"  ⚠ Impossible de télécharger le GTFS : {e}")
+    # Avec des identifiants, on vérifie à chaque exécution si TCL a publié une
+    # nouvelle version ; elle est archivée avant de remplacer GTFS_TCL.ZIP.
+    if username and password:
+        print("  Vérification de la version publiée du GTFS TCL...")
+        try:
+            version, is_new = refresh_gtfs(gtfs_dir, username, password)
+            print(("  ✓ Nouvelle version GTFS : " if is_new else "  ✓ GTFS à jour : ") + version.label())
+        except (SystemExit, OSError, HTTPError, URLError, zipfile.BadZipFile) as error:
+            print(f"  ⚠ Impossible de télécharger le GTFS : {error}")
+            if not gtfs_zip_path.exists():
                 return None
-        else:
-            print("  ⚠ GTFS non trouvé et pas d'identifiants fournis")
-            return None
+            print("    → utilisation de la dernière version locale")
 
-    # Parser l'archive ZIP
+    if not gtfs_zip_path.exists():
+        print("  ⚠ GTFS non trouvé et pas d'identifiants fournis")
+        return None
+    return load_gtfs_file(gtfs_zip_path)
+
+
+def load_gtfs_file(gtfs_zip_path: Path) -> dict | None:
+    """Parse une archive GTFS précise (voir `load_gtfs` pour la structure renvoyée)."""
     print(f"  Chargement du GTFS depuis {gtfs_zip_path}...")
     try:
         with zipfile.ZipFile(gtfs_zip_path, "r") as zf:
@@ -218,9 +185,7 @@ def load_gtfs(
             calendar_dates = parse_gtfs_csv(zf, "calendar_dates.txt")
 
             # Calculer les heures et durées théoriques de chaque course
-            trip_first_stop: dict[str, dict] = {}
             trip_schedules: dict[str, dict] = {}
-            trip_departure_hours: dict[str, int] = {}
             for trip_id, trip_stops in stop_times_by_trip.items():
                 ordered_stops = sorted(trip_stops, key=lambda stop: stop["stop_sequence"])
                 first_stop = ordered_stops[0]
@@ -231,13 +196,6 @@ def load_gtfs(
                 arrival_time_sec = parse_gtfs_time_seconds(arrival_time)
                 if departure_time_sec is None:
                     continue
-
-                trip_first_stop[trip_id] = {
-                    "stop_id": first_stop["stop_id"],
-                    "departure_time": departure_time,
-                    "arrival_time": first_stop.get("arrival_time", ""),
-                }
-                trip_departure_hours[trip_id] = (departure_time_sec // 3600) % 24
 
                 trip_info = trips.get(trip_id, {})
                 schedule = {
@@ -257,21 +215,17 @@ def load_gtfs(
                 }
                 trip_schedules[trip_id] = schedule
 
-            # Construire un index par suffixe pour matcher les courses des dates passées
-            # Le suffixe (ex: 00201048 dans 550_T4A-1326T_00201048) est stable à travers
-            # les horaires, même quand le trip_id complet change d'une semaine à l'autre.
-            # Format: {route_id: {suffix: {direction_id: departure_hour}}}
-            suffix_index: dict[str, dict[str, dict[str, int]]] = {}
+            # Index par suffixe : le dernier segment (ex. 00201048 dans
+            # 550_T4A-1326T_00201048) reste stable quand le reste du trip_id change
+            # d'une version du GTFS à l'autre.
+            # Format : {route_id: {suffixe: {direction_id: horaire de la course}}}
             trip_schedule_suffix_index: dict[str, dict[str, dict[str, dict]]] = {}
             for trip_id, trip_info in trips.items():
                 route_id = trip_info.get("route_id", "")
                 direction_id = trip_info.get("direction_id", "")
                 parts = trip_id.split("_")
                 if len(parts) >= 3:
-                    suffix = parts[2]
-                    hour = trip_departure_hours.get(trip_id)
-                    if hour is not None:
-                        suffix_index.setdefault(route_id, {}).setdefault(suffix, {})[direction_id] = hour
+                    suffix = parts[-1]
                     schedule = trip_schedules.get(trip_id)
                     if schedule is not None:
                         trip_schedule_suffix_index.setdefault(route_id, {}).setdefault(suffix, {})[
@@ -286,104 +240,10 @@ def load_gtfs(
 
     return {
         "trips": trips,
-        "trip_first_stop": trip_first_stop,
         "trip_schedules": trip_schedules,
         "routes": routes,
         "stops": stops,
         "calendar": calendar,
         "calendar_dates": calendar_dates,
-        "trip_departure_hours": trip_departure_hours,
-        "suffix_index": suffix_index,
         "trip_schedule_suffix_index": trip_schedule_suffix_index,
     }
-
-
-def get_trip_departure_hour(gtfs: dict, trip_id: str) -> int | None:
-    """
-    Retourne l'heure de départ théorique (0-23) d'une course depuis le GTFS.
-    
-    Retourne None si la course n'est pas trouvée dans le GTFS.
-    """
-    return gtfs.get("trip_departure_hours", {}).get(trip_id)
-
-
-def get_route_short_name(gtfs: dict, route_id: str) -> str:
-    """
-    Retourne le nom court d'une ligne (ex: "T4", "C3") depuis le GTFS.
-    
-    Retourne route_id si non trouvé.
-    """
-    route = gtfs.get("routes", {}).get(route_id, {})
-    return route.get("route_short_name", route_id)
-
-
-def get_trip_departure_hour_by_suffix(
-    gtfs: dict, route_id: str, trip_id: str, direction_id: str | None = None
-) -> int | None:
-    """
-    Retourne l'heure de départ théorique (0-23) en cherchant par suffixe.
-    
-    Le suffixe (ex: 00201048 dans 550_T4A-1326T_00201048) est stable à travers
-    les horaires TCL, même quand le trip_id complet change d'une semaine à l'autre.
-    Cela permet de trouver l'heure de départ pour les dates passées non couvertes
-    par le GTFS actuel.
-    
-    Si direction_id est fourni et que le suffixe existe dans les deux directions,
-    on filtre par direction pour un résultat précis.
-    Si direction_id est None et que le suffixe n'existe que dans une direction,
-    on retourne l'heure de cette direction.
-    Si le suffixe existe dans les deux directions et que direction_id est None,
-    on retourne None (ambigu).
-    
-    Retourne None si aucune correspondance n'est trouvée.
-    """
-    parts = trip_id.split("_")
-    if len(parts) < 3:
-        return None
-    suffix = parts[2]
-    
-    suffix_index = gtfs.get("suffix_index", {})
-    route_index = suffix_index.get(route_id, {})
-    dir_hours = route_index.get(suffix)
-    
-    if dir_hours is None:
-        return None
-    
-    # Si direction_id est fourni, l'utiliser pour disambiguïguer
-    if direction_id is not None:
-        hour = dir_hours.get(direction_id)
-        if hour is not None:
-            return hour
-    
-    # Si le suffixe n'existe que dans une seule direction, utiliser celle-ci
-    if len(dir_hours) == 1:
-        return next(iter(dir_hours.values()))
-    
-    # Suffixe dans les deux directions mais pas de direction_id : ambigu
-    return None
-
-
-def get_theoretical_trip_count(gtfs: dict, service_date: str) -> dict[str, int]:
-    """
-    Compte le nombre de courses théoriques par (route_id, direction_id, heure)
-    pour une date donnée.
-    
-    Retourne un dict {(route_id, direction_id, hour): count}.
-    
-    NOTE: Pour une implémentation complète, il faudrait aussi parser calendar.txt
-    et calendar_dates.txt pour filtrer par date. Pour l'instant, on compte toutes
-    les courses du GTFS.
-    """
-    from collections import defaultdict
-
-    count_by_slot: dict[tuple[str, str, int], int] = defaultdict(int)
-
-    for trip_id, trip_info in gtfs.get("trips", {}).items():
-        route_id = trip_info.get("route_id", "")
-        direction_id = trip_info.get("direction_id", "")
-        hour = gtfs.get("trip_departure_hours", {}).get(trip_id)
-
-        if hour is not None:
-            count_by_slot[(route_id, direction_id, hour)] += 1
-
-    return dict(count_by_slot)

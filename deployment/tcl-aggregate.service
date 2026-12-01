@@ -1,0 +1,17 @@
+[Unit]
+Description=Agrégation et import quotidiens des dates de service TCL closes
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@PROJECT_DIR@
+# Traite chaque date de service close non encore importée (rattrapage inclus).
+ExecStart=@PYTHON@ -u @PROJECT_DIR@/scripts/aggregate_tcl_passages.py --daily-import --catch-up --input-dir @DATA_DIR@
+StandardOutput=journal
+StandardError=journal
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=/etc/tcl-collect/credentials
+# Ne pas gêner la collecte pendant le calcul.
+Nice=10
+IOSchedulingClass=idle

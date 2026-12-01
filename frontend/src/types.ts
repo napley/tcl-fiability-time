@@ -11,10 +11,14 @@ export interface ServiceAlert {
   ends_at: string | null;
 }
 
+/** `collecte` : serveur ou collecteur arrêté ; `api` : appels à l'API Grand Lyon en échec. */
+export type CollectionGapCause = 'collecte' | 'api';
+
 export interface CollectionGap {
   gap_start_at: string;
   gap_end_at: string;
   duration_seconds: number;
+  cause: CollectionGapCause;
 }
 
 export interface HourlyStat {

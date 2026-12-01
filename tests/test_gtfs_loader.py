@@ -53,7 +53,6 @@ class GtfsTripScheduleTests(unittest.TestCase):
         self.assertEqual(schedule["arrival_time_sec"], 26 * 3600)
         self.assertEqual(schedule["scheduled_duration_sec"], 55 * 60)
         self.assertEqual(schedule["service_id"], "weekday")
-        self.assertEqual(gtfs["trip_departure_hours"]["trip-1"], 1)
         self.assertEqual(gtfs["stops"]["end"]["stop_name"], "Terminus")
         self.assertEqual(get_active_service_ids(gtfs, "2026-11-23"), {"weekday"})
         self.assertEqual(get_active_service_ids(gtfs, "2026-11-24"), {"special"})

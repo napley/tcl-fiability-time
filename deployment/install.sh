@@ -1,120 +1,107 @@
 #!/bin/bash
-# Installation du service de collecte TCL sur Ubuntu Server
-# À exécuter avec sudo sur le serveur cible
+# Installation de la collecte TCL (24 h/24) et de l'agrégation quotidienne sur Ubuntu Server.
+# À exécuter avec sudo sur le serveur cible.
+#
+# Variables facultatives :
+#   TCL_DATA_DIR  dossier des instantanés collectés (défaut : valeur du service déjà
+#                 installé, sinon <projet>/data/tcl-passages)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 SYSTEMD_DIR="/etc/systemd/system"
-CREDENTIALS_DIR="/etc/tcl-collect"
+CONFIG_DIR="/etc/tcl-collect"
+CREDENTIALS_FILE="$CONFIG_DIR/credentials"
+PROJECT_ENV="$PROJECT_DIR/.env"
 
-echo "=== Installation de la collecte TCL ==="
+echo "=== Installation de la collecte et de l'agrégation TCL ==="
 echo "Répertoire du projet : $PROJECT_DIR"
 
-# Vérifier que Python 3 est installé
-if ! command -v python3 &>/dev/null; then
+# --- Python : environnement virtuel du projet s'il existe (psycopg y est installé)
+if [ -x "$PROJECT_DIR/.venv/bin/python" ]; then
+    PYTHON="$PROJECT_DIR/.venv/bin/python"
+elif command -v python3 &>/dev/null; then
+    PYTHON="$(command -v python3)"
+else
     echo "Erreur : python3 n'est pas installé."
     exit 1
 fi
-echo "Python 3 : $(python3 --version)"
+echo "Python : $PYTHON ($("$PYTHON" --version))"
+if ! "$PYTHON" -c "import psycopg" 2>/dev/null; then
+    echo "⚠️  psycopg absent pour $PYTHON : l'import PostgreSQL échouera."
+    echo "   Lancez 'make install' dans $PROJECT_DIR puis relancez ce script."
+fi
 
-# Copier les fichiers systemd
+# --- Dossier des données : conserver celui du service existant
+EXISTING_DATA_DIR=""
+if [ -f "$SYSTEMD_DIR/tcl-collect.service" ]; then
+    EXISTING_DATA_DIR="$(grep -oP -- '--output-dir \K\S+' "$SYSTEMD_DIR/tcl-collect.service" || true)"
+fi
+DATA_DIR="${TCL_DATA_DIR:-${EXISTING_DATA_DIR:-$PROJECT_DIR/data/tcl-passages}}"
+echo "Instantanés : $DATA_DIR"
+sudo mkdir -p "$DATA_DIR"
+
+# --- Ancienne collecte 04h30-01h00 : retirer les timers d'arrêt et de démarrage
 echo ""
-echo "--- Installation des unités systemd ---"
-sudo cp "$SCRIPT_DIR/tcl-collect.service" "$SYSTEMD_DIR/"
-sudo cp "$SCRIPT_DIR/tcl-collect-start.timer" "$SYSTEMD_DIR/"
-sudo cp "$SCRIPT_DIR/tcl-collect-stop.service" "$SYSTEMD_DIR/"
-sudo cp "$SCRIPT_DIR/tcl-collect-stop.timer" "$SYSTEMD_DIR/"
+echo "--- Passage à la collecte 24 h/24 ---"
+for unit in tcl-collect-start.timer tcl-collect-stop.timer; do
+    sudo systemctl disable --now "$unit" 2>/dev/null || true
+done
+sudo rm -f "$SYSTEMD_DIR/tcl-collect-start.timer" \
+           "$SYSTEMD_DIR/tcl-collect-stop.timer" \
+           "$SYSTEMD_DIR/tcl-collect-stop.service"
 
-# Adapter le chemin du projet dans le service (WorkingDirectory et ExecStart)
-sudo sed -i "s|/chemin/vers/tcl-fiability-time|$PROJECT_DIR|g" \
-    "$SYSTEMD_DIR/tcl-collect.service"
-
-echo "Fichiers copiés dans $SYSTEMD_DIR"
-
-# Créer le fichier de credentials
-echo ""
-echo "--- Configuration des identifiants API ---"
-sudo mkdir -p "$CREDENTIALS_DIR"
-sudo chmod 700 "$CREDENTIALS_DIR"
-
-if [ -f "$CREDENTIALS_DIR/credentials" ]; then
-    echo "Fichier $CREDENTIALS_DIR/credentials existe déjà — non modifié."
-else
-    sudo touch "$CREDENTIALS_DIR/credentials"
-    sudo chmod 600 "$CREDENTIALS_DIR/credentials"
-    echo "Fichier créé : $CREDENTIALS_DIR/credentials"
-    echo ""
-    echo "⚠️  IMPORTANT : ajoutez vos identifiants dans ce fichier :"
-    echo "   sudo nano $CREDENTIALS_DIR/credentials"
-    echo ""
+# --- Identifiants et réglages
+sudo mkdir -p "$CONFIG_DIR"
+sudo chmod 700 "$CONFIG_DIR"
+if [ ! -f "$CREDENTIALS_FILE" ]; then
+    sudo install -m 600 /dev/null "$CREDENTIALS_FILE"
+    echo "Fichier créé : $CREDENTIALS_FILE"
+    echo "⚠️  Ajoutez-y vos identifiants (sudo nano $CREDENTIALS_FILE) :"
     echo "   GRANDLYON_API_USERNAME=votre_identifiant"
     echo "   GRANDLYON_API_PASSWORD=votre_mot_de_passe"
 fi
+# Date de bascule en 24 h/24, lue dans le .env par tous les lancements (systemd et make) :
+# avant cette date, la collecte s'arrêtait de 01:00 à 04:30 et ces trous ne sont pas des
+# coupures; après, tout trou de nuit est signalé.
+if [ ! -f "$PROJECT_ENV" ]; then
+    install -m 600 /dev/null "$PROJECT_ENV"
+fi
+if ! grep -q '^COLLECTION_PAUSE_UNTIL=' "$PROJECT_ENV"; then
+    printf '\n# Fin de la pause de collecte 01:00-04:30 (collecte 24 h/24 ensuite)\nCOLLECTION_PAUSE_UNTIL=%s\n' \
+        "$(date +%F)" >> "$PROJECT_ENV"
+fi
+echo "Bascule 24 h/24 : $(grep '^COLLECTION_PAUSE_UNTIL=' "$PROJECT_ENV") (dans $PROJECT_ENV)"
 
-# Recharger systemd
+# --- Unités systemd
 echo ""
-echo "--- Rechargement de systemd ---"
+echo "--- Installation des unités systemd ---"
+for unit in tcl-collect.service tcl-aggregate.service tcl-aggregate.timer; do
+    sed -e "s|@PROJECT_DIR@|$PROJECT_DIR|g" \
+        -e "s|@DATA_DIR@|$DATA_DIR|g" \
+        -e "s|@PYTHON@|$PYTHON|g" \
+        "$SCRIPT_DIR/$unit" | sudo tee "$SYSTEMD_DIR/$unit" >/dev/null
+done
 sudo systemctl daemon-reload
+sudo systemctl enable --now tcl-collect.service
+sudo systemctl restart tcl-collect.service
+sudo systemctl enable --now tcl-aggregate.timer
 
-# Activer les timers
 echo ""
-echo "--- Activation des timers ---"
-sudo systemctl enable tcl-collect-start.timer
-sudo systemctl enable tcl-collect-stop.timer
-
-# Vérifier si on est dans la plage de collecte (4h30-1h)
-CURRENT_HOUR=$(date +%H)
-CURRENT_MIN=$(date +%M)
-CURRENT_TIME=$((CURRENT_HOUR * 60 + CURRENT_MIN))
-START_TIME=$((4 * 60 + 30))   # 4h30 = 270 min
-END_TIME=60                    # 1h00 = 60 min
-
-IN_RANGE=false
-if [ "$CURRENT_HOUR" -ge 1 ] && [ "$CURRENT_HOUR" -lt 4 ]; then
-    # Entre 1h et 4h : nuit, hors plage
-    IN_RANGE=false
-elif [ "$CURRENT_HOUR" -ge 4 ] && [ "$CURRENT_HOUR" -lt 24 ]; then
-    # De 4h à minuit : dans la plage
-    IN_RANGE=true
-elif [ "$CURRENT_HOUR" -eq 0 ] && [ "$CURRENT_MIN" -ge 0 ]; then
-    # 0h00 à 0h59 : dans la plage (jusqu'à 1h)
-    IN_RANGE=true
-fi
-
-if [ "$IN_RANGE" = true ]; then
-    echo ""
-    echo "⏰ Nous sommes dans la plage de collecte (4h30-1h00)."
-    echo "   Démarrage immédiat du service..."
-    sudo systemctl start tcl-collect.service
-else
-    echo ""
-    echo "⏰ Nous sommes hors plage de collecte."
-    echo "   Le service démarrera automatiquement à 04h30."
-fi
-
-# Vérification finale
-echo ""
-echo "=== État des services ==="
-echo ""
-echo "--- Service tcl-collect ---"
+echo "=== État ==="
 sudo systemctl status tcl-collect.service --no-pager || true
-echo ""
-echo "--- Timer de démarrage (04h30) ---"
-systemctl list-timers --no-pager tcl-collect-start.timer || true
-echo ""
-echo "--- Timer d'arrêt (01h00) ---"
-systemctl list-timers --no-pager tcl-collect-stop.timer || true
+systemctl list-timers --no-pager tcl-aggregate.timer || true
 
-echo ""
-echo "=== Installation terminée ==="
-echo ""
-echo "Commandes utiles :"
-echo "  sudo systemctl status tcl-collect.service    # État du service"
-echo "  journalctl -u tcl-collect.service -f         # Logs en temps réel"
-echo "  sudo systemctl start tcl-collect.service     # Démarrer manuellement"
-echo "  sudo systemctl stop tcl-collect.service      # Arrêter manuellement"
-echo "  systemctl list-timers                        # Voir les prochains déclenchements"
-echo ""
-echo "Pour désinstaller :"
-echo "  sudo bash $SCRIPT_DIR/uninstall.sh"
+cat <<EOF
+
+=== Installation terminée ===
+
+Commandes utiles :
+  journalctl -u tcl-collect.service -f        # Logs de la collecte
+  journalctl -u tcl-aggregate.service         # Logs de l'agrégation quotidienne
+  sudo systemctl start tcl-aggregate.service  # Lancer l'agrégation maintenant
+  systemctl list-timers tcl-aggregate.timer   # Prochaine agrégation
+
+Pour désinstaller :
+  sudo bash $SCRIPT_DIR/uninstall.sh
+EOF

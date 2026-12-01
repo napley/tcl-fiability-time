@@ -1,5 +1,7 @@
+import os
 import unittest
 from datetime import date, datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -66,6 +68,27 @@ def sample_document():
 
 
 class ImportValidationTests(unittest.TestCase):
+    def setUp(self):
+        # La pause nocturne historique s'applique : pas de date de bascule 24 h/24.
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("COLLECTION_PAUSE_UNTIL", None)
+        env_file = patch("scripts.collection_gaps.PROJECT_ENV_FILE", Path("/nonexistent/.env"))
+        env_file.start()
+        self.addCleanup(env_file.stop)
+
+    def test_collection_gap_cause_defaults_to_collector_down_and_is_validated(self):
+        record = {
+            "gap_start_at": "2026-11-28T14:12:00Z",
+            "gap_end_at": "2026-11-28T14:30:00Z",
+            "duration_seconds": 1080,
+        }
+        self.assertEqual(validate_collection_gaps([record])[0][3], "collecte")
+        self.assertEqual(validate_collection_gaps([{**record, "cause": "api"}])[0][3], "api")
+        with self.assertRaisesRegex(ValueError, "cause"):
+            validate_collection_gaps([{**record, "cause": "inconnue"}])
+
     def test_validates_timezone_aware_collection_gap(self):
         records = [{
             "gap_start_at": "2026-11-28T14:12:04.266570Z",
@@ -142,6 +165,7 @@ class ImportValidationTests(unittest.TestCase):
         existing_gaps = [(
             datetime(2026, 11, 27, 23, 58, tzinfo=timezone.utc),
             datetime(2026, 11, 28, 3, 32, tzinfo=timezone.utc),
+            "collecte",
         )]
 
         class FakeCursor:
@@ -183,7 +207,7 @@ class ImportValidationTests(unittest.TestCase):
             deletes,
             [(
                 "DELETE FROM collection_gaps WHERE gap_start_at = %s AND gap_end_at = %s",
-                existing_gaps[0],
+                existing_gaps[0][:2],
             )],
         )
         self.assertFalse(any(query == COLLECTION_GAP_UPSERT for query, _ in statements))

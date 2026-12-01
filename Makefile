@@ -10,7 +10,7 @@ AGGREGATE_ARGS ?=
 IMPORT_ARGS ?=
 DETECT_GAPS_ARGS ?=
 
-.PHONY: help install collect aggregate import pipeline detect-gaps test frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-config up down status logs logs-db logs-frontend db-shell
+.PHONY: help install collect aggregate import pipeline detect-gaps gtfs-list gtfs-refresh test frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-config up down status logs logs-db logs-frontend db-shell
 
 help:
 	@printf '%s\n' \
@@ -23,6 +23,8 @@ help:
 	  '  import              Import the aggregate into PostgreSQL (IMPORT_ARGS="...")' \
 	  '  pipeline            Stream/import by service date (AGGREGATE_ARGS accepts --service-date or --service-date-from/--service-date-to)' \
 	  '  detect-gaps         Scan snapshot timestamps, including processed archives (DETECT_GAPS_ARGS="...")' \
+	  '  gtfs-list           List archived GTFS versions and their validity periods' \
+	  '  gtfs-refresh        Download the published GTFS and archive it if it changed (reads .env)' \
 	  '  test                Run the Python unit tests' \
 	  '' \
 	  'Frontend:' \
@@ -63,6 +65,12 @@ pipeline:
 
 detect-gaps:
 	$(PYTHON) scripts/collection_gaps.py $(DETECT_GAPS_ARGS)
+
+gtfs-list:
+	$(PYTHON) scripts/gtfs_versions.py list
+
+gtfs-refresh:
+	set -a; [ ! -f .env ] || . ./.env; set +a; $(PYTHON) scripts/gtfs_versions.py refresh
 
 test:
 	$(PYTHON) -m unittest discover -v

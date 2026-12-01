@@ -1,0 +1,268 @@
+"""Pipeline journalier : agrégation et import date de service par date de service."""
+
+import time
+from collections.abc import Iterable
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from scripts.alerts_loader import extract_service_alerts
+from scripts.collection_gaps import detect_capture_gaps
+from scripts.aggregation.hourly import aggregate_by_hour, annotate_stats_with_alerts
+from scripts.aggregation.journeys import TerminalDisappearanceTracker
+from scripts.aggregation.reporting import display_service_date_summary
+from scripts.aggregation.service_dates import (
+    capture_time_in_paris,
+    latest_gtfs_service_time,
+    service_date_close_time,
+    service_date_for_observation,
+)
+from scripts.aggregation.store import DailyPassageBucket, DeduplicatedPassageStore
+
+
+def aggregate_and_import_by_service_date(
+    snapshots: Iterable[tuple[datetime, str, list[dict]]],
+    gtfs: dict,
+    work_dir: Path,
+    import_batch,
+    line_filter: str | None = None,
+    alerts: list[dict] | None = None,
+    close_buffer: timedelta = timedelta(hours=2, minutes=10),
+    verbose: bool = False,
+    gap_threshold: timedelta = timedelta(minutes=5),
+    import_gaps=None,
+    service_date_filter: date | None = None,
+    service_date_from_filter: date | None = None,
+    service_date_to_filter: date | None = None,
+    replace_full_service_dates: bool | None = None,
+    previous_capture_time: datetime | None = None,
+    failure_times: list[datetime] | None = None,
+) -> dict:
+    """Aggregate and import complete service-date batches while streaming snapshots once."""
+    if not gtfs:
+        raise ValueError("Le traitement journalier exige le GTFS statique")
+    if close_buffer < timedelta(0):
+        raise ValueError("La marge de fermeture des journées ne peut pas être négative")
+    if gap_threshold <= timedelta(0):
+        raise ValueError("Le seuil de détection des coupures doit être supérieur à zéro")
+    if service_date_filter and (service_date_from_filter or service_date_to_filter):
+        raise ValueError("La date de service exacte ne peut pas être combinée à une plage")
+    if (
+        service_date_from_filter
+        and service_date_to_filter
+        and service_date_from_filter > service_date_to_filter
+    ):
+        raise ValueError("La date de début de service doit précéder la date de fin")
+    service_date_filter = (
+        service_date_filter.isoformat() if service_date_filter is not None else None
+    )
+    service_date_from_filter = (
+        service_date_from_filter.isoformat()
+        if service_date_from_filter is not None else None
+    )
+    service_date_to_filter = (
+        service_date_to_filter.isoformat()
+        if service_date_to_filter is not None else None
+    )
+
+    def matches_service_date(value: str) -> bool:
+        return not (
+            (service_date_filter and value != service_date_filter)
+            or (service_date_from_filter and value < service_date_from_filter)
+            or (service_date_to_filter and value > service_date_to_filter)
+        )
+
+    work_dir.mkdir(parents=True, exist_ok=True)
+    latest_service_times = {}
+    trip_schedule_cache = {}
+    buckets: dict[str, DailyPassageBucket] = {}
+    completed_dates = set()
+    imported_dates = []
+    imported_stats_count = 0
+    imported_journeys_count = 0
+    snapshots_count = 0
+    raw_passages_count = 0
+    # Dernière capture avant les sources lues : une coupure qui a commencé avant
+    # le début de la lecture est ainsi détectée dès la première capture.
+    previous_snapshot_time = previous_capture_time
+    collection_gaps = []
+    gap_capture_pairs = []
+    if replace_full_service_dates is None:
+        replace_full_service_dates = bool(
+            (service_date_filter or service_date_from_filter or service_date_to_filter)
+            and not line_filter
+        )
+    started_at = time.perf_counter()
+    terminal_tracker = TerminalDisappearanceTracker(
+        gtfs,
+        max_snapshot_gap=gap_threshold,
+        line_filter=line_filter,
+        service_date_filter=service_date_filter,
+        service_date_from_filter=service_date_from_filter,
+        service_date_to_filter=service_date_to_filter,
+    )
+
+    def flush_service_date(service_date: str) -> None:
+        nonlocal imported_stats_count, imported_journeys_count
+        bucket = buckets.pop(service_date)
+        try:
+            bucket.flush()
+            store = DeduplicatedPassageStore(bucket.connection, bucket.raw_passages_count)
+            terminal_disappearance_times = {
+                key: value
+                for key, value in terminal_tracker.disappearance_times.items()
+                if key[0] == service_date
+            }
+            stats_list, parsing_stats, trip_journeys = aggregate_by_hour(
+                store,
+                line_filter=line_filter,
+                gtfs=gtfs,
+                raw_passages_count=bucket.raw_passages_count,
+                already_deduplicated=True,
+                terminal_disappearance_times=terminal_disappearance_times,
+            )
+            if not stats_list:
+                print(f"⚠ Aucune statistique exploitable pour le {service_date}; lot non importé")
+                return
+
+            if alerts:
+                annotate_stats_with_alerts(stats_list, alerts)
+            service_alerts = []
+            if alerts:
+                reference_date = datetime.strptime(
+                    f"{service_date} 03:01:00", "%Y-%m-%d %H:%M:%S"
+                )
+                service_alerts = extract_service_alerts(alerts, service_date, reference_date)
+
+            replacement_scopes = [
+                (date.fromisoformat(scope["service_date"]), scope["line_id"])
+                for scope in parsing_stats["replacement_scopes"]
+            ]
+            if replace_full_service_dates:
+                import_batch(
+                    stats_list,
+                    service_alerts,
+                    trip_journeys,
+                    replacement_scopes,
+                    replace_full_service_date=True,
+                )
+            else:
+                import_batch(stats_list, service_alerts, trip_journeys, replacement_scopes)
+            imported_dates.append(service_date)
+            imported_stats_count += len(stats_list)
+            imported_journeys_count += len(trip_journeys)
+            print(
+                f"✓ {service_date} importé : {len(stats_list)} statistiques, "
+                f"{len(trip_journeys)} courses, {len(replacement_scopes)} périmètres"
+            )
+            display_service_date_summary(
+                service_date, stats_list, trip_journeys, verbose=verbose
+            )
+        finally:
+            bucket.close()
+            completed_dates.add(service_date)
+            terminal_tracker.last_seen = {
+                key: value
+                for key, value in terminal_tracker.last_seen.items()
+                if key[0] != service_date
+            }
+            terminal_tracker.pending_disappearances = {
+                key: value
+                for key, value in terminal_tracker.pending_disappearances.items()
+                if key[0] != service_date
+            }
+            terminal_tracker.disappearance_times = {
+                key: value
+                for key, value in terminal_tracker.disappearance_times.items()
+                if key[0] != service_date
+            }
+
+    try:
+        for snapshot_time, source_label, passages in snapshots:
+            snapshots_count += 1
+            if previous_snapshot_time is not None:
+                new_gaps = detect_capture_gaps(
+                    (previous_snapshot_time, snapshot_time), gap_threshold
+                )
+                if new_gaps:
+                    gap_capture_pairs.append((previous_snapshot_time, snapshot_time))
+                for gap in new_gaps:
+                    local_start = capture_time_in_paris(gap["gap_start_at"])
+                    local_end = capture_time_in_paris(gap["gap_end_at"])
+                    print(
+                        f"⚠ Coupure de collecte détectée : "
+                        f"{local_start:%d/%m %H:%M} → {local_end:%d/%m %H:%M} "
+                        f"({gap['duration_seconds'] / 60:.1f} min)",
+                        flush=True,
+                    )
+            previous_snapshot_time = snapshot_time
+            terminal_tracker.observe_snapshot(snapshot_time, passages)
+            if verbose or snapshots_count == 1 or snapshots_count % 100 == 0:
+                print(
+                    f"  Instantanés lus : {snapshots_count} (dernier : {source_label})",
+                    flush=True,
+                )
+            for passage in passages:
+                if not isinstance(passage, dict):
+                    continue
+                raw_passages_count += 1
+                line_id = str(passage.get("ligne", "")).strip()
+                if line_filter and line_id != line_filter:
+                    continue
+                service_date = service_date_for_observation(
+                    passage, gtfs, trip_schedule_cache
+                )
+                if service_date is None:
+                    continue
+                if not matches_service_date(service_date):
+                    continue
+                if service_date in completed_dates:
+                    raise ValueError(
+                        f"Une observation du {service_date} est arrivée après que ce service date "
+                        "a été importé; augmentez --service-date-close-buffer-hours et relancez."
+                    )
+                if service_date not in buckets:
+                    buckets[service_date] = DailyPassageBucket(service_date, work_dir)
+                passage_with_time = dict(passage)
+                passage_with_time["_snapshot_time"] = snapshot_time
+                buckets[service_date].add(passage_with_time)
+
+            capture_time = capture_time_in_paris(snapshot_time)
+            due_dates = []
+            for service_date in buckets:
+                if service_date not in latest_service_times:
+                    latest_service_times[service_date] = latest_gtfs_service_time(
+                        gtfs, service_date
+                    )
+                if service_date_close_time(
+                    service_date, latest_service_times[service_date], close_buffer
+                ) <= capture_time:
+                    due_dates.append(service_date)
+            due_dates.sort()
+            for service_date in due_dates:
+                flush_service_date(service_date)
+
+        for service_date in sorted(buckets):
+            flush_service_date(service_date)
+        # Cause de chaque coupure : les marqueurs d'échec de la période sont
+        # maintenant tous connus (ils sont relevés pendant la lecture des sources).
+        for previous, following in gap_capture_pairs:
+            collection_gaps.extend(
+                detect_capture_gaps((previous, following), gap_threshold, failure_times or ())
+            )
+        if import_gaps is not None:
+            import_gaps(collection_gaps)
+    except Exception:
+        for bucket in buckets.values():
+            bucket.close()
+        buckets.clear()
+        raise
+
+    return {
+        "service_dates": imported_dates,
+        "stats_count": imported_stats_count,
+        "journeys_count": imported_journeys_count,
+        "snapshots_count": snapshots_count,
+        "raw_passages_count": raw_passages_count,
+        "collection_gaps": collection_gaps,
+        "elapsed_sec": round(time.perf_counter() - started_at, 3),
+    }

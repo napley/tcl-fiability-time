@@ -17,8 +17,10 @@ Usage :
 Champs retournés par alerte :
     - type: "Perturbation", "Information", "Information ligne"
     - typeseverite: "SIGNIFICANT_DELAYS", "OTHER_EFFECT"
-    - niveauseverite: 0-100 (plus élevé = plus grave)
-    - ligne_cli: ID de la ligne (ex: "T4", "C", "60")
+    - niveauseverite: 20 (perturbation), 30, 40 (information) — plus bas = plus grave
+    - ligne_cli: code commercial de la ligne (ex: "T4", "212", "NAVI1")
+    - ligne_com: code d'exploitation (ex: "3081", "7601"), parfois utilisé par le flux des passages
+    - typeobjet / listeobjet: "line" + code de ligne, ou "stop_point" + arrêts séparés par "-"
     - titre: titre court de l'alerte
     - message: description détaillée
     - debut: date de début (YYYY-MM-DD HH:MM:SS)
@@ -33,12 +35,36 @@ import os
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 ALERTS_URL = (
     "https://data.grandlyon.com/fr/datapusher/ws/rdata/"
     "tcl_sytral.tclalertetrafic_2/all.json"
 )
+ALERTS_PAGE_SIZE = 1000
+ALERTS_MAX_PAGES = 20
+
+
+def alert_line_ids(alert: dict) -> list[str]:
+    """Codes de ligne visés par une alerte : commercial, d'exploitation et objets `line`."""
+    line_ids: list[str] = []
+    candidates = [alert.get("ligne_cli", ""), alert.get("ligne_com", "")]
+    # Pour `stop_point`, listeobjet contient des identifiants d'arrêts, pas des lignes.
+    if alert.get("typeobjet", "line") == "line":
+        candidates.extend(str(alert.get("listeobjet", "")).split(","))
+    for candidate in candidates:
+        line_id = str(candidate or "").strip()
+        if line_id and line_id not in line_ids:
+            line_ids.append(line_id)
+    return line_ids
+
+
+def _fetch_alert_page(credentials: str, start: int) -> dict:
+    query = urlencode({"maxfeatures": ALERTS_PAGE_SIZE, "start": start})
+    request = Request(f"{ALERTS_URL}?{query}", headers={"Authorization": f"Basic {credentials}"})
+    with urlopen(request, timeout=15) as response:
+        return json.loads(response.read().decode("utf-8"))
 
 
 def load_alerts(username: str | None = None, password: str | None = None) -> list[dict] | None:
@@ -52,13 +78,18 @@ def load_alerts(username: str | None = None, password: str | None = None) -> lis
         return None
 
     credentials = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
-    request = Request(ALERTS_URL, headers={"Authorization": f"Basic {credentials}"})
 
     try:
-        with urlopen(request, timeout=15) as response:
-            data = json.loads(response.read().decode("utf-8"))
+        values: list[dict] = []
+        for page in range(ALERTS_MAX_PAGES):
+            data = _fetch_alert_page(credentials, start=1 + page * ALERTS_PAGE_SIZE)
+            page_values = data.get("values", [])
+            values.extend(page_values)
+            if not data.get("next") or len(page_values) < ALERTS_PAGE_SIZE:
+                break
+        else:
+            print(f"  ⚠ Alertes tronquées à {len(values)} (plus de {ALERTS_MAX_PAGES} pages)")
 
-        values = data.get("values", [])
         if not values:
             print("  ⚠ Aucune alerte retournée par l'API")
             return []
@@ -111,10 +142,10 @@ def get_active_alerts_for_line(
     """
     Retourne les alertes actives concernent une ligne donnée.
 
-    La recherche se fait sur le champ `ligne_cli` (ID de la ligne).
+    La recherche porte sur les codes commercial et d'exploitation (`alert_line_ids`).
     """
     active = get_active_alerts(alerts, reference_date)
-    return [a for a in active if a.get("ligne_cli", "") == line_id]
+    return [a for a in active if line_id in alert_line_ids(a)]
 
 
 def get_perturbations_for_line(
@@ -140,7 +171,7 @@ def summarize_alerts(alerts: list[dict], reference_date: datetime | None = None)
             "T4": {
                 "count": int,
                 "perturbations": int,
-                "max_severity": int,
+                "most_severe_level": int | None,  # niveauseverite le plus bas
                 "titles": ["...", ...]
             },
             ...
@@ -154,7 +185,7 @@ def summarize_alerts(alerts: list[dict], reference_date: datetime | None = None)
     by_line: dict[str, dict] = defaultdict(lambda: {
         "count": 0,
         "perturbations": 0,
-        "max_severity": 0,
+        "most_severe_level": None,
         "titles": [],
     })
 
@@ -167,9 +198,11 @@ def summarize_alerts(alerts: list[dict], reference_date: datetime | None = None)
         entry["count"] += 1
         if alert.get("type") == "Perturbation":
             entry["perturbations"] += 1
-        severity = alert.get("niveauseverite", 0)
-        if severity > entry["max_severity"]:
-            entry["max_severity"] = severity
+        severity = alert.get("niveauseverite")
+        if isinstance(severity, int) and (
+            entry["most_severe_level"] is None or severity < entry["most_severe_level"]
+        ):
+            entry["most_severe_level"] = severity
         entry["titles"].append(alert.get("titre", ""))
 
     return {
@@ -214,7 +247,7 @@ def check_alert_overlap(
     Retourne les alertes actives qui chevauchent un créneau horaire donné.
 
     Une alerte chevauche un créneau si :
-    - Elle concerne la ligne (ligne_cli == line_id)
+    - Elle concerne la ligne (code commercial ou d'exploitation, voir `alert_line_ids`)
     - Elle est active à la date de référence (ou à la service_date)
     - Sa période [debut, fin] chevauche le créneau [service_date hour_slot, service_date hour_slot+1]
 
@@ -229,8 +262,7 @@ def check_alert_overlap(
 
     for alert in alerts:
         # Vérifier la ligne
-        alert_line = alert.get("ligne_cli", "")
-        if alert_line != line_id:
+        if line_id not in alert_line_ids(alert):
             continue
 
         # Vérifier si l'alerte est active
@@ -366,18 +398,7 @@ def extract_service_alerts(
 
         seen_ids.add(alert_id)
 
-        # Extraire les lignes affectées
-        ligne_cli = alert.get("ligne_cli", "")
-        liste_objet = alert.get("listeobjet", "")
-
-        affected_lines: list[str] = []
-        if ligne_cli:
-            affected_lines.append(ligne_cli)
-        if liste_objet and liste_objet != ligne_cli:
-            for l in liste_objet.split(","):
-                l = l.strip()
-                if l and l not in affected_lines:
-                    affected_lines.append(l)
+        affected_lines = alert_line_ids(alert)
 
         service_alerts.append({
             "alert_id": alert_id,
