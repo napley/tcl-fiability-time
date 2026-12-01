@@ -20,6 +20,8 @@ Usage :
 
 import csv
 import io
+import sys
+from array import array
 import zipfile
 from datetime import date
 from pathlib import Path
@@ -99,6 +101,7 @@ def load_gtfs(
     Retourne un dictionnaire avec :
     - trips: dict[trip_id, {route_id, direction_id, service_id}]
     - trip_schedules: dict[trip_id, {premier/dernier arrêt, départ, arrivée, durée, service_id}]
+    - trip_stop_times: dict[trip_id, (arrêts dans l'ordre, heures d'arrivée, heures de départ)] en secondes
     - trip_schedule_suffix_index: {route_id: {suffixe: {direction_id: horaire}}}
     - routes: dict[route_id, {route_short_name, route_long_name}]
     - stops: dict[stop_id, {stop_name}]
@@ -130,90 +133,128 @@ def load_gtfs(
     return load_gtfs_file(gtfs_zip_path)
 
 
+def _iter_gtfs_rows(zip_file: zipfile.ZipFile, filename: str):
+    """Lit un fichier CSV du GTFS ligne à ligne, sans le charger en mémoire."""
+    try:
+        source = zip_file.open(filename)
+    except KeyError:
+        print(f"  ⚠ Fichier {filename} non trouvé dans le GTFS")
+        return
+    with source, io.TextIOWrapper(source, encoding="utf-8-sig", newline="") as text:
+        reader = csv.reader(text)
+        header = next(reader, None)
+        if header is None:
+            return
+        columns = {name.strip(): index for index, name in enumerate(header)}
+        yield columns
+        yield from reader
+
+
+def _read_stop_times(
+    zip_file: zipfile.ZipFile,
+) -> dict[str, tuple[tuple[str, ...], array, array]]:
+    """Horaires par course : (arrêts dans l'ordre, heures d'arrivée, heures de départ), en secondes.
+
+    stop_times.txt compte des millions de lignes, ni triées par course ni par
+    stop_sequence : on accumule chaque course dans des tableaux compacts, puis on
+    trie une fois le fichier lu.
+    """
+    rows = _iter_gtfs_rows(zip_file, "stop_times.txt")
+    columns = next(rows, None)
+    if columns is None:
+        return {}
+    trip_col, stop_col, seq_col = columns["trip_id"], columns["stop_id"], columns["stop_sequence"]
+    arrival_col, departure_col = columns.get("arrival_time"), columns.get("departure_time")
+    pending: dict[str, tuple[array, list[str], array, array]] = {}
+
+    for row in rows:
+        try:
+            trip_id, stop_id, sequence = row[trip_col], row[stop_col], int(row[seq_col])
+        except (IndexError, ValueError):
+            continue
+        arrival = parse_gtfs_time_seconds(row[arrival_col]) if arrival_col is not None else None
+        departure = parse_gtfs_time_seconds(row[departure_col]) if departure_col is not None else None
+        arrival = arrival if arrival is not None else departure
+        departure = departure if departure is not None else arrival
+        if not trip_id or not stop_id or arrival is None:
+            continue
+        entry = pending.get(trip_id)
+        if entry is None:
+            entry = pending[trip_id] = (array("i"), [], array("i"), array("i"))
+        entry[0].append(sequence)
+        entry[1].append(sys.intern(stop_id))
+        entry[2].append(arrival)
+        entry[3].append(departure)
+
+    stop_times: dict[str, tuple[tuple[str, ...], array, array]] = {}
+    for trip_id in list(pending):
+        sequences, stop_ids, arrivals, departures = pending.pop(trip_id)
+        order = sorted(range(len(sequences)), key=sequences.__getitem__)
+        stop_times[trip_id] = (
+            tuple(stop_ids[index] for index in order),
+            array("i", (arrivals[index] for index in order)),
+            array("i", (departures[index] for index in order)),
+        )
+    return stop_times
+
+
 def load_gtfs_file(gtfs_zip_path: Path) -> dict | None:
     """Parse une archive GTFS précise (voir `load_gtfs` pour la structure renvoyée)."""
     print(f"  Chargement du GTFS depuis {gtfs_zip_path}...")
     try:
         with zipfile.ZipFile(gtfs_zip_path, "r") as zf:
-            # Parser trips.txt
-            trips_raw = parse_gtfs_csv(zf, "trips.txt")
             trips: dict[str, dict] = {}
-            for row in trips_raw:
-                trip_id = row.get("trip_id", "")
-                if trip_id:
-                    trips[trip_id] = {
-                        "route_id": row.get("route_id", ""),
-                        "direction_id": row.get("direction_id", ""),
-                        "service_id": row.get("service_id", ""),
-                    }
+            rows = _iter_gtfs_rows(zf, "trips.txt")
+            columns = next(rows, None)
+            if columns is not None:
+                trip_col = columns["trip_id"]
+                optional = {name: columns.get(name) for name in ("route_id", "direction_id", "service_id")}
+                for row in rows:
+                    trip_id = row[trip_col] if trip_col < len(row) else ""
+                    if trip_id:
+                        trips[trip_id] = {
+                            name: sys.intern(row[index]) if index is not None and index < len(row) else ""
+                            for name, index in optional.items()
+                        }
 
-            # Parser stop_times.txt pour retrouver le parcours complet de chaque course
-            stop_times_raw = parse_gtfs_csv(zf, "stop_times.txt")
-            stop_times_by_trip: dict[str, list[dict]] = {}
-            for row in stop_times_raw:
-                trip_id = row.get("trip_id", "")
-                try:
-                    stop_seq = int(row.get("stop_sequence", ""))
-                except ValueError:
-                    continue
-                if trip_id and row.get("stop_id"):
-                    stop_times_by_trip.setdefault(trip_id, []).append({
-                        "stop_id": row["stop_id"],
-                        "arrival_time": row.get("arrival_time", ""),
-                        "departure_time": row.get("departure_time", ""),
-                        "stop_sequence": stop_seq,
-                    })
+            trip_stop_times = _read_stop_times(zf)
 
-            # Parser routes.txt pour la normalisation
-            routes_raw = parse_gtfs_csv(zf, "routes.txt")
-            routes: dict[str, dict] = {}
-            for row in routes_raw:
-                route_id = row.get("route_id", "")
-                if route_id:
-                    routes[route_id] = {
-                        "route_short_name": row.get("route_short_name", ""),
-                        "route_long_name": row.get("route_long_name", ""),
-                    }
-
-            stops_raw = parse_gtfs_csv(zf, "stops.txt")
+            routes: dict[str, dict] = {
+                row["route_id"]: {
+                    "route_short_name": row.get("route_short_name", ""),
+                    "route_long_name": row.get("route_long_name", ""),
+                }
+                for row in parse_gtfs_csv(zf, "routes.txt")
+                if row.get("route_id")
+            }
             stops = {
                 row["stop_id"]: {"stop_name": row.get("stop_name", "")}
-                for row in stops_raw
+                for row in parse_gtfs_csv(zf, "stops.txt")
                 if row.get("stop_id")
             }
             calendar = parse_gtfs_csv(zf, "calendar.txt")
             calendar_dates = parse_gtfs_csv(zf, "calendar_dates.txt")
 
-            # Calculer les heures et durées théoriques de chaque course
+            # Horaires et durées théoriques de chaque course (premier et dernier arrêt)
             trip_schedules: dict[str, dict] = {}
-            for trip_id, trip_stops in stop_times_by_trip.items():
-                ordered_stops = sorted(trip_stops, key=lambda stop: stop["stop_sequence"])
-                first_stop = ordered_stops[0]
-                last_stop = ordered_stops[-1]
-                departure_time = first_stop.get("departure_time") or first_stop.get("arrival_time", "")
-                arrival_time = last_stop.get("arrival_time") or last_stop.get("departure_time", "")
-                departure_time_sec = parse_gtfs_time_seconds(departure_time)
-                arrival_time_sec = parse_gtfs_time_seconds(arrival_time)
-                if departure_time_sec is None:
-                    continue
-
+            for trip_id, (stop_ids, arrivals, departures) in trip_stop_times.items():
+                departure_time_sec, arrival_time_sec = departures[0], arrivals[-1]
                 trip_info = trips.get(trip_id, {})
-                schedule = {
+                trip_schedules[trip_id] = {
                     "trip_id": trip_id,
                     "route_id": trip_info.get("route_id", ""),
                     "direction_id": trip_info.get("direction_id", ""),
                     "service_id": trip_info.get("service_id", ""),
-                    "first_stop_id": first_stop["stop_id"],
-                    "last_stop_id": last_stop["stop_id"],
+                    "first_stop_id": stop_ids[0],
+                    "last_stop_id": stop_ids[-1],
                     "departure_time_sec": departure_time_sec,
                     "arrival_time_sec": arrival_time_sec,
                     "scheduled_duration_sec": (
                         arrival_time_sec - departure_time_sec
-                        if arrival_time_sec is not None and arrival_time_sec >= departure_time_sec
+                        if arrival_time_sec >= departure_time_sec
                         else None
                     ),
                 }
-                trip_schedules[trip_id] = schedule
 
             # Index par suffixe : le dernier segment (ex. 00201048 dans
             # 550_T4A-1326T_00201048) reste stable quand le reste du trip_id change
@@ -241,6 +282,7 @@ def load_gtfs_file(gtfs_zip_path: Path) -> dict | None:
     return {
         "trips": trips,
         "trip_schedules": trip_schedules,
+        "trip_stop_times": trip_stop_times,
         "routes": routes,
         "stops": stops,
         "calendar": calendar,

@@ -59,7 +59,7 @@ tcl-fiability-time/
 │   │   ├── observations.py           # Champs d'un passage : dates, attente, fraîcheur, type E/T
 │   │   ├── service_dates.py          # Rapprochement GTFS et dates de service
 │   │   ├── store.py                  # Dédoublonnage (mémoire ou SQLite temporaire)
-│   │   ├── journeys.py               # Retard au départ, arrivée inférée au terminus
+│   │   ├── journeys.py               # Retards estimés au départ et à l’arrivée, durée
 │   │   ├── hourly.py                 # Statistiques horaires, annotation des alertes
 │   │   ├── pipeline.py               # Pipeline journalier par date de service
 │   │   ├── reporting.py              # Affichage console
@@ -68,7 +68,7 @@ tcl-fiability-time/
 │   ├── gtfs_versions.py              # Historique des versions du GTFS (CLI list/refresh)
 │   ├── alerts_loader.py              # Alertes trafic
 │   ├── collection_gaps.py            # Détection et cause des coupures (CLI d'audit)
-│   ├── diagnose_journeys.py          # Diagnostic des hypothèses aux terminus (make diagnose)
+│   ├── diagnose_journeys.py          # Diagnostic du flux et des retards (make diagnose)
 │   ├── snapshot_lock.py              # Verrou collecte ↔ agrégation
 │   └── import_to_db.py               # Import JSON → PostgreSQL
 ├── postgres/init.sql                 # Schéma initial
@@ -120,14 +120,15 @@ Une ligne du flux temps réel = un passage prévu d’une course à **un** arrê
 | `coursetheorique` | `520_T1A-080AM_00402014` | Identifiant de course, à rapprocher du `trip_id` GTFS |
 | `heurepassage` | `2026-12-01 16:05:15` | Heure de passage **estimée**, heure de Paris |
 | `delaipassage` | `11 min`, `Proche`, `16h55` | **Temps d’attente** affiché, pas un retard |
-| `type` | `E`, `T` | Hypothèse : `E` = estimé, `T` = théorique (pas le mode de transport) |
+| `type` | `E`, `T` | `E` = estimation temps réel, `T` = horaire théorique (pas le mode de transport) |
 | `last_update_fme` | `2026-12-01 15:54:00` | Heure de génération du flux, identique pour toute la capture |
 
 Points d’attention :
 
 - **`delaipassage` n’est pas un retard** : c’est `heurepassage` moins l’heure de génération du flux. Le retard se calcule toujours par rapport au GTFS.
 - **Aucun identifiant de véhicule** dans les sources : `vehicle_label` contient l’identifiant de course.
-- Le flux ne donne pas d’événement de franchissement : les arrivées sont **inférées** (voir [Calculs](#calculs)), ce ne sont pas des mesures GPS.
+- **`type` = `T` est l’horaire théorique** : son heure annoncée est toujours égale à l’horaire GTFS (vérifié le 01/12/2026 sur 618 000 relevés). Au terminus, 87 % des courses n’ont que des passages `T`.
+- Le flux ne donne pas d’événement de passage : les retards sont des **estimations** de TCL (voir [Calculs](#calculs)), pas des mesures GPS.
 
 ## Collecte
 
@@ -162,19 +163,21 @@ Pour chaque passage (`coursetheorique` + `ligne`) :
 
 Chaque course est rangée dans le créneau (`hour_slot`) de son **heure de départ théorique au terminus**, pas de son arrivée : un bus parti à 7h50 avec 20 min de retard reste dans le créneau 7h, ce qui évite de rougir artificiellement l’heure suivante et garde la « pyramide » comparable d’un jour à l’autre.
 
-### Retard au départ
+### Retards au départ et à l’arrivée
 
-`start_delay_sec` = dernière `heurepassage` **estimée** au premier arrêt − départ GTFS prévu. L’observation doit être fraîche (horodatage de capture et `last_update_fme` vieux de 10 min au plus) et non théorique (`type` ≠ `T`). `Proche` ou `23h34` dans `delaipassage` n’empêchent pas le calcul : seule `heurepassage` compte.
+Le flux ne fournit ni GPS ni événement de passage. Pour chaque course, on retient la **dernière estimation temps réel** (`type` = `E`) faite juste avant le passage, et on la compare à l’horaire GTFS **du même arrêt** :
 
-### Arrivée inférée au terminus
+| Mesure | Arrêt utilisé | Formule |
+|---|---|---|
+| `start_delay_sec` | premier arrêt, sinon premier arrêt avec une estimation dans les 10 premières minutes prévues du trajet | heure estimée − départ GTFS de l’arrêt |
+| `end_delay_sec` | terminus, sinon dernier arrêt avec une estimation dans les 10 dernières minutes prévues | heure estimée − arrivée GTFS de l’arrêt |
 
-Quand le passage au terminus final disparaît du flux et que la capture rapprochée suivante confirme l’absence, l’arrivée retenue est le milieu entre la dernière capture où il était présent et la première où il ne l’est plus (±1 min à la cadence nominale). `end_delay_sec` = arrivée inférée − arrivée GTFS. La disparition n’est retenue que si le **dernier horaire annoncé** pour ce passage était au plus 5 min après elle (`ARRIVAL_ANNOUNCEMENT_TOLERANCE`) :
+- L’estimation doit être fraîche (`last_update_fme` vieux de 10 min au plus) et observée entre 10 min avant et 10 min après le passage annoncé (`ENDPOINT_ESTIMATE_MAX_LEAD`, `ENDPOINT_ESTIMATE_MAX_LAG`, `ENDPOINT_STOP_WINDOW` dans `scripts/aggregation/constants.py`). Seule `heurepassage` compte : `Proche` ou `23h34` dans `delaipassage` n’empêchent pas le calcul.
+- `start_delay_stop_id` et `end_delay_stop_id` indiquent l’arrêt de mesure. Le terminus n’a une estimation que pour environ une course sur huit (18 % des arrivées mesurées au terminus le 01/12/2026) : la plupart des arrivées sont mesurées à l’avant-dernier arrêt ou peu avant.
+- Les passages théoriques (`type` = `T`, égaux à l’horaire GTFS) ne servent jamais de mesure.
+- **Pourquoi pas la disparition du passage ?** Le flux retire un passage 2 à 7 minutes après son heure annoncée (médiane ≈ +2,4 min aux arrêts, +4,9 min au terminus), qu’il soit estimé ou théorique : la disparition date ce retrait, pas le passage du véhicule.
 
-- un bus annoncé en avance et qui disparaît avant l’horaire GTFS est compté (écart négatif) ;
-- un passage qui disparaît alors qu’il était encore annoncé bien plus tard (course supprimée, trou du flux) est rejeté ;
-- une coupure plus longue que le seuil entre captures rend l’arrivée indisponible.
-
-Les annonces servent seulement à valider la disparition : l’heure retenue reste celle de la disparition, jamais la prévision de TCL.
+Ce sont des **estimations** temps réel de TCL faites au plus près du passage, pas des mesures.
 
 ### Durée complète et indicateurs
 
@@ -389,11 +392,11 @@ make frontend-check         # lint, typecheck et build du frontend
 make diagnose DIAGNOSE_ARGS="--date-from 2026-12-02 --lines T1,C3,TB11 --csv data/diagnostic.csv"
 ```
 
-`make diagnose` (`scripts/diagnose_journeys.py`) vérifie sur des captures réelles les hypothèses du calcul, en suivant chaque course à son premier arrêt et à son terminus :
+`make diagnose` (`scripts/diagnose_journeys.py`) contrôle le flux et la mesure des retards sur des captures réelles :
 
-1. **`type` = `T` est-il théorique ?** Part des relevés `T` et `E` dont l’heure annoncée est égale à l’horaire GTFS.
-2. **L’arrivée reflète-t-elle le bus ?** Écarts à l’arrivée selon le type du dernier relevé au terminus ; s’ils sont presque tous à ±1,5 min de l’horaire pour `T`, l’arrivée suit l’horaire et non le véhicule.
-3. **Le retard au départ est-il disponible ?** Part des courses avec une estimation `E` fraîche au premier arrêt, part mesurable par la disparition du passage au premier arrêt, et écart entre les deux méthodes.
+1. **Types** : part des annonces `T` et `E` égales à l’horaire GTFS aux terminus (`T` doit rester à 100 %).
+2. **Délai de retrait du flux** au terminus (disparition − dernière annonce), qui explique pourquoi la disparition n’est pas utilisée.
+3. **Retards calculés comme dans l’agrégation** : part des courses avec un départ, une arrivée (dont au terminus même) et une durée, et répartition des retards. Référence au 01/12/2026 : départ 69 %, arrivée 64 % (médiane +1,9 min), durée 62 %.
 
 Les dates sont celles des captures (UTC). `--csv` écrit le détail par course.
 

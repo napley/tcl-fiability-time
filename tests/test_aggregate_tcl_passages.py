@@ -17,7 +17,6 @@ from scripts.aggregation.hourly import (
 )
 from scripts.aggregation.journeys import (
     aggregate_trip_journeys,
-    TerminalDisappearanceTracker,
 )
 from scripts.aggregation.pipeline import aggregate_and_import_by_service_date
 from scripts.aggregation.reporting import (
@@ -264,14 +263,14 @@ class SnapshotIterationTests(unittest.TestCase):
 
         snapshots = [
             (
-                datetime(2026, 11, 20, 20, 0, tzinfo=timezone.utc),
+                datetime(2026, 11, 20, 23, 55, tzinfo=timezone.utc),
                 "first",
-                [passage("night-trip", "2026-11-21 01:02:00", "2 min", "2026-11-20 21:00:00")],
+                [passage("night-trip", "2026-11-21 01:02:00", "7 min", "2026-11-21 00:55:00")],
             ),
             (
-                datetime(2026, 11, 21, 1, 15, tzinfo=timezone.utc),
+                datetime(2026, 11, 21, 0, 3, tzinfo=timezone.utc),
                 "last-night-update",
-                [passage("night-trip", "2026-11-21 01:04:00", "4 min", "2026-11-21 02:15:00")],
+                [passage("night-trip", "2026-11-21 01:04:00", "1 min", "2026-11-21 01:03:00")],
             ),
             (
                 datetime(2026, 11, 21, 2, 0, tzinfo=timezone.utc),
@@ -465,8 +464,8 @@ class SnapshotIterationTests(unittest.TestCase):
                 "direction": "Irigny Hauts de Selettes",
                 "coursetheorique": "trip-1",
                 "id": "end",
-                "heurepassage": "2026-11-24 06:35:00",
-                "delaipassage": "7 min",
+                "heurepassage": "2026-11-24 06:42:00",
+                "delaipassage": "5 min",
                 "_snapshot_time": datetime(2026, 11, 24, 5, 37),
                 "last_update_fme": "2026-11-24 06:31:00",
             },
@@ -499,10 +498,6 @@ class SnapshotIterationTests(unittest.TestCase):
                     gtfs=gtfs,
                     raw_passages_count=store.raw_passages_count,
                     already_deduplicated=True,
-                    terminal_disappearance_times={
-                        ("2026-11-24", "115", "Irigny Hauts de Selettes", "trip-1"):
-                            datetime(2026, 11, 24, 5, 42, tzinfo=timezone.utc)
-                    },
                 )
 
         self.assertEqual(len(journeys), 1)
@@ -749,8 +744,11 @@ class TripJourneyAggregationTests(unittest.TestCase):
                 "direction": "Terminus",
                 "coursetheorique": "tb11-night-trip",
                 "id": "end",
-                "heurepassage": "2026-11-28 01:32:00",
-                "delaipassage": "4 min",
+                "heurepassage": "2026-11-28 01:35:00",
+                "delaipassage": "2 min",
+                "type": "E",
+                "_snapshot_time": datetime(2026, 11, 28, 0, 33, tzinfo=timezone.utc),
+                "last_update_fme": "2026-11-28 01:33:00",
             },
         ]
         gtfs = {
@@ -777,14 +775,7 @@ class TripJourneyAggregationTests(unittest.TestCase):
             }],
         }
 
-        stats, _, journeys = aggregate_by_hour(
-            passages,
-            gtfs=gtfs,
-            terminal_disappearance_times={
-                ("2026-11-27", "TB11", "Terminus", "tb11-night-trip"):
-                    datetime(2026, 11, 28, 0, 35, tzinfo=timezone.utc)
-            },
-        )
+        stats, _, journeys = aggregate_by_hour(passages, gtfs=gtfs)
 
         self.assertEqual(len(stats), 1)
         self.assertEqual(
@@ -864,7 +855,7 @@ class TripJourneyAggregationTests(unittest.TestCase):
                 "direction": "Gare Part-Dieu V.Merle",
                 "coursetheorique": "observed-trip",
                 "id": "end",
-                "heurepassage": "2026-11-28 16:35:00",
+                "heurepassage": "2026-11-28 16:38:00",
                 "delaipassage": "3 min",
                 "_snapshot_time": datetime(2026, 11, 28, 15, 35, tzinfo=timezone.utc),
                 "last_update_fme": "2026-11-28 16:34:00",
@@ -904,14 +895,7 @@ class TripJourneyAggregationTests(unittest.TestCase):
             }],
         }
 
-        stats, _, journeys = aggregate_by_hour(
-            passages,
-            gtfs=gtfs,
-            terminal_disappearance_times={
-                ("2026-11-28", "115", "Gare Part-Dieu V.Merle", "observed-trip"):
-                    datetime(2026, 11, 28, 15, 38, tzinfo=timezone.utc)
-            },
-        )
+        stats, _, journeys = aggregate_by_hour(passages, gtfs=gtfs)
 
         self.assertEqual(stats[0]["scheduled_trip_count"], 2)
         self.assertEqual(stats[0]["trip_count"], 1)
@@ -919,6 +903,8 @@ class TripJourneyAggregationTests(unittest.TestCase):
         by_trip_id = {journey["trip_id"]: journey for journey in journeys}
         self.assertTrue(by_trip_id["observed-trip"]["is_observed"])
         self.assertEqual(by_trip_id["observed-trip"]["end_delay_sec"], 3 * 60)
+        self.assertEqual(by_trip_id["observed-trip"]["end_delay_stop_id"], "end")
+        self.assertIsNone(by_trip_id["unobserved-trip"]["end_delay_stop_id"])
         self.assertFalse(by_trip_id["unobserved-trip"]["is_observed"])
         self.assertEqual(by_trip_id["unobserved-trip"]["departure_time_sec"], 16 * 3600 + 35 * 60)
         self.assertIsNone(by_trip_id["unobserved-trip"]["effective_duration_sec"])
@@ -1121,14 +1107,7 @@ class TripJourneyAggregationTests(unittest.TestCase):
             },
         }
 
-        stats, _, journeys = aggregate_by_hour(
-            passages,
-            gtfs=gtfs,
-            terminal_disappearance_times={
-                ("2026-11-20", "31", "Vieux Lyon", "trip-1"):
-                    datetime(2026, 11, 20, 7, 50, tzinfo=timezone.utc)
-            },
-        )
+        stats, _, journeys = aggregate_by_hour(passages, gtfs=gtfs)
 
         self.assertEqual(stats[0]["median_delay_sec"], 10 * 60)
         self.assertEqual(journeys[0]["duration_delta_sec"], 0)
@@ -1172,14 +1151,7 @@ class TripJourneyAggregationTests(unittest.TestCase):
             }
         }
 
-        journeys = aggregate_trip_journeys(
-            passages,
-            gtfs,
-            terminal_disappearance_times={
-                ("2026-11-20", "31", "Vieux Lyon", "trip-1"):
-                    datetime(2026, 11, 20, 7, 48, tzinfo=timezone.utc)
-            },
-        )
+        journeys = aggregate_trip_journeys(passages, gtfs)
 
         self.assertEqual(len(journeys), 1)
         self.assertEqual(journeys[0]["vehicle_label"], "trip-1")
@@ -1188,7 +1160,7 @@ class TripJourneyAggregationTests(unittest.TestCase):
         self.assertEqual(journeys[0]["effective_duration_sec"], 45 * 60)
         self.assertEqual(journeys[0]["duration_delta_sec"], 5 * 60)
 
-    def test_duration_requires_an_inferred_terminal_arrival(self):
+    def test_duration_requires_a_real_time_arrival_estimate(self):
         passages = [
             {
                 "ligne": "31",
@@ -1205,9 +1177,10 @@ class TripJourneyAggregationTests(unittest.TestCase):
                 "direction": "Vieux Lyon",
                 "coursetheorique": "trip-1",
                 "id": "end",
-                "heurepassage": "2026-11-20 08:50:00",
+                "heurepassage": "2026-11-20 08:40:00",
                 "delaipassage": "",
-                "_snapshot_time": datetime(2026, 11, 20, 7, 49),
+                "type": "T",  # horaire théorique : pas une estimation d'arrivée
+                "_snapshot_time": datetime(2026, 11, 20, 7, 39),
                 "last_update_fme": "2026-11-20 08:48:00",
             },
         ]
@@ -1421,7 +1394,7 @@ class TripJourneyAggregationTests(unittest.TestCase):
                 "coursetheorique": source_trip_id,
                 "id": "50208",
                 "idtarretdestination": "50208",
-                "heurepassage": "2026-11-24 06:31:00",
+                "heurepassage": "2026-11-24 06:32:00",
                 "delaipassage": "2 min",
                 "_snapshot_time": datetime(2026, 11, 24, 5, 31),
                 "last_update_fme": "2026-11-24 06:30:00",
@@ -1449,14 +1422,7 @@ class TripJourneyAggregationTests(unittest.TestCase):
             },
         }
 
-        stats, _, journeys = aggregate_by_hour(
-            passages,
-            gtfs=gtfs,
-            terminal_disappearance_times={
-                ("2026-11-24", "115", "Bellecour A. Poncet", gtfs_trip_id):
-                    datetime(2026, 11, 24, 5, 32, tzinfo=timezone.utc)
-            },
-        )
+        stats, _, journeys = aggregate_by_hour(passages, gtfs=gtfs)
 
         self.assertEqual([(stat["hour_slot"], stat["trip_count"]) for stat in stats], [(5, 1)])
         self.assertEqual(len(journeys), 1)
@@ -1488,8 +1454,8 @@ class TripJourneyAggregationTests(unittest.TestCase):
             "heurepassage": "2026-11-20 08:03:00",
             "delaipassage": "11 min",
             "type": "E",
-            "_snapshot_time": datetime(2026, 11, 20, 6, 52),
-            "last_update_fme": "2026-11-20 07:52:00",
+            "_snapshot_time": datetime(2026, 11, 20, 6, 55),
+            "last_update_fme": "2026-11-20 07:55:00",
         }
         passage.update(overrides)
         return passage
@@ -1561,20 +1527,26 @@ class GtfsTripIdTests(unittest.TestCase):
         self.assertEqual(normalize_gtfs_trip_id("3085_1234746182"), "3085_1234746182")
 
 
-class TerminalDisappearanceTests(unittest.TestCase):
+class EndpointEstimateTests(unittest.TestCase):
+    """Retards au départ et à l'arrivée : dernière estimation E près des terminus."""
+
     def setUp(self):
+        # Course 08:00 → 08:40 (Paris) : origine, 3 arrêts, terminus.
         self.gtfs = {
             "trip_schedules": {
                 "trip-1": {
-                    "trip_id": "trip-1",
-                    "route_id": "route-31",
-                    "direction_id": "0",
-                    "first_stop_id": "start",
-                    "last_stop_id": "end",
-                    "departure_time_sec": 8 * 3600,
-                    "arrival_time_sec": 8 * 3600 + 40 * 60,
+                    "trip_id": "trip-1", "route_id": "route-31", "direction_id": "0",
+                    "first_stop_id": "start", "last_stop_id": "end",
+                    "departure_time_sec": 8 * 3600, "arrival_time_sec": 8 * 3600 + 40 * 60,
                     "scheduled_duration_sec": 40 * 60,
                 }
+            },
+            "trip_stop_times": {
+                "trip-1": (
+                    ("start", "second", "middle", "penultimate", "end"),
+                    [8 * 3600, 8 * 3600 + 5 * 60, 8 * 3600 + 20 * 60, 8 * 3600 + 35 * 60, 8 * 3600 + 40 * 60],
+                    [8 * 3600, 8 * 3600 + 5 * 60, 8 * 3600 + 20 * 60, 8 * 3600 + 35 * 60, 8 * 3600 + 40 * 60],
+                )
             },
             "routes": {"route-31": {"route_short_name": "31"}},
             "stops": {"end": {"stop_name": "Vieux Lyon"}},
@@ -1582,138 +1554,71 @@ class TerminalDisappearanceTests(unittest.TestCase):
             "calendar_dates": [],
         }
 
-    def test_arrival_uses_capture_when_terminal_passage_disappears(self):
-        tracker = TerminalDisappearanceTracker(
-            self.gtfs, max_snapshot_gap=timedelta(minutes=5)
-        )
-        first_capture = datetime(2026, 11, 20, 7, 39, 30, tzinfo=timezone.utc)
-        tracker.observe_snapshot(first_capture, [{
-            "ligne": "31",
-            "direction": "Vieux Lyon",
-            "coursetheorique": "trip-1",
-            "id": "end",
-            "heurepassage": "2026-11-20 08:40:00",
-        }])
-        tracker.observe_snapshot(
-            datetime(2026, 11, 20, 7, 41, 30, tzinfo=timezone.utc), []
-        )
-        self.assertEqual(tracker.disappearance_times, {})
-        tracker.observe_snapshot(
-            datetime(2026, 11, 20, 7, 43, 30, tzinfo=timezone.utc), []
-        )
-
-        key = ("2026-11-20", "31", "Vieux Lyon", "trip-1")
-        self.assertEqual(
-            tracker.disappearance_times[key],
-            datetime(2026, 11, 20, 7, 40, 30, tzinfo=timezone.utc),
-        )
-
-        journeys = aggregate_trip_journeys(
-            [{
-                "ligne": "31",
-                "direction": "Vieux Lyon",
-                "coursetheorique": "trip-1",
-                "id": "start",
-                "heurepassage": "2026-11-20 08:00:00",
-                "delaipassage": "0 min",
-                "_snapshot_time": datetime(2026, 11, 20, 6, 59, tzinfo=timezone.utc),
-                "last_update_fme": "2026-11-20 07:58:00",
-            }],
-            self.gtfs,
-            terminal_disappearance_times=tracker.disappearance_times,
-        )
-        self.assertEqual(journeys[0]["end_delay_sec"], 30)
-        self.assertEqual(journeys[0]["duration_delta_sec"], 30)
-
-    def _track(self, captures):
-        """captures : [(heure UTC, heurepassage annoncée ou None si absent)]."""
-        tracker = TerminalDisappearanceTracker(self.gtfs, max_snapshot_gap=timedelta(minutes=5))
-        for capture_time, announced in captures:
-            passages = [] if announced is None else [{
-                "ligne": "31", "direction": "Vieux Lyon", "coursetheorique": "trip-1",
-                "id": "end", "heurepassage": announced,
-            }]
-            tracker.observe_snapshot(capture_time, passages)
-        return tracker.disappearance_times.get(("2026-11-20", "31", "Vieux Lyon", "trip-1"))
-
-    def test_early_arrival_announced_by_the_feed_is_kept(self):
-        # Arrivée prévue 08:40 (Paris) ; le bus est annoncé puis disparaît vers 08:31.
-        arrival = self._track([
-            (datetime(2026, 11, 20, 7, 28, tzinfo=timezone.utc), "2026-11-20 08:31:00"),
-            (datetime(2026, 11, 20, 7, 30, tzinfo=timezone.utc), "2026-11-20 08:31:00"),
-            (datetime(2026, 11, 20, 7, 32, tzinfo=timezone.utc), None),
-            (datetime(2026, 11, 20, 7, 34, tzinfo=timezone.utc), None),
-        ])
-
-        self.assertEqual(arrival, datetime(2026, 11, 20, 7, 31, tzinfo=timezone.utc))
-        journeys = aggregate_trip_journeys(
-            [{
-                "ligne": "31", "direction": "Vieux Lyon", "coursetheorique": "trip-1",
-                "id": "start", "heurepassage": "2026-11-20 08:00:00", "type": "E",
-                "_snapshot_time": datetime(2026, 11, 20, 6, 59, tzinfo=timezone.utc),
-                "last_update_fme": "2026-11-20 07:58:00",
-            }],
-            self.gtfs,
-            terminal_disappearance_times={("2026-11-20", "31", "Vieux Lyon", "trip-1"): arrival},
-        )
-        self.assertEqual(journeys[0]["end_delay_sec"], -9 * 60)
-        self.assertEqual(journeys[0]["duration_delta_sec"], -9 * 60)
-
-    def test_passage_vanishing_while_still_expected_later_is_rejected(self):
-        # Le passage disparaît à 08:41 alors qu'il était encore annoncé à 09:00 :
-        # course supprimée ou trou du flux, pas une arrivée.
-        self.assertIsNone(self._track([
-            (datetime(2026, 11, 20, 7, 39, tzinfo=timezone.utc), "2026-11-20 09:00:00"),
-            (datetime(2026, 11, 20, 7, 41, tzinfo=timezone.utc), None),
-            (datetime(2026, 11, 20, 7, 43, tzinfo=timezone.utc), None),
-        ]))
-
-    def test_late_arrival_uses_the_disappearance_time(self):
-        arrival = self._track([
-            (datetime(2026, 11, 20, 7, 50, tzinfo=timezone.utc), "2026-11-20 08:51:00"),
-            (datetime(2026, 11, 20, 7, 52, tzinfo=timezone.utc), None),
-            (datetime(2026, 11, 20, 7, 54, tzinfo=timezone.utc), None),
-        ])
-
-        self.assertEqual(arrival, datetime(2026, 11, 20, 7, 51, tzinfo=timezone.utc))
-
-    def test_disappearance_across_long_gap_or_reappearing_is_ignored(self):
-        tracker = TerminalDisappearanceTracker(
-            self.gtfs, max_snapshot_gap=timedelta(minutes=5)
-        )
-        terminal_passage = {
-            "ligne": "31",
-            "direction": "Vieux Lyon",
-            "coursetheorique": "trip-1",
-            "id": "end",
-            "heurepassage": "2026-11-20 08:40:00",
+    def _estimate(self, stop_id, announced, observed, kind="E"):
+        """Estimation au format du flux ; heures de Paris (UTC+1 en novembre)."""
+        observed_at = datetime.strptime(f"2026-11-20 {observed}", "%Y-%m-%d %H:%M")
+        return {
+            "ligne": "31", "direction": "Vieux Lyon", "coursetheorique": "trip-1",
+            "id": stop_id, "heurepassage": f"2026-11-20 {announced}:00", "type": kind,
+            "_snapshot_time": (observed_at - timedelta(hours=1)).replace(tzinfo=timezone.utc),
+            "last_update_fme": observed_at.strftime("%Y-%m-%d %H:%M:00"),
         }
-        tracker.observe_snapshot(
-            datetime(2026, 11, 20, 7, 39, tzinfo=timezone.utc), [terminal_passage]
-        )
-        tracker.observe_snapshot(
-            datetime(2026, 11, 20, 7, 39, 30, tzinfo=timezone.utc), []
-        )
-        self.assertEqual(tracker.disappearance_times, {})
 
-        tracker.observe_snapshot(
-            datetime(2026, 11, 20, 7, 50, tzinfo=timezone.utc), []
-        )
-        self.assertEqual(tracker.disappearance_times, {})
+    def _journey(self, *passages):
+        return aggregate_trip_journeys(list(passages), self.gtfs)[0]
 
-        transient_tracker = TerminalDisappearanceTracker(
-            self.gtfs, max_snapshot_gap=timedelta(minutes=5)
+    def test_terminus_estimate_gives_the_arrival_delay(self):
+        journey = self._journey(
+            self._estimate("start", "08:02", "08:01"),
+            self._estimate("end", "08:46", "08:44"),
         )
-        transient_tracker.observe_snapshot(
-            datetime(2026, 11, 20, 7, 41, tzinfo=timezone.utc), [terminal_passage]
+
+        self.assertEqual((journey["end_delay_sec"], journey["end_delay_stop_id"]), (6 * 60, "end"))
+        self.assertEqual((journey["start_delay_sec"], journey["start_delay_stop_id"]), (2 * 60, "start"))
+        self.assertEqual(journey["duration_delta_sec"], 4 * 60)
+
+    def test_arrival_falls_back_to_the_last_stop_near_the_terminus(self):
+        # Le terminus n'a que l'horaire théorique : on mesure à l'avant-dernier arrêt.
+        journey = self._journey(
+            self._estimate("middle", "08:24", "08:23"),
+            self._estimate("penultimate", "08:38", "08:37"),
+            self._estimate("end", "08:40", "08:38", kind="T"),
         )
-        transient_tracker.observe_snapshot(
-            datetime(2026, 11, 20, 7, 43, tzinfo=timezone.utc), []
+
+        self.assertEqual((journey["end_delay_sec"], journey["end_delay_stop_id"]), (3 * 60, "penultimate"))
+
+    def test_mid_trip_estimates_are_not_arrival_delays(self):
+        # 20 min avant le terminus : trop loin pour représenter l'arrivée.
+        journey = self._journey(self._estimate("middle", "08:24", "08:23"))
+
+        self.assertIsNone(journey["end_delay_sec"])
+
+    def test_early_arrival_is_measured(self):
+        journey = self._journey(self._estimate("end", "08:36", "08:35"))
+
+        self.assertEqual(journey["end_delay_sec"], -4 * 60)
+
+    def test_departure_falls_back_to_the_first_stop_with_an_estimate(self):
+        journey = self._journey(
+            self._estimate("start", "08:00", "07:59", kind="T"),
+            self._estimate("second", "08:07", "08:06"),
         )
-        transient_tracker.observe_snapshot(
-            datetime(2026, 11, 20, 7, 45, tzinfo=timezone.utc), [terminal_passage]
+
+        self.assertEqual((journey["start_delay_sec"], journey["start_delay_stop_id"]), (2 * 60, "second"))
+
+    def test_estimates_made_long_before_the_passage_are_ignored(self):
+        # Annonce faite 30 min avant : trop tôt pour dater l'arrivée.
+        journey = self._journey(self._estimate("end", "08:41", "08:11"))
+
+        self.assertIsNone(journey["end_delay_sec"])
+
+    def test_the_latest_estimate_at_the_same_stop_wins(self):
+        journey = self._journey(
+            self._estimate("end", "08:43", "08:36"),
+            self._estimate("end", "08:45", "08:42"),
         )
-        self.assertEqual(transient_tracker.disappearance_times, {})
+
+        self.assertEqual(journey["end_delay_sec"], 5 * 60)
 
 
 class SnapshotArchiveTests(unittest.TestCase):

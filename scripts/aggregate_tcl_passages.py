@@ -44,7 +44,6 @@ from scripts.snapshot_lock import snapshot_directory_lock
 from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, file_sha256, list_versions, plan_versions
 from scripts.aggregation.constants import MAX_TERMINAL_UPDATE_AGE, PARIS_TIMEZONE
 from scripts.aggregation.hourly import aggregate_by_hour, annotate_stats_with_alerts
-from scripts.aggregation.journeys import TerminalDisappearanceTracker
 from scripts.aggregation.pipeline import aggregate_and_import_by_service_date
 from scripts.aggregation.service_dates import latest_gtfs_service_time, service_date_close_time
 from scripts.aggregation.reporting import display_results
@@ -713,19 +712,13 @@ def _run_export(args, gtfs, gtfs_username, gtfs_password) -> int:
             f"{args.date_from or 'début'} → {args.date_to or 'fin'}"
         )
     aggregation_started = time.perf_counter()
-    terminal_tracker = TerminalDisappearanceTracker(
-        gtfs,
-        max_snapshot_gap=timedelta(minutes=args.snapshot_gap_threshold_minutes),
-        line_filter=args.line,
-    )
 
-    def tracked_passages() -> Iterator[dict]:
+    def source_passages() -> Iterator[dict]:
         snapshots_read = 0
         for snapshot_time, source_path, member_name, passages in iter_snapshot_documents(
             args.input_dir, args.date_from, args.date_to
         ):
             snapshots_read += 1
-            terminal_tracker.observe_snapshot(snapshot_time, passages)
             if snapshots_read == 1 or snapshots_read % 100 == 0:
                 source_label = f"{source_path}:{member_name}" if member_name else str(source_path)
                 print(
@@ -739,7 +732,7 @@ def _run_export(args, gtfs, gtfs_username, gtfs_password) -> int:
 
     try:
         with deduplicate_passages_on_disk(
-            tracked_passages(),
+            source_passages(),
             args.output.parent,
             line_filter=args.line,
         ) as deduplicated:
@@ -749,7 +742,6 @@ def _run_export(args, gtfs, gtfs_username, gtfs_password) -> int:
                 gtfs=gtfs,
                 raw_passages_count=deduplicated.raw_passages_count,
                 already_deduplicated=True,
-                terminal_disappearance_times=terminal_tracker.disappearance_times,
             )
     except (OSError, ValueError, tarfile.TarError, EOFError) as error:
         print(f"❌ L'agrégation a échoué; les archives sont conservées : {error}", file=sys.stderr)

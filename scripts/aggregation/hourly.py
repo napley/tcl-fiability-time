@@ -52,7 +52,6 @@ def aggregate_by_hour(
     gtfs: dict | None = None,
     raw_passages_count: int | None = None,
     already_deduplicated: bool = False,
-    terminal_disappearance_times: dict[tuple[str, str, str, str], datetime] | None = None,
 ) -> tuple[list[dict], dict, list[dict]]:
     """
     Agrège les passages par (ligne, direction, heure de départ théorique).
@@ -263,6 +262,8 @@ def aggregate_by_hour(
                     "duration_delta_sec": None,
                     "start_delay_sec": None,
                     "end_delay_sec": None,
+                    "start_delay_stop_id": None,
+                    "end_delay_stop_id": None,
                     "is_observed": False,
                 }
 
@@ -314,11 +315,7 @@ def aggregate_by_hour(
         and str(passage.get("ligne", "")).strip()
         and str(passage.get("direction", "")).strip()
     )
-    trip_journeys = aggregate_trip_journeys(
-        journey_passages,
-        gtfs,
-        terminal_disappearance_times=terminal_disappearance_times,
-    )
+    trip_journeys = aggregate_trip_journeys(journey_passages, gtfs)
     trip_journeys_by_key = dict(scheduled_journeys)
     for journey in trip_journeys:
         key = (journey["service_date"], journey["line_id"], journey["trip_id"])
@@ -332,6 +329,8 @@ def aggregate_by_hour(
             "duration_delta_sec",
             "start_delay_sec",
             "end_delay_sec",
+            "start_delay_stop_id",
+            "end_delay_stop_id",
         ):
             scheduled_journey[field] = journey[field]
         scheduled_journey["is_observed"] = True

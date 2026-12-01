@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """
-Diagnostic du flux temps réel aux terminus de départ et d'arrivée.
+Diagnostic du flux temps réel et de la mesure des retards au départ et à l'arrivée.
 
-Suit, capture après capture, le passage de chaque course au premier arrêt et au
-terminus pour vérifier les hypothèses du calcul :
+Sur une période de captures, le rapport indique :
 
-1. `type` = `T` signifie-t-il « horaire théorique » ? (l'heure annoncée d'un
-   passage `T` est-elle égale à l'horaire GTFS, contrairement aux passages `E` ?)
-2. Au terminus, l'écart à l'arrivée dépend-il du type du dernier relevé ? Un
-   passage théorique qui disparaît à l'heure prévue donnerait un écart nul.
-3. Au départ, combien de courses ont une estimation `E` fraîche (retard au départ
-   calculable) et combien pourraient être mesurées par la disparition du passage
-   au premier arrêt ? Les deux méthodes concordent-elles ?
+1. si `type` = `T` est bien l'horaire théorique (heure annoncée égale à l'horaire
+   GTFS), contrairement aux estimations `E` ;
+2. le délai entre la dernière annonce d'un passage au terminus et sa disparition
+   du flux : ce délai de retrait explique pourquoi la disparition n'est pas
+   utilisée comme heure d'arrivée ;
+3. la couverture et la répartition des retards au départ et à l'arrivée calculés
+   comme dans l'agrégation (dernière estimation E près des terminus, voir
+   scripts/aggregation/journeys.py), avec la part mesurée au terminus même.
 
 Usage :
     python3 scripts/diagnose_journeys.py --input-dir data/tcl-passages \\
@@ -30,12 +30,9 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.aggregation.constants import ARRIVAL_ANNOUNCEMENT_TOLERANCE, PARIS_TIMEZONE
-from scripts.aggregation.observations import (
-    is_theoretical_passage,
-    parse_passage_datetime,
-    terminal_observation_time,
-)
+from scripts.aggregation.constants import PARIS_TIMEZONE
+from scripts.aggregation.journeys import endpoint_estimate, trip_stop_schedule
+from scripts.aggregation.observations import is_theoretical_passage, parse_passage_datetime
 from scripts.aggregation.service_dates import calendar_service_date_for_passage, trip_schedule_for
 from scripts.aggregation.sources import iter_snapshot_documents
 from scripts.gtfs_loader import load_gtfs_file
@@ -44,25 +41,19 @@ from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, list_versions, select_v
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SCHEDULE_MATCH_TOLERANCE = timedelta(seconds=30)
 MAX_CAPTURE_GAP = timedelta(minutes=5)
-# Une disparition pile à l'horaire donne ±1 min (milieu de deux captures espacées de 2 min).
-ON_SCHEDULE_WINDOW_SEC = 90
 
 
 @dataclass
-class EndpointTrack:
-    """Relevés d'un passage (une course à un terminus) au fil des captures."""
-    scheduled_at: datetime                      # horaire GTFS, heure de Paris sans fuseau
-    sightings: dict[int, tuple[str, datetime, bool]] = field(default_factory=dict)
-    # index de capture → (type, heure annoncée, relevé frais)
-
-
-@dataclass
-class TripTracks:
+class TripTrack:
     line_id: str
     trip_id: str
     service_day: date
-    start: EndpointTrack
-    end: EndpointTrack
+    stop_count: int
+    scheduled_departure: datetime                 # heure de Paris sans fuseau
+    scheduled_arrival: datetime
+    terminus_sightings: dict[int, tuple[str, datetime]] = field(default_factory=dict)
+    start: tuple | None = None                    # (-rang, observé à, retard, arrêt)
+    end: tuple | None = None                      # (rang, observé à, retard, arrêt)
 
 
 def _passage_type(passage: dict) -> str:
@@ -70,10 +61,12 @@ def _passage_type(passage: dict) -> str:
 
 
 def collect_tracks(captures, gtfs: dict, lines: set[str] | None):
-    """Lit les captures et renvoie (heures de capture Paris, suivis par course)."""
+    """Lit les captures et renvoie (heures de capture Paris, suivi par course, concordance des types)."""
     capture_times: list[datetime] = []
-    trips: dict[tuple[str, str, date], TripTracks] = {}
+    trips: dict[tuple[str, str, date], TripTrack] = {}
     schedule_cache: dict[tuple[str, str], dict | None] = {}
+    stops_cache: dict[str, tuple] = {}
+    type_matches = defaultdict(lambda: [0, 0])    # type → [annonces = horaire GTFS, annonces]
 
     for index, (snapshot_time, passages) in enumerate(captures):
         if snapshot_time.tzinfo is None:
@@ -88,168 +81,137 @@ def collect_tracks(captures, gtfs: dict, lines: set[str] | None):
             if cache_key not in schedule_cache:
                 schedule_cache[cache_key] = trip_schedule_for(gtfs, trip_id, line_id)
             schedule = schedule_cache[cache_key]
-            if not schedule or schedule.get("arrival_time_sec") is None:
-                continue
-            stop_id = str(passage.get("id") or passage.get("idtarretdestination", "")).strip()
-            if stop_id == schedule["first_stop_id"]:
-                endpoint = "start"
-            elif stop_id == schedule["last_stop_id"]:
-                endpoint = "end"
-            else:
-                continue
             announced = parse_passage_datetime(passage.get("heurepassage"))
-            if announced is None:
+            if not schedule or schedule.get("arrival_time_sec") is None or announced is None:
                 continue
+            gtfs_trip_id = schedule.get("trip_id") or trip_id
+            if gtfs_trip_id not in stops_cache:
+                stops_cache[gtfs_trip_id] = trip_stop_schedule(gtfs, schedule)
+            stops = stops_cache[gtfs_trip_id]
             service_day = calendar_service_date_for_passage(
                 announced, schedule["departure_time_sec"], schedule["arrival_time_sec"]
             )
-            key = (line_id, schedule.get("trip_id") or trip_id, service_day)
-            if key not in trips:
-                midnight = datetime.combine(service_day, datetime.min.time())
-                trips[key] = TripTracks(
-                    line_id, key[1], service_day,
-                    EndpointTrack(midnight + timedelta(seconds=schedule["departure_time_sec"])),
-                    EndpointTrack(midnight + timedelta(seconds=schedule["arrival_time_sec"])),
+            midnight = datetime.combine(service_day, datetime.min.time())
+            key = (line_id, gtfs_trip_id, service_day)
+            track = trips.get(key)
+            if track is None:
+                track = trips[key] = TripTrack(
+                    line_id, gtfs_trip_id, service_day, len(stops[0]),
+                    midnight + timedelta(seconds=schedule["departure_time_sec"]),
+                    midnight + timedelta(seconds=schedule["arrival_time_sec"]),
                 )
-            track = getattr(trips[key], endpoint)
-            fresh = terminal_observation_time({
-                "_snapshot_time": snapshot_time, "last_update_fme": passage.get("last_update_fme"),
-            }) is not None
-            track.sightings[index] = (_passage_type(passage), announced, fresh)
-    return capture_times, trips
+
+            stop_id = str(passage.get("id") or passage.get("idtarretdestination", "")).strip()
+            kind = _passage_type(passage)
+            if stop_id in (schedule["first_stop_id"], schedule["last_stop_id"]):
+                scheduled = (
+                    track.scheduled_departure if stop_id == schedule["first_stop_id"]
+                    else track.scheduled_arrival
+                )
+                matches = type_matches[kind]
+                matches[1] += 1
+                matches[0] += abs(announced - scheduled) <= SCHEDULE_MATCH_TOLERANCE
+            if stop_id == schedule["last_stop_id"]:
+                track.terminus_sightings[index] = (kind, announced)
+
+            estimate = endpoint_estimate(
+                {**passage, "_snapshot_time": snapshot_time}, announced, schedule, stops
+            )
+            if estimate is None:
+                continue
+            position, start_delay, end_delay, observed_at = estimate
+            if start_delay is not None:
+                candidate = (-position, observed_at, start_delay, stop_id)
+                if track.start is None or candidate[:2] > track.start[:2]:
+                    track.start = candidate
+            if end_delay is not None:
+                candidate = (position, observed_at, end_delay, stop_id)
+                if track.end is None or candidate[:2] > track.end[:2]:
+                    track.end = candidate
+    return capture_times, trips, dict(type_matches)
 
 
-def disappearance(track: EndpointTrack, capture_times: list[datetime]):
-    """(heure de disparition, dernier relevé) si confirmée par deux captures rapprochées."""
-    if not track.sightings:
+def removal_lag(track: TripTrack, capture_times: list[datetime]) -> tuple[str, float] | None:
+    """(type du dernier relevé, minutes entre dernière annonce et disparition) au terminus."""
+    sightings = track.terminus_sightings
+    if not sightings:
         return None
-    last = max(track.sightings)
-    if last + 2 >= len(capture_times) or (last + 1) in track.sightings or (last + 2) in track.sightings:
+    last = max(sightings)
+    if last + 1 >= len(capture_times) or capture_times[last + 1] - capture_times[last] > MAX_CAPTURE_GAP:
         return None
-    t_last, t_missing, t_confirm = capture_times[last], capture_times[last + 1], capture_times[last + 2]
-    if t_missing - t_last > MAX_CAPTURE_GAP or t_confirm - t_missing > MAX_CAPTURE_GAP:
-        return None
-    return t_last + (t_missing - t_last) / 2, track.sightings[last]
+    vanished_at = capture_times[last] + (capture_times[last + 1] - capture_times[last]) / 2
+    kind, announced = sightings[last]
+    return kind, (vanished_at - announced).total_seconds() / 60
 
 
-def analyse(capture_times, trips) -> tuple[dict, list[dict]]:
-    """Calcule les indicateurs globaux et une ligne de détail par course."""
-    type_matches = defaultdict(lambda: [0, 0])   # type → [relevés égaux à l'horaire GTFS, relevés]
-    end_delays_by_type = defaultdict(list)       # type du dernier relevé → écarts à l'arrivée (s)
-    start_estimates, start_disappearances, method_gaps = [], [], []
+def analyse(capture_times, trips, type_matches) -> tuple[dict, list[dict]]:
     counts = Counter()
+    start_delays, end_delays = [], []
+    lags = defaultdict(list)
     rows = []
-
-    for trip in trips.values():
-        for name in ("start", "end"):
-            track = getattr(trip, name)
-            for passage_type, announced, _ in track.sightings.values():
-                stats = type_matches[passage_type]
-                stats[1] += 1
-                stats[0] += abs(announced - track.scheduled_at) <= SCHEDULE_MATCH_TOLERANCE
-
-        row = {"line_id": trip.line_id, "trip_id": trip.trip_id, "service_day": trip.service_day.isoformat()}
-
-        # Départ
-        start = trip.start
-        estimate = None
-        if start.sightings:
-            counts["start_seen"] += 1
-            fresh_estimates = [
-                (index, announced) for index, (kind, announced, fresh) in start.sightings.items()
-                if kind == "E" and fresh
-            ]
-            if fresh_estimates:
-                estimate = round((max(fresh_estimates)[1] - start.scheduled_at).total_seconds())
-                counts["start_estimate"] += 1
-                start_estimates.append(estimate)
-        departed = disappearance(start, capture_times)
-        start_by_disappearance = (
-            round((departed[0] - start.scheduled_at).total_seconds()) if departed else None
-        )
-        if start_by_disappearance is not None:
-            counts["start_disappearance"] += 1
-            start_disappearances.append(start_by_disappearance)
-            if estimate is not None:
-                method_gaps.append(abs(start_by_disappearance - estimate))
-        row.update({
-            "start_types": "".join(sorted({kind for kind, _, _ in start.sightings.values()})),
-            "start_delay_estimate_sec": estimate,
-            "start_delay_disappearance_sec": start_by_disappearance,
-        })
-
-        # Arrivée
-        end = trip.end
-        arrival = None
-        if end.sightings:
-            counts["end_seen"] += 1
-            arrived = disappearance(end, capture_times)
-            if arrived:
-                arrived_at, (kind, announced, _) = arrived
-                accepted = announced <= arrived_at + ARRIVAL_ANNOUNCEMENT_TOLERANCE
-                counts["end_accepted" if accepted else "end_rejected"] += 1
-                if accepted:
-                    arrival = round((arrived_at - end.scheduled_at).total_seconds())
-                    end_delays_by_type[kind].append(arrival)
-                row["end_last_type"] = kind
-        row["end_delay_sec"] = arrival
+    for track in trips.values():
+        counts["trips"] += 1
+        lag = removal_lag(track, capture_times)
+        if lag:
+            lags[lag[0]].append(lag[1])
+        row = {"line_id": track.line_id, "trip_id": track.trip_id, "service_day": track.service_day.isoformat()}
+        if track.start is not None:
+            counts["start"] += 1
+            counts["start_at_origin"] += track.start[0] == 0
+            start_delays.append(track.start[2])
+            row.update(start_delay_sec=track.start[2], start_stop_id=track.start[3])
+        if track.end is not None:
+            counts["end"] += 1
+            counts["end_at_terminus"] += track.end[0] == track.stop_count - 1
+            end_delays.append(track.end[2])
+            row.update(end_delay_sec=track.end[2], end_stop_id=track.end[3])
+        counts["duration"] += track.start is not None and track.end is not None
         rows.append(row)
-
-    summary = {
+    return {
         "captures": len(capture_times),
-        "trips": len(trips),
         "counts": counts,
-        "type_matches": dict(type_matches),
-        "end_delays_by_type": dict(end_delays_by_type),
-        "start_estimates": start_estimates,
-        "start_disappearances": start_disappearances,
-        "method_gaps": method_gaps,
-    }
-    return summary, rows
+        "type_matches": type_matches,
+        "lags": dict(lags),
+        "start_delays": start_delays,
+        "end_delays": end_delays,
+    }, rows
 
 
-def _distribution(values: list[int]) -> str:
+def _distribution(values: list[float], unit_seconds: bool = True) -> str:
     if not values:
         return "aucune valeur"
-    ordered = sorted(values)
+    ordered = sorted(value / 60 if unit_seconds else value for value in values)
     quantile = lambda q: ordered[min(len(ordered) - 1, int(q * len(ordered)))]
-    on_schedule = sum(abs(value) <= ON_SCHEDULE_WINDOW_SEC for value in ordered)
     return (
-        f"n={len(ordered)}, médiane {statistics.median(ordered) / 60:+.1f} min, "
-        f"P10 {quantile(0.1) / 60:+.1f}, P90 {quantile(0.9) / 60:+.1f}, "
-        f"à ±1,5 min de l'horaire : {on_schedule / len(ordered):.0%}"
+        f"médiane {statistics.median(ordered):+.1f} min, P10 {quantile(0.1):+.1f}, "
+        f"P90 {quantile(0.9):+.1f} (n={len(ordered)})"
     )
 
 
 def print_report(summary: dict) -> None:
     counts = summary["counts"]
     percent = lambda part, whole: f"{part / whole:.0%}" if whole else "—"
-    print(f"{summary['captures']} captures, {summary['trips']} courses suivies\n")
+    trips = counts["trips"]
+    print(f"{summary['captures']} captures, {trips} courses suivies\n")
 
-    print("1. Type des passages aux terminus (hypothèse T = théorique)")
+    print("1. Types aux terminus : part des annonces égales à l'horaire GTFS (±30 s)")
     for kind, (matching, total) in sorted(summary["type_matches"].items()):
-        print(f"   type {kind} : {total} relevés, heure annoncée = horaire GTFS (±30 s) : {percent(matching, total)}")
-    print("   → hypothèse confirmée si T est proche de 100 % et E nettement plus bas.\n")
+        print(f"   {kind} : {percent(matching, total)} (n={total})")
+    print("   → T proche de 100 % : horaires théoriques ; E : estimations temps réel.\n")
 
-    print("2. Arrivée au terminus")
-    print(f"   courses vues au terminus : {counts['end_seen']}; disparition retenue : "
-          f"{percent(counts['end_accepted'], counts['end_seen'])}; rejetée (encore annoncée plus tard) : "
-          f"{percent(counts['end_rejected'], counts['end_seen'])}")
-    for kind, delays in sorted(summary["end_delays_by_type"].items()):
-        print(f"   dernier relevé {kind} : {_distribution(delays)}")
-    print("   → si le dernier relevé est surtout T et presque toujours à ±1,5 min de l'horaire,\n"
-          "     l'arrivée reflète l'horaire et non le bus.\n")
+    print("2. Délai de retrait du flux au terminus (disparition − dernière annonce)")
+    for kind, lags in sorted(summary["lags"].items()):
+        print(f"   dernier relevé {kind} : {_distribution(lags, unit_seconds=False)}")
+    print("   → délai régulier quel que soit le type : la disparition ne date pas l'arrivée.\n")
 
-    print("3. Retard au départ")
-    print(f"   courses vues au premier arrêt : {counts['start_seen']}")
-    print(f"   avec estimation E fraîche (méthode actuelle) : "
-          f"{percent(counts['start_estimate'], counts['start_seen'])} — {_distribution(summary['start_estimates'])}")
-    print(f"   avec disparition au premier arrêt : "
-          f"{percent(counts['start_disappearance'], counts['start_seen'])} — "
-          f"{_distribution(summary['start_disappearances'])}")
-    gaps = summary["method_gaps"]
-    if gaps:
-        print(f"   écart entre les deux méthodes : médiane {statistics.median(gaps) / 60:.1f} min (n={len(gaps)})")
+    print("3. Retards mesurés comme dans l'agrégation")
+    print(f"   départ : {percent(counts['start'], trips)} des courses, "
+          f"dont {percent(counts['start_at_origin'], counts['start'])} au premier arrêt — "
+          f"{_distribution(summary['start_delays'])}")
+    print(f"   arrivée : {percent(counts['end'], trips)} des courses, "
+          f"dont {percent(counts['end_at_terminus'], counts['end'])} au terminus — "
+          f"{_distribution(summary['end_delays'])}")
+    print(f"   durée complète estimée : {percent(counts['duration'], trips)} des courses")
 
 
 def _gtfs_for(gtfs_dir: Path, gtfs_file: Path | None, day: date) -> dict | None:
@@ -260,7 +222,7 @@ def _gtfs_for(gtfs_dir: Path, gtfs_file: Path | None, day: date) -> dict | None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Diagnostic du flux aux terminus de départ et d'arrivée")
+    parser = argparse.ArgumentParser(description="Diagnostic du flux et des retards aux terminus")
     parser.add_argument("--input-dir", type=Path, default=PROJECT_ROOT / "data" / "tcl-passages")
     parser.add_argument("--date-from", type=date.fromisoformat, required=True, help="Date UTC de capture (incluse)")
     parser.add_argument("--date-to", type=date.fromisoformat, help="Date UTC de capture (incluse, défaut : --date-from)")
@@ -280,14 +242,14 @@ def main() -> int:
         (snapshot_time, passages)
         for snapshot_time, _, _, passages in iter_snapshot_documents(args.input_dir, args.date_from, date_to)
     )
-    capture_times, trips = collect_tracks(captures, gtfs, lines)
-    summary, rows = analyse(capture_times, trips)
+    capture_times, trips, type_matches = collect_tracks(captures, gtfs, lines)
+    summary, rows = analyse(capture_times, trips, type_matches)
     print()
     print_report(summary)
 
     if args.csv:
-        fields = ["line_id", "trip_id", "service_day", "start_types", "start_delay_estimate_sec",
-                  "start_delay_disappearance_sec", "end_last_type", "end_delay_sec"]
+        fields = ["line_id", "trip_id", "service_day", "start_delay_sec", "start_stop_id",
+                  "end_delay_sec", "end_stop_id"]
         with args.csv.open("w", newline="", encoding="utf-8") as output:
             writer = csv.DictWriter(output, fieldnames=fields)
             writer.writeheader()
