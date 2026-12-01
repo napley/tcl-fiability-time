@@ -18,7 +18,7 @@ help:
 	  'Usage: make <target> [VARIABLE=value]' \
 	  '' \
 	  'Setup and data:' \
-	  '  install             Create .venv and install Python/frontend dependencies' \
+	  '  install             Create .venv (Python) and install frontend dependencies if npm is available' \
 	  '  collect             Collect live TCL snapshots (COLLECT_ARGS="...")' \
 	  '  aggregate           Aggregate JSON/.tar.gz (AGGREGATE_ARGS accepts --input-dir/--output-dir)' \
 	  '  import              Import the aggregate into PostgreSQL (IMPORT_ARGS="...")' \
@@ -51,7 +51,11 @@ help:
 install:
 	$(PYTHON_BOOTSTRAP) -m venv .venv
 	./.venv/bin/python -m pip install -r requirements.txt
-	$(NPM) ci --prefix frontend
+	@if command -v $(NPM) >/dev/null 2>&1; then \
+	  $(NPM) ci --prefix frontend; \
+	else \
+	  echo "npm absent : dépendances du frontend non installées (inutile sur le serveur, le frontend tourne dans son conteneur)."; \
+	fi
 
 collect:
 	$(PYTHON) scripts/collect_tcl_passages.py $(COLLECT_ARGS)
