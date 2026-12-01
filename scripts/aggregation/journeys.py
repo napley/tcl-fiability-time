@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 from datetime import datetime, time as datetime_time, timedelta, timezone
 
-from scripts.aggregation.constants import PARIS_TIMEZONE
+from scripts.aggregation.constants import ARRIVAL_ANNOUNCEMENT_TOLERANCE, PARIS_TIMEZONE
 from scripts.aggregation.observations import (
     is_theoretical_passage,
     parse_passage_datetime,
@@ -175,7 +175,18 @@ def aggregate_trip_journeys(
     ))
 
 class TerminalDisappearanceTracker:
-    """Infer terminal arrival when an endpoint passage disappears between captures."""
+    """Infer terminal arrival when an endpoint passage disappears between captures.
+
+    Une disparition est retenue si :
+    - elle survient entre deux captures rapprochées (`max_snapshot_gap`) et se
+      confirme à la capture suivante ;
+    - le dernier horaire annoncé pour ce passage au terminus était au plus
+      `ARRIVAL_ANNOUNCEMENT_TOLERANCE` après la disparition. Un bus en avance
+      (annoncé et disparu avant l'horaire GTFS) est donc compté ; un passage
+      encore attendu bien plus tard (course supprimée, trou du flux) ne l'est pas.
+    L'arrivée retenue est le milieu entre la dernière capture où le passage
+    était présent et la première où il ne l'est plus.
+    """
 
     def __init__(
         self,
@@ -193,6 +204,7 @@ class TerminalDisappearanceTracker:
         self.service_date_from_filter = service_date_from_filter
         self.service_date_to_filter = service_date_to_filter
         self.previous_snapshot_time: datetime | None = None
+        # clé → (dernière capture où le passage était présent, dernier horaire annoncé)
         self.last_seen: dict[tuple[str, str, str, str], tuple[datetime, datetime]] = {}
         self.pending_disappearances: dict[
             tuple[str, str, str, str], tuple[datetime, datetime]
@@ -232,11 +244,8 @@ class TerminalDisappearanceTracker:
             if service_date is None or not self._matches_service_date(service_date):
                 continue
             passage_time = parse_passage_datetime(passage.get("heurepassage"))
-            calendar_service_date = calendar_service_date_for_passage(
-                passage_time,
-                schedule.get("departure_time_sec"),
-                schedule.get("arrival_time_sec"),
-            )
+            if passage_time is None:
+                continue
             direction_id = schedule_direction_id(self.gtfs, schedule) or str(
                 passage.get("direction", "")
             ).strip()
@@ -244,10 +253,8 @@ class TerminalDisappearanceTracker:
                 schedule.get("trip_id") or normalize_gtfs_trip_id(trip_id)
             ).strip()
             key = (service_date, line_id, direction_id, scheduled_trip_id)
-            scheduled_arrival = gtfs_service_time_utc(
-                calendar_service_date.isoformat(), int(schedule["arrival_time_sec"])
-            )
-            sightings[key] = scheduled_arrival
+            # heurepassage : heure de Paris sans fuseau.
+            sightings[key] = passage_time.replace(tzinfo=PARIS_TIMEZONE).astimezone(timezone.utc)
         return sightings
 
     def _matches_service_date(self, service_date: str) -> bool:
@@ -287,22 +294,21 @@ class TerminalDisappearanceTracker:
                 self.last_seen.pop(key, None)
             self.pending_disappearances.pop(key, None)
 
-        for key, (last_seen_at, scheduled_arrival) in list(self.last_seen.items()):
+        for key, (last_seen_at, announced_arrival) in list(self.last_seen.items()):
             if key in sightings or key in self.pending_disappearances or key in self.disappearance_times:
-                continue
-            if capture_time < scheduled_arrival:
                 continue
             if (
                 capture_gap is not None
                 and timedelta(0) < capture_gap <= self.max_snapshot_gap
                 and timedelta(0) < capture_time - last_seen_at <= self.max_snapshot_gap
+                and announced_arrival <= capture_time + ARRIVAL_ANNOUNCEMENT_TOLERANCE
             ):
                 self.pending_disappearances[key] = (capture_time, last_seen_at)
             else:
                 self.last_seen.pop(key, None)
 
-        for key, scheduled_arrival in sightings.items():
+        for key, announced_arrival in sightings.items():
             if key not in self.disappearance_times:
-                self.last_seen[key] = (capture_time, scheduled_arrival)
+                self.last_seen[key] = (capture_time, announced_arrival)
 
         self.previous_snapshot_time = capture_time
