@@ -1625,7 +1625,59 @@ class TerminalDisappearanceTests(unittest.TestCase):
         self.assertEqual(journeys[0]["end_delay_sec"], 30)
         self.assertEqual(journeys[0]["duration_delta_sec"], 30)
 
-    def test_disappearance_before_arrival_or_across_long_gap_is_ignored(self):
+    def _track(self, captures):
+        """captures : [(heure UTC, heurepassage annoncée ou None si absent)]."""
+        tracker = TerminalDisappearanceTracker(self.gtfs, max_snapshot_gap=timedelta(minutes=5))
+        for capture_time, announced in captures:
+            passages = [] if announced is None else [{
+                "ligne": "31", "direction": "Vieux Lyon", "coursetheorique": "trip-1",
+                "id": "end", "heurepassage": announced,
+            }]
+            tracker.observe_snapshot(capture_time, passages)
+        return tracker.disappearance_times.get(("2026-11-20", "31", "Vieux Lyon", "trip-1"))
+
+    def test_early_arrival_announced_by_the_feed_is_kept(self):
+        # Arrivée prévue 08:40 (Paris) ; le bus est annoncé puis disparaît vers 08:31.
+        arrival = self._track([
+            (datetime(2026, 11, 20, 7, 28, tzinfo=timezone.utc), "2026-11-20 08:31:00"),
+            (datetime(2026, 11, 20, 7, 30, tzinfo=timezone.utc), "2026-11-20 08:31:00"),
+            (datetime(2026, 11, 20, 7, 32, tzinfo=timezone.utc), None),
+            (datetime(2026, 11, 20, 7, 34, tzinfo=timezone.utc), None),
+        ])
+
+        self.assertEqual(arrival, datetime(2026, 11, 20, 7, 31, tzinfo=timezone.utc))
+        journeys = aggregate_trip_journeys(
+            [{
+                "ligne": "31", "direction": "Vieux Lyon", "coursetheorique": "trip-1",
+                "id": "start", "heurepassage": "2026-11-20 08:00:00", "type": "E",
+                "_snapshot_time": datetime(2026, 11, 20, 6, 59, tzinfo=timezone.utc),
+                "last_update_fme": "2026-11-20 07:58:00",
+            }],
+            self.gtfs,
+            terminal_disappearance_times={("2026-11-20", "31", "Vieux Lyon", "trip-1"): arrival},
+        )
+        self.assertEqual(journeys[0]["end_delay_sec"], -9 * 60)
+        self.assertEqual(journeys[0]["duration_delta_sec"], -9 * 60)
+
+    def test_passage_vanishing_while_still_expected_later_is_rejected(self):
+        # Le passage disparaît à 08:41 alors qu'il était encore annoncé à 09:00 :
+        # course supprimée ou trou du flux, pas une arrivée.
+        self.assertIsNone(self._track([
+            (datetime(2026, 11, 20, 7, 39, tzinfo=timezone.utc), "2026-11-20 09:00:00"),
+            (datetime(2026, 11, 20, 7, 41, tzinfo=timezone.utc), None),
+            (datetime(2026, 11, 20, 7, 43, tzinfo=timezone.utc), None),
+        ]))
+
+    def test_late_arrival_uses_the_disappearance_time(self):
+        arrival = self._track([
+            (datetime(2026, 11, 20, 7, 50, tzinfo=timezone.utc), "2026-11-20 08:51:00"),
+            (datetime(2026, 11, 20, 7, 52, tzinfo=timezone.utc), None),
+            (datetime(2026, 11, 20, 7, 54, tzinfo=timezone.utc), None),
+        ])
+
+        self.assertEqual(arrival, datetime(2026, 11, 20, 7, 51, tzinfo=timezone.utc))
+
+    def test_disappearance_across_long_gap_or_reappearing_is_ignored(self):
         tracker = TerminalDisappearanceTracker(
             self.gtfs, max_snapshot_gap=timedelta(minutes=5)
         )

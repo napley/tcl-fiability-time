@@ -9,8 +9,9 @@ COLLECT_ARGS ?=
 AGGREGATE_ARGS ?=
 IMPORT_ARGS ?=
 DETECT_GAPS_ARGS ?=
+DIAGNOSE_ARGS ?=
 
-.PHONY: help install collect aggregate import pipeline detect-gaps gtfs-list gtfs-refresh test frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-config up down status logs logs-db logs-frontend db-shell
+.PHONY: help install collect aggregate import pipeline detect-gaps gtfs-list gtfs-refresh diagnose test frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-config up down status logs logs-db logs-frontend db-shell
 
 help:
 	@printf '%s\n' \
@@ -25,6 +26,7 @@ help:
 	  '  detect-gaps         Scan snapshot timestamps, including processed archives (DETECT_GAPS_ARGS="...")' \
 	  '  gtfs-list           List archived GTFS versions and their validity periods' \
 	  '  gtfs-refresh        Download the published GTFS and archive it if it changed (reads .env)' \
+	  '  diagnose            Check feed hypotheses at trip endpoints (DIAGNOSE_ARGS="--date-from YYYY-MM-DD ...")' \
 	  '  test                Run the Python unit tests' \
 	  '' \
 	  'Frontend:' \
@@ -68,6 +70,9 @@ detect-gaps:
 
 gtfs-list:
 	$(PYTHON) scripts/gtfs_versions.py list
+
+diagnose:
+	$(PYTHON) scripts/diagnose_journeys.py $(DIAGNOSE_ARGS)
 
 gtfs-refresh:
 	set -a; [ ! -f .env ] || . ./.env; set +a; $(PYTHON) scripts/gtfs_versions.py refresh

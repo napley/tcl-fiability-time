@@ -196,4 +196,4 @@ Corrigés :
 Restent à vérifier :
 
 - **Stabilité de `n`**, clé primaire de `service_alerts` : comparer deux appels successifs.
-- **Hypothèse sur `type`** et comportement des passages `T` au terminus : l'arrivée est déduite de la disparition du passage au terminus ; si ce passage est théorique, sa disparition pourrait suivre l'horaire prévu plutôt que l'arrivée réelle. À contrôler sur une série d'instantanés consécutifs.
+- **Hypothèse sur `type`** et comportement des passages `T` aux terminus : l'arrivée est déduite de la disparition du passage au terminus ; si ce passage est théorique, sa disparition pourrait suivre l'horaire prévu plutôt que l'arrivée réelle. Au départ, un passage théorique ne donne pas de retard. `make diagnose` (`scripts/diagnose_journeys.py`) mesure ces trois points sur une journée de captures.

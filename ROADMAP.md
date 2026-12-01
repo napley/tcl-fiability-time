@@ -19,8 +19,9 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
 
 1. **Déployer sur le serveur** : `make install`, `sudo bash deployment/install.sh` (fuseau du serveur : Europe/Paris), puis suivre la première agrégation (`journalctl -u tcl-aggregate.service`).
 2. **Recalculer l’historique** : les journées importées avant le 01/12/2026 utilisent l’ancien calcul du retard au départ. Vérifier la couverture du GTFS (`make gtfs-list`), puis relancer `make pipeline` sur les dates concernées (`--input-dir …/processed_archives` pour les archives déjà déplacées).
-3. **Vérifier les hypothèses ouvertes** sur une série de captures consécutives :
+3. **Vérifier les hypothèses ouvertes** avec `make diagnose` sur une journée de captures réelles (voir README, « Tests et vérifications ») :
    - `type` = `T` signifie-t-il bien « horaire théorique » ? Un passage théorique au terminus disparaît-il à l’heure prévue plutôt qu’à l’arrivée réelle ?
+   - le retard au départ est-il disponible pour assez de courses avec l’estimation `E` ? Sinon, mesurer le départ par la disparition du passage au premier arrêt, comme l’arrivée.
    - l’identifiant `n` des alertes est-il stable d’un appel à l’autre (clé primaire de `service_alerts`) ?
 4. **Mesurer la compression des archives** sur une vraie journée (`zcat AAAA-MM-JJ.tar.gz | xz -6 -T0 | wc -c`) et passer en `.tar.xz` si le gain est net.
 5. **Améliorations envisagées pour les coupures et données manquantes** :

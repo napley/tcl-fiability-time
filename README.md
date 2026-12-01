@@ -68,6 +68,7 @@ tcl-fiability-time/
 │   ├── gtfs_versions.py              # Historique des versions du GTFS (CLI list/refresh)
 │   ├── alerts_loader.py              # Alertes trafic
 │   ├── collection_gaps.py            # Détection et cause des coupures (CLI d'audit)
+│   ├── diagnose_journeys.py          # Diagnostic des hypothèses aux terminus (make diagnose)
 │   ├── snapshot_lock.py              # Verrou collecte ↔ agrégation
 │   └── import_to_db.py               # Import JSON → PostgreSQL
 ├── postgres/init.sql                 # Schéma initial
@@ -167,7 +168,13 @@ Chaque course est rangée dans le créneau (`hour_slot`) de son **heure de dépa
 
 ### Arrivée inférée au terminus
 
-Quand le passage au terminus final disparaît du flux après son horaire GTFS, et que la capture rapprochée suivante confirme l’absence, l’arrivée retenue est le milieu entre la dernière capture où il était présent et la première où il ne l’est plus (±1 min à la cadence nominale). `end_delay_sec` = arrivée inférée − arrivée GTFS. La prévision de retard de TCL à l’arrivée n’est pas utilisée. Une disparition avant l’heure prévue ou une coupure plus longue que le seuil rend l’arrivée indisponible.
+Quand le passage au terminus final disparaît du flux et que la capture rapprochée suivante confirme l’absence, l’arrivée retenue est le milieu entre la dernière capture où il était présent et la première où il ne l’est plus (±1 min à la cadence nominale). `end_delay_sec` = arrivée inférée − arrivée GTFS. La disparition n’est retenue que si le **dernier horaire annoncé** pour ce passage était au plus 5 min après elle (`ARRIVAL_ANNOUNCEMENT_TOLERANCE`) :
+
+- un bus annoncé en avance et qui disparaît avant l’horaire GTFS est compté (écart négatif) ;
+- un passage qui disparaît alors qu’il était encore annoncé bien plus tard (course supprimée, trou du flux) est rejeté ;
+- une coupure plus longue que le seuil entre captures rend l’arrivée indisponible.
+
+Les annonces servent seulement à valider la disparition : l’heure retenue reste celle de la disparition, jamais la prévision de TCL.
 
 ### Durée complète et indicateurs
 
@@ -379,7 +386,16 @@ Fichier `.env` à la racine (modèle : `.env.example`, ignoré par Git — ne ja
 ```bash
 make test                   # python3 -m unittest discover -v
 make frontend-check         # lint, typecheck et build du frontend
+make diagnose DIAGNOSE_ARGS="--date-from 2026-12-02 --lines T1,C3,TB11 --csv data/diagnostic.csv"
 ```
+
+`make diagnose` (`scripts/diagnose_journeys.py`) vérifie sur des captures réelles les hypothèses du calcul, en suivant chaque course à son premier arrêt et à son terminus :
+
+1. **`type` = `T` est-il théorique ?** Part des relevés `T` et `E` dont l’heure annoncée est égale à l’horaire GTFS.
+2. **L’arrivée reflète-t-elle le bus ?** Écarts à l’arrivée selon le type du dernier relevé au terminus ; s’ils sont presque tous à ±1,5 min de l’horaire pour `T`, l’arrivée suit l’horaire et non le véhicule.
+3. **Le retard au départ est-il disponible ?** Part des courses avec une estimation `E` fraîche au premier arrêt, part mesurable par la disparition du passage au premier arrêt, et écart entre les deux méthodes.
+
+Les dates sont celles des captures (UTC). `--csv` écrit le détail par course.
 
 Les tests couvrent la collecte (écriture atomique, marqueurs, archivage), la lecture et le dédoublonnage, le rapprochement GTFS, le retard au départ et les durées, les versions du GTFS, les coupures et leur cause, le rattrapage, les alertes et l’import. Leurs jeux de données reprennent le format réel des API.
 
