@@ -2,17 +2,10 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { delayStatus, STATUS_COLORS, STATUS_RANK, STATUS_TEXT_CLASS } from '@/lib/delays';
 import type { HourlyStat, TripJourney } from '@/types';
 import AlertBadge from './AlertBadge';
 import CollectionGapBadge from './CollectionGapBadge';
-
-const STATUS_COLORS: Record<HourlyStat['arrival_status_color'], string> = {
-  bleu: '#3b82f6',
-  vert: '#22c55e',
-  orange: '#f97316',
-  rouge: '#ef4444',
-  indisponible: '#94a3b8',
-};
 
 interface HourlyBarProps {
   lineId: string;
@@ -22,14 +15,6 @@ interface HourlyBarProps {
   maxTrips: number;
   tooltipsEnabled: boolean;
 }
-
-const STATUS_RANK: Record<HourlyStat['arrival_status_color'], number> = {
-  indisponible: -1,
-  bleu: 0,
-  vert: 1,
-  orange: 2,
-  rouge: 3,
-};
 
 function formatDuration(seconds: number | null): string {
   return seconds === null
@@ -47,11 +32,13 @@ function formatDurationDelta(seconds: number | null): string {
 }
 
 function getDifferenceClass(seconds: number | null): string {
-  if (seconds === null) return '';
-  if (seconds < -300) return ' is-early';
-  if (seconds <= 300) return ' is-on-time';
-  if (seconds <= 900) return ' is-delayed';
-  return ' is-late';
+  return STATUS_TEXT_CLASS[delayStatus(seconds)];
+}
+
+/** Où le retard a été estimé : au terminus même ou à un arrêt voisin (voir README, « Calculs »). */
+function measurementPlace(measuredAt: string | null, endpoint: string | null, atEndpoint: string, nearby: string): string | null {
+  if (measuredAt === null) return null;
+  return measuredAt === endpoint ? atEndpoint : nearby;
 }
 
 interface JourneyState {
@@ -97,7 +84,10 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
   );
   const hasObservations = tripCount > 0;
   const hasJourneyDetails = hasObservations || scheduledTripCount > 0;
-  const width = maxTrips > 0 ? Math.max(2, (scheduledTripCount / maxTrips) * 100) : 0;
+  // Volume du créneau : départs prévus, ou courses observées si elles sont plus nombreuses
+  // (courses hors GTFS, ou sans horaire théorique rapproché).
+  const tripVolume = Math.max(scheduledTripCount, tripCount);
+  const width = maxTrips > 0 ? Math.max(2, (tripVolume / maxTrips) * 100) : 0;
   const worstStatus = stats.reduce(
     (worst, stat) => STATUS_RANK[stat.arrival_status_color] > STATUS_RANK[worst]
       ? stat.arrival_status_color
@@ -260,10 +250,10 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
             }}
             style={{
               width: `${width}%`,
-              backgroundColor: STATUS_COLORS[worstStatus] ?? '#94a3b8',
+              backgroundColor: STATUS_COLORS[worstStatus],
             }}
           >
-            {new Intl.NumberFormat('fr-FR').format(scheduledTripCount)}
+            {new Intl.NumberFormat('fr-FR').format(tripVolume)}
           </button>
         </span>
         <div className="hour-profile-indicators">
@@ -315,7 +305,7 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
               {stat.trip_count > 0 ? (
                 <div className="hour-tooltip-metrics">
                   <div className="hour-tooltip-metric">
-                    <span>Écart médian estimé à l’arrivée au terminus</span>
+                    <span>Écart médian estimé à l’arrivée</span>
                     <strong className={`hour-tooltip-delta${getDifferenceClass(stat.median_end_delay_sec)}`}>
                       {formatDurationDelta(stat.median_end_delay_sec)}
                     </strong>
@@ -340,7 +330,7 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
             <strong className="hour-tooltip-section-title">Départs planifiés et observations</strong>
             {hasObservations ? (
               <span className="hour-tooltip-duration-note">
-                Les heures estimées sont calculées à partir des retards annoncés par TCL aux terminus; elles ne sont pas mesurées directement.
+                Heures estimées d’après les dernières annonces temps réel de TCL au premier arrêt et au terminus, ou à l’arrêt le plus proche qui en a une ; ce ne sont pas des mesures.
               </span>
             ) : null}
             {currentJourneyState?.loading ? <span>Chargement des courses…</span> : null}
@@ -379,6 +369,16 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
                     <strong role="cell">{formatJourneyTime(journey.effective_arrival_time_sec)}</strong>
                   </div>
                 </div>
+                {journey.is_observed ? (
+                  <span className="hour-tooltip-measurement-places">
+                    {[
+                      measurementPlace(journey.start_delay_stop_id, journey.start_stop_id,
+                        'Départ estimé au premier arrêt', 'Départ estimé à un arrêt proche du départ'),
+                      measurementPlace(journey.end_delay_stop_id, journey.end_stop_id,
+                        'arrivée estimée au terminus', 'arrivée estimée peu avant le terminus'),
+                    ].filter(Boolean).join(' · ') || 'Aucune estimation temps réel près des terminus'}
+                  </span>
+                ) : null}
                 <div className="hour-tooltip-journey-metrics">
                   <div className="hour-tooltip-metric">
                     <span>Durée prévue</span>
@@ -397,7 +397,7 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
                     </strong>
                   </div>
                   <div className="hour-tooltip-metric">
-                    <span>Écart à l’arrivée finale</span>
+                    <span>Écart à l’arrivée</span>
                     <strong className={`hour-tooltip-delta${getDifferenceClass(journey.end_delay_sec)}`}>
                       {formatDurationDelta(journey.end_delay_sec)}
                     </strong>

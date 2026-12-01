@@ -4,7 +4,10 @@ import { useEffect, useState } from 'react';
 import HourlyGrid from './HourlyGrid';
 import EndDatePicker from './EndDatePicker';
 import LineSelector from './LineSelector';
+import { STATUS_COLORS, STATUS_LABELS, type DelayStatus } from '@/lib/delays';
 import type { HourlyStat, LineOption } from '@/types';
+
+const LEGEND_ORDER: DelayStatus[] = ['bleu', 'vert', 'orange', 'rouge', 'indisponible'];
 
 interface LinesResponse {
   lines?: LineOption[];
@@ -273,13 +276,14 @@ export default function Dashboard() {
       ) : null}
 
       <div className="legend" aria-label="Légende des couleurs">
-        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#3b82f6' }} />Arrivée estimée avec plus de 5 min d’avance</span>
-        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#22c55e' }} />Arrivée estimée dans ±5 min</span>
-        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#f97316' }} />Arrivée estimée avec 5 à 15 min de retard</span>
-        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#ef4444' }} />Arrivée estimée avec plus de 15 min de retard</span>
-        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#94a3b8' }} />Arrivée au terminus non estimable</span>
+        {LEGEND_ORDER.map((status) => (
+          <span className="legend-item" key={status}>
+            <span className="legend-swatch" style={{ backgroundColor: STATUS_COLORS[status] }} />
+            {STATUS_LABELS[status]}
+          </span>
+        ))}
         <span className="legend-item">Dans le popover, la durée totale est colorée selon son écart au GTFS.</span>
-        <span className="legend-item">Largeur de la barre = courses par heure</span>
+        <span className="legend-item">Largeur de la barre = courses par heure (prévues, ou observées si plus nombreuses)</span>
         <span>{alertCount} créneau(x) avec alerte</span>
       </div>
 

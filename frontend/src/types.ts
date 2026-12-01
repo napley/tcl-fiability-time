@@ -1,3 +1,5 @@
+import type { DelayStatus } from '@/lib/delays';
+
 export interface LineOption {
   line_id: string;
 }
@@ -32,7 +34,7 @@ export interface HourlyStat {
   median_end_delay_sec: number | null;
   estimated_trip_count: number;
   arrival_estimated_trip_count: number;
-  arrival_status_color: 'bleu' | 'vert' | 'orange' | 'rouge' | 'indisponible';
+  arrival_status_color: DelayStatus;
   has_alert: boolean;
   alert_label: string;
   alerts: ServiceAlert[];

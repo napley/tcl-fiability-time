@@ -563,26 +563,6 @@ h1 {
   border-radius: 50%;
 }
 
-.day-status-bleu {
-  background: #3b82f6;
-}
-
-.day-status-vert {
-  background: #22c55e;
-}
-
-.day-status-orange {
-  background: #f97316;
-}
-
-.day-status-rouge {
-  background: #ef4444;
-}
-
-.day-status-indisponible {
-  background: #94a3b8;
-}
-
 .day-coverage {
   color: #64748b;
   font-size: 0.6rem;
@@ -1104,6 +1084,11 @@ h1 {
 .hour-tooltip-journey-metrics {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-top: 0;
+}
+
+.hour-tooltip-measurement-places {
+  color: #64748b;
+  font-size: 0.68rem;
 }
 
 .hour-tooltip-delta.is-early {

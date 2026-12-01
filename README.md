@@ -55,7 +55,7 @@ tcl-fiability-time/
 │   ├── collect_tcl_passages.py       # Collecte toutes les 2 min, archivage quotidien
 │   ├── aggregate_tcl_passages.py     # CLI de l'agrégation (export JSON ou --daily-import)
 │   ├── aggregation/                  # Logique d'agrégation
-│   │   ├── sources.py                # Lecture chronologique des JSON et archives .tar.gz
+│   │   ├── sources.py                # Lecture chronologique des JSON et archives (.tar.xz, .tar.gz)
 │   │   ├── observations.py           # Champs d'un passage : dates, attente, fraîcheur, type E/T
 │   │   ├── service_dates.py          # Rapprochement GTFS et dates de service
 │   │   ├── store.py                  # Dédoublonnage (mémoire ou SQLite temporaire)
@@ -79,7 +79,7 @@ tcl-fiability-time/
 ├── tests/                            # unittest
 └── data/                             # Données locales, ignorées par Git
     ├── tcl-passages/                 # Instantanés JSON, marqueurs .error, archives du jour
-    ├── processed_archives/           # Archives déjà agrégées (mode non filtré)
+    ├── processed_archives/           # Ancien emplacement d'archives, toujours relu sur place
     ├── gtfs/GTFS_TCL.ZIP, gtfs/versions/
     ├── alerts_archive/
     └── daily_pipeline_state.json     # Dernière date importée par le rattrapage
@@ -138,7 +138,7 @@ Points d’attention :
 |---|---|
 | `YYYYMMDDTHHMMSS.ffffffZ.json` | Réponse brute, horodatage UTC, écrite de façon atomique (fichier temporaire puis renommage) |
 | `YYYYMMDDTHHMMSS.ffffffZ.error` | Marqueur d’appel raté (motif court) : erreur HTTP ou réseau, délai de 20 s, JSON invalide, réponse > 100 Mo |
-| `YYYY-MM-DD.tar.gz` | Archive d’un jour UTC terminé (JSON et marqueurs), créée au premier cycle après minuit UTC |
+| `YYYY-MM-DD.tar.xz` | Archive d’un jour UTC terminé (JSON et marqueurs), créée au premier cycle après minuit UTC, en xz niveau 7 : environ 50 Mo par jour au lieu de 257 Mo en gzip (3,7 Go bruts). Les anciennes archives `.tar.gz` restent lues et reconnues |
 | `.snapshots.lock` | Verrou : l’archivage le prend en exclusif, l’agrégation journalière en partagé pendant sa lecture |
 
 - L’archivage tourne dans un thread séparé, vérifie l’archive octet par octet avant de supprimer les sources, et conserve les fichiers en cas d’échec.
@@ -198,7 +198,7 @@ Mêmes seuils partout :
 | 🔴 Rouge | > +15 min | `#ef4444` |
 | ⚪ Gris | non estimable | `#94a3b8` |
 
-- **Grille** (`arrival_status_color`, calculé par `/api/stats`) : médiane de `end_delay_sec`, l’écart à l’arrivée au terminus.
+- **Grille** (`arrival_status_color`, calculé par `/api/stats` avec `frontend/src/lib/delays.ts`) : médiane de `end_delay_sec`, l’écart estimé à l’arrivée.
 - **Popover par course** : `duration_delta_sec`.
 - **Export JSON** (`status_color`) : médiane de `duration_delta_sec`.
 
@@ -215,11 +215,11 @@ make pipeline                                                     # toutes les s
 make pipeline AGGREGATE_ARGS="--service-date 2026-11-28"          # une date de service
 make pipeline AGGREGATE_ARGS="--service-date-from 2026-11-20 --service-date-to 2026-11-29"
 make pipeline AGGREGATE_ARGS="--catch-up"                         # dates closes non encore importées
-make pipeline AGGREGATE_ARGS="--input-dir /chemin/processed_archives --service-date 2026-11-20"
 ```
 
-- **Sans filtre** : toutes les sources sont lues, les lots encore ouverts sont importés en fin de lecture, puis les archives `.tar.gz` traitées sont déplacées dans `<input-dir>/processed_archives/` (qui n’est plus relu ensuite).
-- **Avec une date ou une plage** : seules ces dates sont importées et **remplacées entièrement** en base (sauf avec `--line`, qui ne remplace que la ligne). Seules les captures de la veille au surlendemain (UTC) sont lues; les archives `AAAA-MM-JJ.tar.gz` hors fenêtre ne sont pas ouvertes et rien n’est déplacé.
+- **Les archives ne sont jamais déplacées ni modifiées** : elles restent là où la collecte les écrit (sous-dossiers compris, comme un ancien `processed_archives/`).
+- **Sans filtre** : toutes les sources sont lues et les lots encore ouverts sont importés en fin de lecture.
+- **Avec une date ou une plage** : seules ces dates sont importées et **remplacées entièrement** en base (sauf avec `--line`, qui ne remplace que la ligne). Seules les captures de la veille au surlendemain (UTC) sont lues; les archives `AAAA-MM-JJ.tar.xz` (ou `.tar.gz`) hors fenêtre ne sont pas ouvertes.
 - **`--catch-up`** : calcule la dernière date close et traite toutes les dates depuis la dernière réussite enregistrée dans `--state-file` (défaut `data/daily_pipeline_state.json`; première exécution : la dernière date close seulement). Un échec n’avance pas l’état; une date sans statistique est signalée sans bloquer la suite.
 - Chaque date est calculée avec la **version du GTFS en vigueur** ce jour-là (voir [GTFS et versions](#gtfs-et-versions)).
 - Une observation qui arrive pour une date déjà importée arrête le traitement : augmenter `--service-date-close-buffer-hours` et relancer. Relancer une date déjà importée est sans risque.
@@ -238,7 +238,7 @@ python3 scripts/import_to_db.py --file data/aggregated_tcl_passages.json
 ```
 
 - `--input-dir` (alias `--data-dir`) et `--output-dir` valent `data/` par défaut ; `--output` fixe un chemin exact. Le JSON est écrit atomiquement.
-- Après un export complet réussi, les archives sont déplacées dans `processed_archives/`; elles restent en place en cas d’échec ou de filtre (dates, ligne).
+- Les archives ne sont jamais déplacées.
 - `source_window.is_complete_aggregation` indique qu’aucun filtre n’a été appliqué. Pour un tel export, l’importeur remplace les statistiques et courses de chaque couple date/ligne couvert ; `--keep-existing-scope` désactive ce remplacement, `--replace-scope` le force.
 
 Structure du JSON exporté (extrait) :
@@ -328,9 +328,9 @@ PostgreSQL 16 (`make up`, port `5432`, volume nommé). `postgres/init.sql` crée
 
 Application Next.js (App Router, TypeScript) dans Compose, en mode développement (`npm run dev`, rechargement à chaud). Elle se connecte à PostgreSQL via `DB_HOST=db`.
 
-- **Grille « pyramide horaire »** : une colonne par jour, 24 créneaux; largeur des barres proportionnelle à `trip_count` (ou aux départs prévus, en gris « prévu », sans observation) ; couleur = écart à l’arrivée au terminus.
+- **Grille « pyramide horaire »** : une colonne par jour, 24 créneaux de 00:00 à 23:00 ; largeur des barres proportionnelle au volume du créneau (départs prévus, ou courses observées si elles sont plus nombreuses), en gris « prévu » sans observation ; couleur = écart estimé à l’arrivée.
 - **En-tête de jour** : couleur globale, part des heures dans la cible ±5 min (hors coupures), créneaux renseignés, coupures avec leur cause.
-- **Popover** : chaque départ prévu, observé ou non, avec horaires prévus et estimés, durée et écart.
+- **Popover** : chaque départ prévu, observé ou non, avec horaires prévus et estimés, durée, écart, et l’endroit des estimations (au terminus même ou à un arrêt voisin).
 
 | Route | Rôle |
 |---|---|
@@ -338,7 +338,7 @@ Application Next.js (App Router, TypeScript) dans Compose, en mode développemen
 | `GET /api/stats?line=T4[&date=…\|&from=…&to=…]` | Statistiques horaires, alertes et coupures (cause comprise) qui chevauchent les créneaux ; sans date : 15 dernières dates |
 | `GET /api/trips?line=T4&date=YYYY-MM-DD&hour=8[&direction=…]` | Courses d’un créneau, chargées au survol |
 
-Composants principaux : `LineSelector`, `HourlyGrid`, `HourlyBar`, `AlertBadge`, `CollectionGapBadge` (`frontend/src/components/`) ; libellés des causes dans `frontend/src/lib/collectionGaps.ts`.
+Composants principaux : `LineSelector`, `HourlyGrid`, `HourlyBar`, `AlertBadge`, `CollectionGapBadge` (`frontend/src/components/`). Seuils et couleurs des retards : `frontend/src/lib/delays.ts` (seule définition côté frontend, aussi utilisée par `/api/stats`) ; libellés des causes de coupure : `frontend/src/lib/collectionGaps.ts`.
 
 ## Déploiement sur le serveur
 
