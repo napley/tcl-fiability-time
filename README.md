@@ -81,7 +81,7 @@ tcl-fiability-time/
     ├── tcl-passages/                 # Instantanés JSON, marqueurs .error, archives du jour
     ├── processed_archives/           # Ancien emplacement d'archives, toujours relu sur place
     ├── gtfs/GTFS_TCL.ZIP, gtfs/versions/
-    ├── alerts_archive/
+    ├── alerts_archive/               # Ancien archivage des alertes (plus écrit, ignoré à la lecture)
     └── daily_pipeline_state.json     # Dernière date importée par le rattrapage
 ```
 
@@ -138,6 +138,7 @@ Points d’attention :
 |---|---|
 | `YYYYMMDDTHHMMSS.ffffffZ.json` | Réponse brute, horodatage UTC, écrite de façon atomique (fichier temporaire puis renommage) |
 | `YYYYMMDDTHHMMSS.ffffffZ.error` | Marqueur d’appel raté (motif court) : erreur HTTP ou réseau, délai de 20 s, JSON invalide, réponse > 100 Mo |
+| `YYYYMMDDTHHMMSS.ffffffZ.alerts.json` | Relevé des alertes trafic, toutes les 15 min (`--alerts-interval`, 0 pour désactiver) ; un échec de relevé n’interrompt pas la collecte |
 | `YYYY-MM-DD.tar.xz` | Archive d’un jour UTC terminé (JSON et marqueurs), créée au premier cycle après minuit UTC, en xz niveau 7 : environ 50 Mo par jour au lieu de 257 Mo en gzip (3,7 Go bruts). Les anciennes archives `.tar.gz` restent lues et reconnues |
 | `.snapshots.lock` | Verrou : l’archivage le prend en exclusif, l’agrégation journalière en partagé pendant sa lecture |
 
@@ -285,11 +286,12 @@ Les statistiques déjà en base ne dépendent plus du GTFS : une nouvelle versio
 
 ## Alertes trafic
 
-`scripts/alerts_loader.py` télécharge toutes les alertes (pages de 1 000), puis :
+La collecte relève les alertes toutes les 15 minutes et archive ces relevés (`.alerts.json`) avec les captures du jour. L’agrégation les relit en même temps que les captures : pour chaque date de service, elle connaît les alertes **réellement publiées ce jour-là**, même terminées et retirées du flux depuis. Elle y ajoute le flux actuel (`scripts/alerts_loader.py`, pages de 1 000), utile pour les journées antérieures aux relevés. Pour un même identifiant `n`, la version la plus récente l’emporte (`AlertBook`). Puis elle :
 
 - **annote les créneaux** (`has_alert`, `alert_label`) qui chevauchent une alerte de la ligne ;
-- **alimente `service_alerts`** (`extract_service_alerts`) ;
-- **archive** le flux brut dans `data/alerts_archive/`.
+- **alimente `service_alerts`** (`extract_service_alerts`).
+
+Un recalcul retrouve donc les alertes de l’époque. Les journées collectées avant le 01/12/2026 n’ont pas de relevés : seules les alertes encore publiées au moment du calcul, ou déjà présentes dans `service_alerts`, s’y appliquent.
 
 Une alerte concerne une ligne par son code commercial (`ligne_cli`), son code d’exploitation (`ligne_com`) ou `listeobjet` quand `typeobjet` = `line` (pour `stop_point`, `listeobjet` contient des arrêts). `niveauseverite` : plus la valeur est basse, plus c’est grave (20 = perturbation). Le frontend affiche ⚠️ sur les créneaux concernés.
 

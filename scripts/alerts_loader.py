@@ -411,28 +411,28 @@ def extract_service_alerts(
     return service_alerts
 
 
-def archive_alerts(
-    alerts: list[dict],
-    archive_dir: Path,
-    timestamp: str | None = None,
-) -> Path:
+class AlertBook:
+    """Alertes connues pour une période, dédoublonnées par identifiant `n`.
+
+    Sources : relevés archivés par la collecte (`.alerts.json`) et flux actuel.
+    Pour un même identifiant, la version la plus récemment relevée l'emporte.
+    `alerts` est une liste mise à jour sur place : on peut la transmettre avant
+    la lecture des sources, elle se remplit au fil des relevés.
     """
-    Archive les alertes dans un fichier JSON pour conservation historique.
 
-    Similaire aux instantanés de passages, cela permet de recouper les alertes
-    avec les données de passages pour une analyse postérieure.
+    def __init__(self) -> None:
+        self._by_id: dict[str, tuple[datetime, dict]] = {}
+        self.alerts: list[dict] = []
+        self.snapshot_count = 0
 
-    Retourne le chemin du fichier d'archive créé.
-    """
-    archive_dir.mkdir(parents=True, exist_ok=True)
-
-    if timestamp is None:
-        timestamp = datetime.now().strftime("%Y%m%dT%H%M%S.%fZ")
-
-    filename = f"{timestamp}.json"
-    output_path = archive_dir / filename
-
-    with open(output_path, "w", encoding="utf-8") as f:
-        json.dump(alerts, f, indent=2, ensure_ascii=False)
-
-    return output_path
+    def add(self, captured_at: datetime, alerts: list[dict], from_snapshot: bool = True) -> None:
+        if from_snapshot:
+            self.snapshot_count += 1
+        for alert in alerts:
+            alert_id = str(alert.get("n", "")).strip()
+            if not alert_id:
+                continue
+            known = self._by_id.get(alert_id)
+            if known is None or captured_at >= known[0]:
+                self._by_id[alert_id] = (captured_at, alert)
+        self.alerts[:] = [alert for _, alert in self._by_id.values()]

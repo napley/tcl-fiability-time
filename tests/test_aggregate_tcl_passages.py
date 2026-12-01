@@ -1736,6 +1736,50 @@ class SnapshotArchiveTests(unittest.TestCase):
             # Les archives ne sont jamais déplacées.
             self.assertEqual(len(list(data_dir.glob("*.tar.gz"))), 2)
 
+    def test_daily_main_uses_alerts_archived_by_the_collection(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            archived_alert = {
+                "n": 42, "type": "Perturbation", "ligne_cli": "31", "ligne_com": "31",
+                "typeobjet": "line", "listeobjet": "31", "titre": "Déviation terminée depuis",
+                "debut": "2026-11-20 07:00:00", "fin": "2026-11-20 09:30:00",
+                "cause": "travaux", "typeseverite": "SIGNIFICANT_DELAYS",
+            }
+            with tarfile.open(data_dir / "2026-11-20.tar.xz", "w:xz") as archive:
+                for name, content in (
+                    ("20261120T070000.000000Z.alerts.json", {"values": [archived_alert]}),
+                    ("20261120T080000.000000Z.json", {"values": [{
+                        "ligne": "31", "direction": "Vieux Lyon", "coursetheorique": "trip-1",
+                        "id": "stop-1", "heurepassage": "2026-11-20 08:00:00", "delaipassage": "0 min",
+                    }]}),
+                ):
+                    body = json.dumps(content).encode("utf-8")
+                    member = tarfile.TarInfo(name)
+                    member.size = len(body)
+                    archive.addfile(member, io.BytesIO(body))
+            argv_patch, env_patch, gtfs_patch, alerts_patch, config_patch, import_patch = (
+                self._daily_main_patches()
+            )
+            with (
+                argv_patch, env_patch, gtfs_patch,
+                alerts_patch,  # flux actuel vide : l'alerte n'existe plus que dans le relevé
+                config_patch, import_patch as import_rows,
+                patch("scripts.import_to_db.import_collection_gaps"),
+            ):
+                sys.argv = [
+                    "aggregate_tcl_passages.py", "--input-dir", str(data_dir),
+                    "--output", str(root / "daily.json"), "--daily-import",
+                    "--gtfs-dir", str(root / "gtfs"),
+                ]
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(main(), 0)
+
+            stats, alerts = import_rows.call_args.args[0], import_rows.call_args.args[1]
+            self.assertEqual([alert[0] for alert in alerts], ["42"])
+            self.assertTrue(any(stat[10] for stat in stats))  # has_alert sur le créneau de 08:00
+
     def test_main_aggregates_archive_and_keeps_it_in_place(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

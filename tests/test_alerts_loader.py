@@ -3,6 +3,7 @@ from datetime import datetime
 from unittest.mock import patch
 
 from scripts.alerts_loader import (
+    AlertBook,
     alert_line_ids,
     check_alert_overlap,
     extract_service_alerts,
@@ -91,6 +92,22 @@ class ServiceAlertExtractionTests(unittest.TestCase):
         extracted = extract_service_alerts([alert], "2026-11-28", datetime(2026, 11, 28, 0, 0))
 
         self.assertEqual(extracted, [])
+
+
+class AlertBookTests(unittest.TestCase):
+    def test_latest_version_of_each_alert_wins_whatever_the_reading_order(self):
+        book = AlertBook()
+        alerts = book.alerts
+        book.add(datetime(2026, 11, 20, 12, 0), [{"n": 7, "fin": "2026-11-20 18:00:00"}])
+        book.add(datetime(2026, 11, 20, 8, 0), [{"n": 7, "fin": "2026-11-20 10:00:00"}, {"n": 8}])
+        book.add(datetime(2026, 11, 21, 9, 0), [{"titre": "sans identifiant"}], from_snapshot=False)
+
+        self.assertIs(book.alerts, alerts)  # liste mise à jour sur place
+        self.assertEqual(
+            sorted((str(a["n"]), a.get("fin")) for a in alerts),
+            [("7", "2026-11-20 18:00:00"), ("8", None)],
+        )
+        self.assertEqual(book.snapshot_count, 2)
 
 
 if __name__ == "__main__":
