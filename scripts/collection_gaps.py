@@ -210,8 +210,9 @@ def scan_capture_times(input_dir: Path) -> tuple[list[datetime], list[datetime]]
             if "alerts_archive" not in path.relative_to(input_dir).parts:
                 record(path.name)
 
-    for archive_path in input_dir.rglob("*.tar.gz"):
-        with tarfile.open(archive_path, "r:gz") as archive:
+    archive_paths = sorted({*input_dir.rglob("*.tar.xz"), *input_dir.rglob("*.tar.gz")})
+    for archive_path in archive_paths:
+        with tarfile.open(archive_path, "r:*") as archive:
             for member in archive:
                 if member.isfile():
                     record(member.name)

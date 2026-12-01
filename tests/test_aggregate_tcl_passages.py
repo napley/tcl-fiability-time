@@ -33,7 +33,6 @@ from scripts.aggregation.sources import (
     capture_window_for_service_dates,
     iter_snapshot_documents,
     iter_snapshots,
-    move_processed_archives,
 )
 from scripts.aggregation.store import (
     deduplicate_passages,
@@ -1734,10 +1733,10 @@ class SnapshotArchiveTests(unittest.TestCase):
             self.assertEqual(
                 imported_scopes, [(date(2026, 11, 20), "31"), (date(2026, 12, 2), "31")]
             )
-            # Lancement sans filtre : les archives sont déplacées une fois tout importé.
-            self.assertEqual(sorted(p.name for p in data_dir.glob("*.tar.gz")), [])
+            # Les archives ne sont jamais déplacées.
+            self.assertEqual(len(list(data_dir.glob("*.tar.gz"))), 2)
 
-    def test_main_aggregates_archive_and_moves_it_after_success(self):
+    def test_main_aggregates_archive_and_keeps_it_in_place(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             data_dir = root / "data"
@@ -1763,8 +1762,8 @@ class SnapshotArchiveTests(unittest.TestCase):
 
             self.assertEqual(result, 0)
             self.assertTrue(output_path.is_file())
-            self.assertFalse(archive_path.exists())
-            self.assertTrue((data_dir / "processed_archives" / archive_path.name).is_file())
+            self.assertTrue(archive_path.is_file())
+            self.assertFalse((data_dir / "processed_archives").exists())
             aggregate = json.loads(output_path.read_text(encoding="utf-8"))
             self.assertEqual(aggregate["source_window"]["snapshots_count"], 1)
             self.assertEqual(aggregate["hourly_line_stats"][0]["line_id"], "31")
@@ -1796,10 +1795,10 @@ class SnapshotArchiveTests(unittest.TestCase):
 
             self.assertEqual(result, 0)
             self.assertTrue(output_path.is_file())
-            self.assertFalse(archive_path.exists())
-            self.assertTrue((input_dir / "processed_archives" / archive_path.name).is_file())
+            self.assertTrue(archive_path.is_file())
+            self.assertFalse((input_dir / "processed_archives").exists())
 
-    def test_daily_main_imports_before_moving_source_archive(self):
+    def test_daily_main_imports_and_keeps_source_archive(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             data_dir = root / "data"
@@ -1833,8 +1832,8 @@ class SnapshotArchiveTests(unittest.TestCase):
             self.assertIn("Courses estimées/observées", output.getvalue())
             self.assertEqual(output.getvalue().count("Instantanés lus :"), 1)
             self.assertEqual(import_rows.call_count, 1)
-            self.assertFalse(archive_path.exists())
-            self.assertTrue((data_dir / "processed_archives" / archive_path.name).is_file())
+            self.assertTrue(archive_path.is_file())
+            self.assertFalse((data_dir / "processed_archives").exists())
 
     def test_daily_main_filters_service_date_and_keeps_source_archive(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -2081,25 +2080,6 @@ class SnapshotArchiveTests(unittest.TestCase):
             self.assertEqual(
                 aggregate["source_window"]["service_dates"], ["2026-11-20"]
             )
-
-    def test_archive_move_does_not_overwrite_existing_archive(self):
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            root = Path(temporary_directory)
-            source_dir = root / "incoming"
-            destination_dir = root / "processed_archives"
-            source_dir.mkdir()
-            destination_dir.mkdir()
-            source = source_dir / "2026-11-20.tar.gz"
-            existing = destination_dir / source.name
-            source.write_bytes(b"new archive")
-            existing.write_bytes(b"previous archive")
-
-            moved = move_processed_archives([source], destination_dir)
-
-            self.assertEqual(moved, [destination_dir / "2026-11-20.1.tar.gz"])
-            self.assertFalse(source.exists())
-            self.assertEqual(existing.read_bytes(), b"previous archive")
-            self.assertEqual(moved[0].read_bytes(), b"new archive")
 
 
 if __name__ == "__main__":

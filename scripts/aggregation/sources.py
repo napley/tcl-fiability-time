@@ -1,9 +1,12 @@
-"""Recherche et lecture chronologique des instantanés (JSON et archives .tar.gz)."""
+"""Recherche et lecture chronologique des instantanés (JSON et archives .tar.xz ou .tar.gz).
+
+Les archives restent où la collecte les écrit : elles ne sont jamais déplacées
+après traitement, la lecture par période n'ouvre que les jours utiles.
+"""
 
 import heapq
 import io
 import json
-import sys
 import tarfile
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack
@@ -38,10 +41,21 @@ def snapshot_date_in_range(
         date_to is None or snapshot_date <= date_to
     )
 
+ARCHIVE_SUFFIXES = (".tar.xz", ".tar.gz")
+
+
+def iter_archive_paths(data_dir: Path) -> list[Path]:
+    """Archives d'instantanés sous `data_dir`, sous-dossiers compris (xz ou gzip)."""
+    return sorted(
+        path for suffix in ARCHIVE_SUFFIXES for path in data_dir.rglob(f"*{suffix}")
+        if "alerts_archive" not in path.relative_to(data_dir).parts
+    )
+
+
 def archive_day_in_range(
     archive_path: Path, date_from: date | None, date_to: date | None
 ) -> bool:
-    """Une archive `AAAA-MM-JJ[.n].tar.gz` ne contient que les captures de ce jour UTC."""
+    """Une archive `AAAA-MM-JJ[.n].tar.xz` (ou .tar.gz) ne contient que les captures de ce jour UTC."""
     try:
         archive_day = date.fromisoformat(archive_path.name[:10])
     except ValueError:
@@ -81,7 +95,7 @@ def last_capture_before(data_dir: Path, before: datetime) -> datetime | None:
         default=None,
     )
     dated_archives = []
-    for archive_path in data_dir.rglob("*.tar.gz"):
+    for archive_path in iter_archive_paths(data_dir):
         try:
             archive_day = date.fromisoformat(archive_path.name[:10])
         except ValueError:
@@ -91,7 +105,7 @@ def last_capture_before(data_dir: Path, before: datetime) -> datetime | None:
     for archive_day, archive_path in sorted(dated_archives, reverse=True):
         if latest is not None and archive_day < latest.date():
             break
-        with tarfile.open(archive_path, "r|gz") as archive:
+        with tarfile.open(archive_path, "r|*") as archive:
             for member in archive:
                 snapshot_time = parse_snapshot_date(Path(member.name).name)
                 if (
@@ -114,13 +128,13 @@ def capture_dates_in_sources(data_dir: Path) -> set[date]:
         for path in find_snapshot_files(data_dir)
         if (snapshot_time := parse_snapshot_date(path.name)) is not None
     }
-    for archive_path in find_snapshot_archives(data_dir, data_dir / "processed_archives"):
+    for archive_path in find_snapshot_archives(data_dir):
         try:
             capture_dates.add(date.fromisoformat(archive_path.name[:10]))
             continue
         except ValueError:
             pass
-        with tarfile.open(archive_path, "r|gz") as archive:
+        with tarfile.open(archive_path, "r|*") as archive:
             for member in archive:
                 snapshot_time = parse_snapshot_date(Path(member.name).name)
                 if member.isfile() and snapshot_time is not None:
@@ -149,16 +163,10 @@ def find_snapshot_files(
         if snapshot_date_in_range(parse_snapshot_date(path.name), date_from, date_to)
     )
 
-def find_snapshot_archives(data_dir: Path, processed_archive_dir: Path) -> list[Path]:
-    """Recherche les archives non traitées en excluant le sous-dossier d'archivage."""
-    processed_archive_dir = processed_archive_dir.resolve()
-    archives = []
-    for path in data_dir.rglob("*.tar.gz"):
-        try:
-            path.resolve().relative_to(processed_archive_dir)
-        except ValueError:
-            archives.append(path)
-    return sorted(archives)
+def find_snapshot_archives(data_dir: Path) -> list[Path]:
+    """Archives d'instantanés à lire, y compris un ancien sous-dossier processed_archives/."""
+    return iter_archive_paths(data_dir)
+
 
 def iter_snapshot_documents(
     data_dir: Path,
@@ -189,7 +197,7 @@ def iter_snapshot_documents(
     json_files = find_snapshot_files(data_dir, date_from, date_to)
     archive_paths = [
         archive_path
-        for archive_path in find_snapshot_archives(data_dir, data_dir / "processed_archives")
+        for archive_path in find_snapshot_archives(data_dir)
         if archive_day_in_range(archive_path, date_from, date_to)
     ]
     heap = []
@@ -230,7 +238,7 @@ def iter_snapshot_documents(
 
         for archive_path in archive_paths:
             archive_streams[archive_path] = stack.enter_context(
-                tarfile.open(archive_path, "r|gz")
+                tarfile.open(archive_path, "r|*")
             )
             queue_next_member(archive_path)
 
@@ -265,7 +273,7 @@ def count_archived_snapshots(
     date_to: date | None = None,
 ) -> int:
     """Compte les instantanés horodatés sans extraire l'archive."""
-    with tarfile.open(archive_path, "r:gz") as archive:
+    with tarfile.open(archive_path, "r:*") as archive:
         return sum(
             1
             for member in archive.getmembers()
@@ -273,52 +281,13 @@ def count_archived_snapshots(
             and snapshot_date_in_range(parse_snapshot_date(Path(member.name).name), date_from, date_to)
         )
 
-def move_processed_archives(archives: Iterable[Path], destination_dir: Path) -> list[Path]:
-    """Déplace les archives sans écraser un fichier existant et restaure en cas d'échec."""
-    archive_paths = list(archives)
-    if not archive_paths:
-        return []
-
-    destination_dir.mkdir(parents=True, exist_ok=True)
-    destinations = []
-    reserved = set()
-    for archive_path in archive_paths:
-        destination = destination_dir / archive_path.name
-        suffix = ".tar.gz"
-        base_name = archive_path.name[:-len(suffix)]
-        counter = 1
-        while destination.exists() or destination in reserved:
-            destination = destination_dir / f"{base_name}.{counter}{suffix}"
-            counter += 1
-        destinations.append(destination)
-        reserved.add(destination)
-
-    moved = []
-    try:
-        for source, destination in zip(archive_paths, destinations):
-            source.rename(destination)
-            moved.append((source, destination))
-    except OSError:
-        for source, destination in reversed(moved):
-            try:
-                destination.rename(source)
-            except OSError as rollback_error:
-                print(
-                    f"⚠ Impossible de restaurer {source} après l'échec du déplacement : "
-                    f"{rollback_error}",
-                    file=sys.stderr,
-                )
-        raise
-
-    return destinations
-
 def iter_snapshots(
     data_dir: Path,
     archive_snapshot_counts: dict[Path, int] | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
 ) -> Iterator[dict]:
-    """Lit les instantanés JSON horodatés du disque et des archives tar.gz."""
+    """Lit les instantanés JSON horodatés du disque et des archives (xz ou gzip)."""
     snapshots_count = 0
     json_files = find_snapshot_files(data_dir, date_from, date_to)
     archive_snapshot_counts = archive_snapshot_counts or {}
@@ -363,7 +332,7 @@ def iter_snapshots(
 
     for archive_path in archive_files:
         try:
-            with tarfile.open(archive_path, "r:gz") as archive:
+            with tarfile.open(archive_path, "r:*") as archive:
                 for member in archive.getmembers():
                     if not member.isfile():
                         continue

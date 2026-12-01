@@ -55,7 +55,6 @@ from scripts.aggregation.sources import (
     find_snapshot_files,
     iter_snapshot_documents,
     last_capture_before,
-    move_processed_archives,
     service_dates_for_capture_dates,
 )
 from scripts.aggregation.store import deduplicate_passages_on_disk  # noqa: E402
@@ -143,11 +142,10 @@ def export_json(
 
 
 def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
-    processed_archive_dir = args.input_dir / "processed_archives"
-    archives = find_snapshot_archives(args.input_dir, processed_archive_dir)
+    archives = find_snapshot_archives(args.input_dir)
     json_files = find_snapshot_files(args.input_dir)
     if not json_files and not archives:
-        print("❌ Aucun instantané JSON ou archive .tar.gz trouvé.", file=sys.stderr)
+        print("❌ Aucun instantané JSON ni archive trouvé.", file=sys.stderr)
         return 1
 
     alerts = None
@@ -167,7 +165,6 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
             f"{args.service_date_from or 'début'} → {args.service_date_to or 'fin'}"
         )
 
-    processed_archives = set()
     requested_from = args.service_date or args.service_date_from
     requested_to = args.service_date or args.service_date_to
     user_date_filter = bool(requested_from or requested_to)
@@ -179,7 +176,7 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
         print(
             "⚠ Aucune version du GTFS ne couvre "
             + ", ".join(day.isoformat() for day in uncovered_dates)
-            + " : ces dates ne sont pas traitées et les archives restent en place.",
+            + " : ces dates ne sont pas traitées.",
             file=sys.stderr,
         )
 
@@ -193,7 +190,6 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
             args.input_dir, capture_date_from, capture_date_to, failure_times.append
         ):
             if member_name is not None:
-                processed_archives.add(source_path)
                 label = f"{source_path}:{member_name}"
             else:
                 label = str(source_path)
@@ -323,37 +319,6 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
             print(f"✓ Alertes archivées dans {archive_path}")
         except Exception as error:
             print(f"⚠ Erreur lors de l'archivage des alertes : {error}", file=sys.stderr)
-
-    if processed_archives:
-        if uncovered_dates:
-            print("⚠ Des dates n'ont pas de GTFS : les archives sont conservées dans le répertoire source.")
-        elif args.line or user_date_filter:
-            active_filters = []
-            if args.line:
-                active_filters.append(f"ligne {args.line}")
-            if args.service_date:
-                active_filters.append(f"date de service {args.service_date.isoformat()}")
-            elif args.service_date_from or args.service_date_to:
-                active_filters.append(
-                    "dates de service "
-                    f"{args.service_date_from or 'début'} → {args.service_date_to or 'fin'}"
-                )
-            print(
-                f"⚠ Filtre(s) {' et '.join(active_filters)} actif(s) : "
-                "les archives sont conservées dans le répertoire source."
-            )
-        else:
-            try:
-                moved_archives = move_processed_archives(
-                    sorted(processed_archives), processed_archive_dir
-                )
-                print(f"✓ {len(moved_archives)} archive(s) déplacée(s) dans {processed_archive_dir}")
-            except OSError as error:
-                print(
-                    f"❌ Les imports ont réussi, mais les archives n'ont pas pu être déplacées : {error}",
-                    file=sys.stderr,
-                )
-                return 1
 
     print(
         f"Pipeline terminé : {result['snapshots_count']} instantanés, "
@@ -497,7 +462,7 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=PROJECT_ROOT / "data",
         help=(
-            "Répertoire source des instantanés JSON et archives .tar.gz "
+            "Répertoire source des instantanés JSON et archives (.tar.xz ou .tar.gz) "
             "(alias historique: --data-dir; défaut: data)"
         ),
     )
@@ -680,21 +645,17 @@ def _run_export(args, gtfs, gtfs_username, gtfs_password) -> int:
             "   Intervalle des instantanés : "
             f"{args.date_from or 'début'} → {args.date_to or 'fin'}"
         )
-    processed_archive_dir = args.input_dir / "processed_archives"
     try:
         json_files = find_snapshot_files(args.input_dir, args.date_from, args.date_to)
         archive_snapshot_counts = {}
-        for archive_path in find_snapshot_archives(args.input_dir, processed_archive_dir):
+        for archive_path in find_snapshot_archives(args.input_dir):
             snapshot_count = count_archived_snapshots(
                 archive_path, args.date_from, args.date_to
             )
             if snapshot_count:
                 archive_snapshot_counts[archive_path] = snapshot_count
             else:
-                print(
-                    f"  ⚠ Aucun instantané correspondant à l'intervalle dans {archive_path}; "
-                    "archive conservée"
-                )
+                print(f"  ⚠ Aucun instantané correspondant à l'intervalle dans {archive_path}")
     except (OSError, tarfile.TarError, EOFError) as error:
         print(f"❌ Impossible de lire les archives de données : {error}", file=sys.stderr)
         return 1
@@ -849,31 +810,6 @@ def _run_export(args, gtfs, gtfs_username, gtfs_password) -> int:
     # Étape 8: Export
     print("\nÉTAPE 7 : Export JSON")
     export_json(stats_list, args.output, source_window, service_alerts_list, trip_journeys)
-
-    if archive_snapshot_counts:
-        if args.line or args.date_from is not None or args.date_to is not None:
-            active_filters = []
-            if args.line:
-                active_filters.append("--line")
-            if args.date_from is not None or args.date_to is not None:
-                active_filters.append("--date-from/--date-to")
-            print(
-                "⚠ Archives conservées dans le répertoire source : les filtres "
-                f"{' et '.join(active_filters)} ne traitent qu'une partie des données."
-            )
-        else:
-            try:
-                moved_archives = move_processed_archives(
-                    archive_snapshot_counts,
-                    processed_archive_dir,
-                )
-                print(f"✓ {len(moved_archives)} archive(s) déplacée(s) dans {processed_archive_dir}")
-            except OSError as error:
-                print(
-                    f"❌ L'agrégat est écrit, mais les archives n'ont pas pu être déplacées : {error}",
-                    file=sys.stderr,
-                )
-                return 1
 
     print("\n" + "="*70)
     print("Flux de transformation résumé :")

@@ -22,10 +22,10 @@ class ArchiveCompletedDaysTests(unittest.TestCase):
 
             archives = archive_completed_days(output_dir, date(2026, 11, 20))
 
-            self.assertEqual(archives, [output_dir / "2026-11-19.tar.gz"])
+            self.assertEqual(archives, [output_dir / "2026-11-19.tar.xz"])
             self.assertFalse(yesterday.exists())
             self.assertTrue(today.exists())
-            with tarfile.open(archives[0], "r:gz") as archive:
+            with tarfile.open(archives[0], "r:xz") as archive:
                 self.assertEqual(archive.extractfile(yesterday.name).read(), b'{"values":[1]}')
 
     def test_recovers_cleanup_when_archive_already_exists(self):
@@ -39,6 +39,18 @@ class ArchiveCompletedDaysTests(unittest.TestCase):
 
             self.assertEqual(archive_completed_days(output_dir, date(2026, 11, 20)), [])
             self.assertFalse(snapshot.exists())
+
+    def test_existing_gzip_archive_is_still_recognised(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+            snapshot = output_dir / "20261119T235900.000000Z.json"
+            snapshot.write_bytes(b'{"values":[1]}')
+            with tarfile.open(output_dir / "2026-11-19.tar.gz", "w:gz") as archive:
+                archive.add(snapshot, arcname=snapshot.name)
+
+            self.assertEqual(archive_completed_days(output_dir, date(2026, 11, 20)), [])
+            self.assertFalse(snapshot.exists())
+            self.assertFalse((output_dir / "2026-11-19.tar.xz").exists())
 
     def test_snapshot_write_leaves_no_partial_json(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -61,7 +73,7 @@ class ArchiveCompletedDaysTests(unittest.TestCase):
             archives = archive_completed_days(output_dir, date(2026, 11, 20))
 
             self.assertFalse(marker.exists())
-            with tarfile.open(archives[0], "r:gz") as archive:
+            with tarfile.open(archives[0], "r:xz") as archive:
                 self.assertEqual(archive.extractfile(marker.name).read(), b"HTTP 503")
 
 

@@ -19,10 +19,10 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
 ## Prochaines étapes
 
 1. **Déployer sur le serveur** : `make install`, `sudo bash deployment/install.sh` (fuseau du serveur : Europe/Paris), puis suivre la première agrégation (`journalctl -u tcl-aggregate.service`).
-2. **Recalculer l’historique** : les journées importées avant le 01/12/2026 utilisent les anciens calculs (retards, journée 03:01 → 03:00). Vérifier la couverture du GTFS (`make gtfs-list`), puis relancer `make pipeline` sur les dates concernées (`--input-dir …/processed_archives` pour les archives déjà déplacées).
+2. **Recalculer l’historique** : les journées importées avant le 01/12/2026 utilisent les anciens calculs (retards, journée 03:01 → 03:00). Vérifier la couverture du GTFS (`make gtfs-list`), puis relancer `make pipeline` sur **toute la plage** de dates d’un coup (les courses de 00:00 à 03:00 changent de date de service ; un ancien sous-dossier `processed_archives/` est relu sur place).
 3. **Suivre la couverture des retards** avec `make diagnose` sur les nouvelles journées (référence au 01/12/2026 : départ 69 % des courses, arrivée 64 %, durée 62 %). Hypothèses tranchées le 01/12/2026 : `T` = horaire théorique ; la disparition d’un passage ne date pas son passage réel.
    - l’identifiant `n` des alertes est-il stable d’un appel à l’autre (clé primaire de `service_alerts`) ?
-4. **Mesurer la compression des archives** sur une vraie journée (`zcat AAAA-MM-JJ.tar.gz | xz -6 -T0 | wc -c`) et passer en `.tar.xz` si le gain est net.
+4. **Recompresser les anciennes archives `.tar.gz` en `.tar.xz`** si la place manque (les nouvelles le sont depuis le 01/12/2026 : environ 50 Mo par jour au lieu de 257 Mo).
 5. **Améliorations envisagées pour les coupures et données manquantes** :
    - afficher les lignes sans aucune observation d’une journée (départs GTFS prévus en gris), pour qu’une journée muette ne disparaisse pas de la grille ;
    - signaler les captures anormalement pauvres (flux dégradé) pour ne pas les confondre avec des lignes sans données.
@@ -86,5 +86,5 @@ En V2, construire la séquence d’arrêts à partir des arrêts réellement des
 
 ## Évolutions envisagées de la collecte
 
-- **Format d’archive** : `.tar.xz` si la mesure sur données réelles le justifie (voir étape 4); éventuellement un `.jsonl` journalier en ajout continu, plus robuste à un arrêt brutal.
+- **Format d’archive** : éventuellement un `.jsonl` journalier en ajout continu, plus robuste à un arrêt brutal que les JSON individuels.
 - **Identifiant de véhicule** : absent des trois sources actuelles. Il faudrait un flux de positions (GTFS-RT `VehiclePositions` ou équivalent) s’il est publié par data.grandlyon.com.
