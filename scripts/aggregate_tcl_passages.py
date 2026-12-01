@@ -34,7 +34,7 @@ if __package__ in (None, ""):
 
 from scripts.env_files import load_env_files
 from scripts.alerts_loader import (
-    archive_alerts,
+    AlertBook,
     extract_service_alerts,
     get_perturbations_for_line,
     load_alerts,
@@ -129,14 +129,18 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
         print("❌ Aucun instantané JSON ni archive trouvé.", file=sys.stderr)
         return 1
 
-    alerts = None
+    # Alertes : relevés archivés par la collecte pendant la période lue, complétés
+    # par le flux actuel (utile pour les journées antérieures aux relevés).
+    alert_book = AlertBook()
+    alerts = alert_book.alerts
     if gtfs_username and gtfs_password:
-        print("Chargement des alertes trafic (optionnel)...")
-        alerts = load_alerts(username=gtfs_username, password=gtfs_password)
-        if alerts:
-            print(f"  ✓ {summarize_alerts(alerts)['active_count']} alertes actives")
+        print("Chargement des alertes trafic actuelles...")
+        live_alerts = load_alerts(username=gtfs_username, password=gtfs_password)
+        if live_alerts:
+            alert_book.add(datetime.now(timezone.utc).replace(tzinfo=None), live_alerts, from_snapshot=False)
+            print(f"  ✓ {summarize_alerts(live_alerts)['active_count']} alertes actives")
     else:
-        print("⚠ Alertes non chargées (identifiants Grand Lyon ou module manquant)")
+        print("⚠ Alertes actuelles non chargées (identifiants Grand Lyon absents)")
 
     if args.service_date:
         print(f"Filtre : date de service GTFS {args.service_date.isoformat()}")
@@ -168,7 +172,7 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
                 f"{capture_date_from or 'début'} → {capture_date_to or 'fin'}"
             )
         for snapshot_time, source_path, member_name, passages in iter_snapshot_documents(
-            args.input_dir, capture_date_from, capture_date_to, failure_times.append
+            args.input_dir, capture_date_from, capture_date_to, failure_times.append, alert_book.add
         ):
             if member_name is not None:
                 label = f"{source_path}:{member_name}"
@@ -294,12 +298,7 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
             return 1
         print("⚠ Aucune statistique importée pour ces dates (collecte absente ?).", file=sys.stderr)
 
-    if alerts:
-        try:
-            archive_path = archive_alerts(alerts, PROJECT_ROOT / "data" / "alerts_archive")
-            print(f"✓ Alertes archivées dans {archive_path}")
-        except Exception as error:
-            print(f"⚠ Erreur lors de l'archivage des alertes : {error}", file=sys.stderr)
+    print(f"Alertes : {alert_book.snapshot_count} relevé(s) archivé(s) lu(s), {len(alerts)} alerte(s) connue(s).")
 
     print(
         f"Pipeline terminé : {result['snapshots_count']} instantanés, "
@@ -654,11 +653,12 @@ def _run_export(args, gtfs, gtfs_username, gtfs_password) -> int:
             f"{args.date_from or 'début'} → {args.date_to or 'fin'}"
         )
     aggregation_started = time.perf_counter()
+    alert_book = AlertBook()
 
     def source_passages() -> Iterator[dict]:
         snapshots_read = 0
         for snapshot_time, source_path, member_name, passages in iter_snapshot_documents(
-            args.input_dir, args.date_from, args.date_to
+            args.input_dir, args.date_from, args.date_to, on_alerts=alert_book.add
         ):
             snapshots_read += 1
             if snapshots_read == 1 or snapshots_read % 100 == 0:
@@ -729,27 +729,26 @@ def _run_export(args, gtfs, gtfs_username, gtfs_password) -> int:
         ],
     }
 
-    # Étape 3 : Charger les alertes (optionnel)
-    alerts = None
-    print("\nÉTAPE 3 : Chargement des alertes trafic (optionnel)")
+    # Étape 3 : Alertes (relevés archivés lus avec les captures, plus le flux actuel)
+    print("\nÉTAPE 3 : Alertes trafic")
+    print(f"  {alert_book.snapshot_count} relevé(s) d'alertes archivé(s) lu(s)")
     if gtfs_username and gtfs_password:
-        alerts = load_alerts(username=gtfs_username, password=gtfs_password)
-        if alerts:
-            summary = summarize_alerts(alerts)
-            print(f"  ✓ {summary['active_count']} alertes actives")
-            # Afficher les alertes pour les lignes analysées
-            if args.line:
-                lines_to_check = [args.line]
-            else:
-                lines_to_check = list(set(s["line_id"] for s in stats_list))
-            for line_id in lines_to_check:
-                perturbations = get_perturbations_for_line(alerts, line_id)
-                if perturbations:
-                    print(f"  ⚠ {line_id} : {len(perturbations)} perturbation(s)")
-                    for p in perturbations[:2]:
-                        print(f"     • {p.get('titre', '')}")
+        live_alerts = load_alerts(username=gtfs_username, password=gtfs_password)
+        if live_alerts:
+            alert_book.add(datetime.now(timezone.utc).replace(tzinfo=None), live_alerts, from_snapshot=False)
+    alerts = alert_book.alerts
+    if alerts:
+        print(f"  ✓ {len(alerts)} alerte(s) connue(s)")
+        # Perturbations encore en cours pour les lignes analysées
+        lines_to_check = [args.line] if args.line else sorted({s["line_id"] for s in stats_list})
+        for line_id in lines_to_check:
+            perturbations = get_perturbations_for_line(alerts, line_id)
+            if perturbations:
+                print(f"  ⚠ {line_id} : {len(perturbations)} perturbation(s)")
+                for p in perturbations[:2]:
+                    print(f"     • {p.get('titre', '')}")
     else:
-        print("  ⚠ Alertes non disponibles (identifiants ou module manquant)")
+        print("  ⚠ Aucune alerte disponible (ni relevé archivé, ni identifiants pour le flux actuel)")
     print()
 
     # Étape 4 : Annoter les créneaux avec les alertes
@@ -778,15 +777,6 @@ def _run_export(args, gtfs, gtfs_username, gtfs_password) -> int:
         print(f"\nÉTAPE 6 : {len(service_alerts_list)} alerte(s) pour service_alerts")
     else:
         print("\nÉTAPE 6 : Aucune alerte extraite pour service_alerts")
-
-    # Étape 7 : Archiver les alertes
-    if alerts:
-        alerts_dir = PROJECT_ROOT / "data" / "alerts_archive"
-        try:
-            archive_path = archive_alerts(alerts, alerts_dir)
-            print(f"  ✓ Alertes archivées dans {archive_path}")
-        except Exception as e:
-            print(f"  ⚠ Erreur lors de l'archivage : {e}")
 
     # Étape 8: Export
     print("\nÉTAPE 7 : Export JSON")

@@ -21,7 +21,7 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
 1. **Déployer sur le serveur** : `make install`, `sudo bash deployment/install.sh` (fuseau du serveur : Europe/Paris), puis suivre la première agrégation (`journalctl -u tcl-aggregate.service`).
 2. **Recalculer l’historique** : les journées importées avant le 01/12/2026 utilisent les anciens calculs (retards, journée 03:01 → 03:00). Vérifier la couverture du GTFS (`make gtfs-list`), puis relancer `make pipeline` sur **toute la plage** de dates d’un coup (les courses de 00:00 à 03:00 changent de date de service ; un ancien sous-dossier `processed_archives/` est relu sur place).
 3. **Suivre la couverture des retards** avec `make diagnose` sur les nouvelles journées (référence au 01/12/2026 : départ 69 % des courses, arrivée 64 %, durée 62 %). Hypothèses tranchées le 01/12/2026 : `T` = horaire théorique ; la disparition d’un passage ne date pas son passage réel.
-   - l’identifiant `n` des alertes est-il stable d’un appel à l’autre (clé primaire de `service_alerts`) ?
+   - l’identifiant `n` des alertes est-il stable d’un appel à l’autre (clé primaire de `service_alerts`) ? Les relevés `.alerts.json` archivés par la collecte depuis le 01/12/2026 permettent de le vérifier.
 4. **Recompresser les anciennes archives `.tar.gz` en `.tar.xz`** si la place manque (les nouvelles le sont depuis le 01/12/2026 : environ 50 Mo par jour au lieu de 257 Mo).
 5. **Améliorations envisagées pour les coupures et données manquantes** :
    - afficher les lignes sans aucune observation d’une journée (départs GTFS prévus en gris), pour qu’une journée muette ne disparaisse pas de la grille ;
@@ -46,6 +46,8 @@ La couleur de la grille reflète le retard estimé à l’arrivée (`end_delay_s
 Une date de service est le jour civil du départ prévu (00:00 → 23:59, Europe/Paris), choisi le 01/12/2026 à la place de la coupure 03:01 → 03:00 : avec une collecte 24 h/24, la grille suit l’ordre naturel des heures, au prix d’une nuit coupée à minuit. Une journée n’est importée qu’après l’arrivée de sa dernière course plus 2 h 10 de marge.
 
 ## V2 — Vue détaillée inter-arrêt
+
+**Plan d’implémentation détaillé, étape par étape : [`doc/plan-v2.md`](doc/plan-v2.md).** Les éléments ci-dessous en donnent le contexte.
 
 **Objectif** : depuis une course listée dans le popover V1, afficher son déroulé arrêt par arrêt et la dérive de retard sur chaque tronçon.
 

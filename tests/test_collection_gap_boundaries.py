@@ -159,6 +159,33 @@ class ArchiveFormatTests(unittest.TestCase):
         self.assertEqual(ids, ["20261119T120000.000000Z", "20261120T120000.000000Z"])
         self.assertEqual(len(captures), 2)
 
+    def test_alerts_snapshots_are_reported_but_are_not_captures(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_dir = Path(temporary_directory)
+            with tarfile.open(data_dir / "2026-11-20.tar.xz", "w:xz") as archive:
+                for name, content in (
+                    ("20261120T120000.000000Z.alerts.json", {"values": [{"n": 1}]}),
+                    ("20261120T120000.000000Z.json", {"values": [{"id": "capture"}]}),
+                ):
+                    body = json.dumps(content).encode("utf-8")
+                    member = tarfile.TarInfo(name)
+                    member.size = len(body)
+                    archive.addfile(member, io.BytesIO(body))
+            (data_dir / "20261121T080000.000000Z.alerts.json").write_text('{"values": [{"n": 2}]}')
+            reported = []
+
+            documents = list(iter_snapshot_documents(
+                data_dir, on_alerts=lambda captured_at, alerts: reported.append((captured_at, alerts)),
+            ))
+            captures, _ = scan_capture_times(data_dir)
+
+        self.assertEqual(len(documents), 1)
+        self.assertEqual(len(captures), 1)
+        self.assertEqual(
+            sorted((captured_at.isoformat(), alerts[0]["n"]) for captured_at, alerts in reported),
+            [("2026-11-20T12:00:00", 1), ("2026-11-21T08:00:00", 2)],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

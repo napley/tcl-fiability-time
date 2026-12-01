@@ -17,9 +17,11 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 try:
+    from scripts.alerts_loader import load_alerts
     from scripts.env_files import load_env_files
     from scripts.snapshot_lock import snapshot_directory_lock
 except ImportError:  # lancement direct : python3 scripts/collect_tcl_passages.py
+    from alerts_loader import load_alerts
     from env_files import load_env_files
     from snapshot_lock import snapshot_directory_lock
 
@@ -39,6 +41,10 @@ SNAPSHOT_SUFFIX = ".json"
 # Un appel raté laisse une trace `<horodatage>.error` : la détection des coupures
 # distingue ainsi une API indisponible d'un serveur ou collecteur arrêté.
 FAILURE_MARKER_SUFFIX = ".error"
+# Relevés des alertes trafic, archivés avec les captures de la journée : l'agrégation
+# retrouve ainsi les alertes réellement publiées le jour traité, même terminées depuis.
+ALERTS_SUFFIX = ".alerts.json"
+DEFAULT_ALERTS_INTERVAL = 900
 # Archives quotidiennes en xz niveau 7 : 5 fois plus petites que gzip sur les
 # captures réelles (environ 50 Mo par jour au lieu de 257 Mo), avec environ
 # 190 Mo de mémoire pour la compression. Le niveau 9 ne gagne rien de plus.
@@ -48,7 +54,7 @@ LEGACY_ARCHIVE_SUFFIX = ".tar.gz"
 
 
 def _snapshot_date(path: Path) -> date | None:
-    for suffix in (SNAPSHOT_SUFFIX, FAILURE_MARKER_SUFFIX):
+    for suffix in (ALERTS_SUFFIX, SNAPSHOT_SUFFIX, FAILURE_MARKER_SUFFIX):
         try:
             return datetime.strptime(path.name, f"%Y%m%dT%H%M%S.%fZ{suffix}").date()
         except ValueError:
@@ -88,6 +94,26 @@ def write_snapshot(output_dir: Path, timestamp: datetime, body: bytes) -> Path:
     return _write_atomically(
         output_dir / timestamp.strftime(f"%Y%m%dT%H%M%S.%fZ{SNAPSHOT_SUFFIX}"), body
     )
+
+
+def write_alerts_snapshot(output_dir: Path, timestamp: datetime, alerts: list[dict]) -> Path:
+    """Écrit un relevé des alertes trafic de façon atomique."""
+    return _write_atomically(
+        output_dir / timestamp.strftime(f"%Y%m%dT%H%M%S.%fZ{ALERTS_SUFFIX}"),
+        json.dumps({"values": alerts}, ensure_ascii=False).encode("utf-8"),
+    )
+
+
+def collect_alerts(output_dir: Path, username: str, password: str) -> Path | None:
+    """Relève les alertes ; un échec n'interrompt jamais la collecte des passages."""
+    try:
+        alerts = load_alerts(username=username, password=password)
+    except (OSError, ValueError, HTTPException, TimeoutError) as error:
+        print(f"Échec du relevé des alertes : {type(error).__name__} : {error}", file=sys.stderr)
+        return None
+    if alerts is None:
+        return None
+    return write_alerts_snapshot(output_dir, datetime.now(timezone.utc), alerts)
 
 
 def write_failure_marker(output_dir: Path, timestamp: datetime, reason: str) -> Path:
@@ -157,7 +183,13 @@ def _archive_completed_days_unlocked(output_dir: Path, today: date) -> list[Path
     return created_archives
 
 
-def collect(output_dir: Path, interval: float, username: str, password: str) -> None:
+def collect(
+    output_dir: Path,
+    interval: float,
+    username: str,
+    password: str,
+    alerts_interval: float = DEFAULT_ALERTS_INTERVAL,
+) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     credentials = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
     request = Request(API_URL, headers={"Authorization": f"Basic {credentials}"})
@@ -165,6 +197,7 @@ def collect(output_dir: Path, interval: float, username: str, password: str) -> 
 
     archive_future: Future[list[Path]] | None = None
     last_archive_check = 0.0
+    last_alerts_check: float | None = None
     with ThreadPoolExecutor(max_workers=1) as archive_executor:
         while True:
             if archive_future is not None and archive_future.done():
@@ -216,6 +249,14 @@ def collect(output_dir: Path, interval: float, username: str, password: str) -> 
                 destination = write_snapshot(output_dir, timestamp, body)
                 print(f"{timestamp.isoformat()} — {len(body)} octets enregistrés dans {destination}")
 
+            if alerts_interval > 0 and (
+                last_alerts_check is None or time.monotonic() - last_alerts_check >= alerts_interval
+            ):
+                last_alerts_check = time.monotonic()
+                alerts_path = collect_alerts(output_dir, username, password)
+                if alerts_path is not None:
+                    print(f"Alertes enregistrées dans {alerts_path}")
+
             time.sleep(max(0, interval - (time.monotonic() - started_at)))
 
 
@@ -235,9 +276,18 @@ def main() -> None:
         default=120,
         help="intervalle entre deux collectes, en secondes (défaut : 120)",
     )
+    parser.add_argument(
+        "--alerts-interval",
+        type=float,
+        default=DEFAULT_ALERTS_INTERVAL,
+        help=f"intervalle entre deux relevés des alertes trafic, en secondes, 0 pour désactiver "
+             f"(défaut : {DEFAULT_ALERTS_INTERVAL})",
+    )
     args = parser.parse_args()
     if args.interval <= 0:
         parser.error("--interval doit être supérieur à zéro")
+    if args.alerts_interval < 0:
+        parser.error("--alerts-interval doit être positif ou nul")
 
     load_env_files()
     username = os.environ.get("GRANDLYON_API_USERNAME")
@@ -249,7 +299,7 @@ def main() -> None:
         )
 
     try:
-        collect(args.output_dir, args.interval, username, password)
+        collect(args.output_dir, args.interval, username, password, args.alerts_interval)
     except KeyboardInterrupt:
         print("\nCollecte arrêtée.")
 

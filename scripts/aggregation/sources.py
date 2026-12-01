@@ -7,6 +7,7 @@ après traitement, la lecture par période n'ouvre que les jours utiles.
 import heapq
 import io
 import json
+import sys
 import tarfile
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack
@@ -14,6 +15,17 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from scripts.collection_gaps import FAILURE_MARKER_SUFFIX, parse_failure_time
+
+
+ALERTS_SUFFIX = ".alerts.json"
+
+
+def parse_alerts_snapshot_time(filename: str) -> datetime | None:
+    """Horodatage UTC (naïf) d'un relevé d'alertes `<horodatage>.alerts.json`."""
+    try:
+        return datetime.strptime(Path(filename).name, f"%Y%m%dT%H%M%S.%fZ{ALERTS_SUFFIX}")
+    except ValueError:
+        return None
 
 
 def parse_snapshot_date(filename: str) -> datetime | None:
@@ -173,12 +185,33 @@ def iter_snapshot_documents(
     date_from: date | None = None,
     date_to: date | None = None,
     on_failure_marker: Callable[[datetime], None] | None = None,
+    on_alerts: Callable[[datetime, list[dict]], None] | None = None,
 ) -> Iterator[tuple[datetime, Path, str | None, list[dict]]]:
     """Stream snapshot documents once, ordered by their UTC capture timestamp.
 
     `on_failure_marker` reçoit l'horodatage de chaque marqueur d'échec d'appel à
     l'API (`.error`) rencontré dans la période, fichiers ou membres d'archives.
+    `on_alerts` reçoit (horodatage UTC naïf, alertes) pour chaque relevé d'alertes
+    (`.alerts.json`) de la période. Ni les uns ni les autres ne sont des captures.
     """
+
+    def report_alerts(name: str, read_content: Callable[[], bytes]) -> None:
+        if on_alerts is None:
+            return
+        captured_at = parse_alerts_snapshot_time(name)
+        if captured_at is None or not snapshot_date_in_range(captured_at, date_from, date_to):
+            return
+        try:
+            values = json.loads(read_content()).get("values", [])
+        except (json.JSONDecodeError, AttributeError) as error:
+            print(f"⚠ Relevé d'alertes illisible ignoré ({name}) : {error}", file=sys.stderr)
+            return
+        on_alerts(captured_at, [alert for alert in values if isinstance(alert, dict)])
+
+    if on_alerts is not None:
+        for alerts_path in sorted(data_dir.rglob(f"*{ALERTS_SUFFIX}")):
+            if "alerts_archive" not in alerts_path.relative_to(data_dir).parts:
+                report_alerts(alerts_path.name, alerts_path.read_bytes)
 
     def report_failure(name: str) -> None:
         if on_failure_marker is None:
@@ -219,6 +252,11 @@ def iter_snapshot_documents(
             while member is not None:
                 if member.name.endswith(FAILURE_MARKER_SUFFIX):
                     report_failure(Path(member.name).name)
+                elif member.name.endswith(ALERTS_SUFFIX) and member.isfile():
+                    report_alerts(
+                        Path(member.name).name,
+                        lambda member=member: archive.extractfile(member).read(),
+                    )
                 snapshot_time = parse_snapshot_date(Path(member.name).name)
                 if member.isfile() and snapshot_date_in_range(snapshot_time, date_from, date_to):
                     last_snapshot_time = last_archive_times.get(archive_path)
