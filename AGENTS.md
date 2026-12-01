@@ -1,0 +1,23 @@
+# AGENTS.md — Consignes pour les agents
+
+Le fonctionnement complet du projet est décrit dans **[`README.md`](README.md)**, la référence unique : lisez-le avant de modifier le code. La suite du projet est dans [`ROADMAP.md`](ROADMAP.md) et le format réel des API dans [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md).
+
+## Pièges connus
+
+- **`delaipassage` est un temps d’attente, pas un retard.** Un retard se calcule toujours en comparant `heurepassage` à l’horaire GTFS.
+- **`type` = `T`** signifie probablement « horaire théorique » (hypothèse non confirmée) : ne pas l’utiliser comme estimation temps réel.
+- **`id`** est l’arrêt du passage, **`idtarretdestination`** le terminus de la course.
+- **Aucun identifiant de véhicule** dans les sources : ne pas en inventer.
+- **Arrivées inférées** par disparition du passage entre captures : ne jamais les présenter comme des mesures.
+- **Journée de service** : 03:01 → 03:00 le lendemain, heure de Paris ; les horaires GTFS dépassent 24:00 la nuit.
+- **Horodatages** : noms de fichiers en UTC, champs de l’API en heure de Paris sans fuseau.
+- **GTFS** : chaque date de service utilise la version en vigueur ce jour-là (`scripts/gtfs_versions.py`), jamais « le » GTFS courant par défaut.
+- **Coupures** : un trou entre captures n’est pas une ligne sans données, et inversement (voir la section « Coupures de collecte » du README).
+
+## Règles de travail
+
+- **Tests** : `make test` doit passer ; ajoutez des tests pour tout changement de calcul, avec des données au format réel. Côté frontend : `make frontend-check`.
+- **Isolation des tests** : ne lisez ni `data/` ni le `.env` réel (passez des dossiers temporaires, `--gtfs-dir`, et neutralisez `COLLECTION_PAUSE_UNTIL`).
+- **Documentation** : mettez à jour le README dans le même changement que le code ; ne recréez pas de document parallèle qui le recopie.
+- **Secrets** : ne lisez, n’affichez ni ne commitez `.env`, `/etc/tcl-collect/credentials` ou des identifiants Grand Lyon.
+- **Lancement des scripts** : `aggregate_tcl_passages.py` ajoute la racine du projet au `sys.path` pour importer `scripts.aggregation` ; les autres scripts gardent un import de repli sans préfixe `scripts.`.
