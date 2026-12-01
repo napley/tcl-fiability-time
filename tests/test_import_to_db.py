@@ -1,9 +1,16 @@
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from scripts.import_to_db import database_config, import_rows, validate_data
+from scripts.import_to_db import (
+    COLLECTION_GAP_UPSERT,
+    database_config,
+    import_collection_gaps,
+    import_rows,
+    validate_collection_gaps,
+    validate_data,
+)
 
 
 def sample_document():
@@ -59,6 +66,128 @@ def sample_document():
 
 
 class ImportValidationTests(unittest.TestCase):
+    def test_validates_timezone_aware_collection_gap(self):
+        records = [{
+            "gap_start_at": "2026-11-28T14:12:04.266570Z",
+            "gap_end_at": "2026-11-28T18:21:44.917776Z",
+            "duration_seconds": 14981,
+        }]
+
+        normalized = validate_collection_gaps(records)
+
+        self.assertEqual(len(normalized), 1)
+        self.assertEqual(normalized[0][0].isoformat(), "2026-11-28T14:12:04.266570+00:00")
+        self.assertEqual(normalized[0][1].isoformat(), "2026-11-28T18:21:44.917776+00:00")
+        self.assertEqual(normalized[0][2], 14981)
+
+    def test_rejects_naive_or_inconsistent_collection_gap(self):
+        record = {
+            "gap_start_at": "2026-11-28T14:12:00",
+            "gap_end_at": "2026-11-28T18:21:00Z",
+            "duration_seconds": 14940,
+        }
+        with self.assertRaisesRegex(ValueError, "timezone-aware"):
+            validate_collection_gaps([record])
+
+        record["gap_start_at"] = "2026-11-28T14:12:00Z"
+        record["duration_seconds"] = 1
+        with self.assertRaisesRegex(ValueError, "duration_seconds"):
+            validate_collection_gaps([record])
+
+    def test_collection_gaps_are_registered_with_idempotent_upsert(self):
+        statements = []
+        existing_gaps = []
+
+        class FakeCursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def execute(self, query, parameters=None):
+                statements.append((query, parameters))
+
+            def executemany(self, query, rows):
+                statements.append((query, list(rows)))
+
+            def fetchall(self):
+                return existing_gaps
+
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def cursor(self):
+                return FakeCursor()
+
+        fake_driver = SimpleNamespace(connect=lambda **_: FakeConnection())
+        records = [{
+            "gap_start_at": "2026-11-28T14:12:04.266570Z",
+            "gap_end_at": "2026-11-28T18:21:44.917776Z",
+            "duration_seconds": 14981,
+        }]
+
+        with patch.dict("sys.modules", {"psycopg": fake_driver}):
+            import_collection_gaps(records, {"host": "localhost"})
+
+        self.assertEqual(statements[-1][0], COLLECTION_GAP_UPSERT)
+        self.assertEqual(len(statements[-1][1]), 1)
+
+    def test_registration_removes_previously_stored_scheduled_pause_gap(self):
+        statements = []
+        existing_gaps = [(
+            datetime(2026, 11, 27, 23, 58, tzinfo=timezone.utc),
+            datetime(2026, 11, 28, 3, 32, tzinfo=timezone.utc),
+        )]
+
+        class FakeCursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def execute(self, query, parameters=None):
+                statements.append((query, parameters))
+
+            def executemany(self, query, rows):
+                statements.append((query, list(rows)))
+
+            def fetchall(self):
+                return existing_gaps
+
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def cursor(self):
+                return FakeCursor()
+
+        fake_driver = SimpleNamespace(connect=lambda **_: FakeConnection())
+        with patch.dict("sys.modules", {"psycopg": fake_driver}):
+            import_collection_gaps([], {"host": "localhost"})
+
+        deletes = [
+            (query, parameters)
+            for query, parameters in statements
+            if query.startswith("DELETE FROM collection_gaps")
+        ]
+        self.assertEqual(
+            deletes,
+            [(
+                "DELETE FROM collection_gaps WHERE gap_start_at = %s AND gap_end_at = %s",
+                existing_gaps[0],
+            )],
+        )
+        self.assertFalse(any(query == COLLECTION_GAP_UPSERT for query, _ in statements))
+
     def test_validates_and_normalizes_aggregator_document(self):
         stats, alerts, journeys = validate_data(sample_document())
 
@@ -124,6 +253,22 @@ class ImportValidationTests(unittest.TestCase):
         _, _, journeys = validate_data(document)
 
         self.assertIsNone(journeys[0][-1])
+        self.assertTrue(journeys[0][-2])
+
+    def test_accepts_planned_journey_without_observation(self):
+        document = sample_document()
+        document["trip_journeys"][0]["is_observed"] = False
+
+        _, _, journeys = validate_data(document)
+
+        self.assertFalse(journeys[0][-2])
+
+    def test_rejects_non_boolean_journey_observation_state(self):
+        document = sample_document()
+        document["trip_journeys"][0]["is_observed"] = "no"
+
+        with self.assertRaisesRegex(ValueError, "is_observed must be a boolean"):
+            validate_data(document)
 
     def test_rejects_inconsistent_trip_duration_delta(self):
         document = sample_document()
@@ -252,6 +397,57 @@ class ImportValidationTests(unittest.TestCase):
                 ("DELETE FROM hourly_line_stats WHERE service_date = %s AND line_id = %s", (date(2026, 11, 20), "T4")),
                 ("DELETE FROM trip_journeys WHERE service_date = %s AND line_id = %s", (date(2026, 11, 21), "T4")),
                 ("DELETE FROM hourly_line_stats WHERE service_date = %s AND line_id = %s", (date(2026, 11, 21), "T4")),
+            ],
+        )
+
+    def test_selected_service_date_deletes_all_old_line_scopes(self):
+        statements = []
+
+        class FakeCursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def execute(self, query, parameters=None):
+                statements.append((query, parameters))
+
+            def executemany(self, query, rows):
+                statements.append((query, list(rows)))
+
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def cursor(self):
+                return FakeCursor()
+
+        fake_driver = SimpleNamespace(
+            Error=Exception,
+            connect=lambda **_: FakeConnection(),
+        )
+
+        with patch.dict("sys.modules", {"psycopg": fake_driver}):
+            import_rows(
+                [],
+                [],
+                [],
+                {},
+                replace_scope=True,
+                replacement_scopes=[(date(2026, 11, 20), "T4")],
+                replace_service_dates=[date(2026, 11, 20)],
+            )
+
+        deletes = [(query, parameters) for query, parameters in statements if query.lstrip().startswith("DELETE")]
+        self.assertEqual(
+            deletes,
+            [
+                ("DELETE FROM trip_journeys WHERE service_date = %s", (date(2026, 11, 20),)),
+                ("DELETE FROM hourly_line_stats WHERE service_date = %s", (date(2026, 11, 20),)),
             ],
         )
 

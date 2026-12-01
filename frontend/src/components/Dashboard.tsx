@@ -273,11 +273,12 @@ export default function Dashboard() {
       ) : null}
 
       <div className="legend" aria-label="Légende des couleurs">
-        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#3b82f6' }} />Plus de 5 min gagnées</span>
-        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#22c55e' }} />Écart de durée entre −5 et +5 min</span>
-        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#f97316' }} />Durée allongée de plus de 5 à 15 min</span>
-        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#ef4444' }} />Durée allongée de plus de 15 min</span>
-        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#94a3b8' }} />Durée non estimable</span>
+        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#3b82f6' }} />Arrivée estimée avec plus de 5 min d’avance</span>
+        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#22c55e' }} />Arrivée estimée dans ±5 min</span>
+        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#f97316' }} />Arrivée estimée avec 5 à 15 min de retard</span>
+        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#ef4444' }} />Arrivée estimée avec plus de 15 min de retard</span>
+        <span className="legend-item"><span className="legend-swatch" style={{ backgroundColor: '#94a3b8' }} />Arrivée au terminus non estimable</span>
+        <span className="legend-item">Dans le popover, la durée totale est colorée selon son écart au GTFS.</span>
         <span className="legend-item">Largeur de la barre = courses par heure</span>
         <span>{alertCount} créneau(x) avec alerte</span>
       </div>

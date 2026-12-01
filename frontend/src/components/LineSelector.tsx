@@ -19,6 +19,7 @@ const LINE_GROUPS = [
   { id: 'metro', label: 'Métro' },
   { id: 'funicular', label: 'Funiculaire' },
   { id: 'replacement-bus', label: 'Bus relais' },
+  { id: 'full-moon', label: 'Pleine lune' },
   { id: 'other', label: 'Autres lignes' },
 ] as const;
 
@@ -29,10 +30,12 @@ function getLineGroupId(lineId: string): LineGroupId {
 
   if (/^C\d+$/.test(normalizedLineId)) return 'c-lines';
   if (/^TB\d+$/.test(normalizedLineId)) return 'tb-lines';
-  if (/^T\d+$/.test(normalizedLineId)) return 'tramway';
+  if (/^T[1-7]$/.test(normalizedLineId)) return 'tramway';
   if (/^[A-D]$/.test(normalizedLineId)) return 'metro';
   if (/^F\d+$/.test(normalizedLineId)) return 'funicular';
-  if (/^BR\d+$/.test(normalizedLineId)) return 'replacement-bus';
+  if (/^BR/.test(normalizedLineId)) return 'replacement-bus';
+  if (/^PL/.test(normalizedLineId)) return 'full-moon';
+  if (/^T\d+$/.test(normalizedLineId)) return 'bus';
   if (/^\d/.test(normalizedLineId)) return 'bus';
 
   return 'other';

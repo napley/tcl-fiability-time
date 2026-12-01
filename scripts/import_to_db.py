@@ -4,8 +4,13 @@ import math
 import os
 import re
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+
+try:
+    from scripts.collection_gaps import unpaused_gap_segments
+except ImportError:
+    from collection_gaps import unpaused_gap_segments
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -71,6 +76,7 @@ TRIP_JOURNEY_CREATE = """
         duration_delta_sec INTEGER,
         start_delay_sec INTEGER,
         end_delay_sec INTEGER,
+        is_observed BOOLEAN NOT NULL DEFAULT TRUE,
         PRIMARY KEY (service_date, line_id, direction_id, hour_slot, trip_id),
         CHECK (effective_duration_sec IS NULL OR scheduled_duration_sec IS NOT NULL),
         CHECK (
@@ -82,6 +88,10 @@ TRIP_JOURNEY_CREATE = """
 TRIP_JOURNEY_DEPARTURE_TIME_MIGRATION = """
     ALTER TABLE trip_journeys
     ADD COLUMN IF NOT EXISTS departure_time_sec INTEGER CHECK (departure_time_sec >= 0)
+"""
+TRIP_JOURNEY_OBSERVED_MIGRATION = """
+    ALTER TABLE trip_journeys
+    ADD COLUMN IF NOT EXISTS is_observed BOOLEAN NOT NULL DEFAULT TRUE
 """
 STATUS_COLOR_MIGRATION = """
     ALTER TABLE hourly_line_stats
@@ -98,12 +108,27 @@ TRIP_JOURNEY_INDEX = """
     CREATE INDEX IF NOT EXISTS idx_trip_journeys_lookup
     ON trip_journeys (line_id, service_date, hour_slot, direction_id)
 """
+COLLECTION_GAP_CREATE = """
+    CREATE TABLE IF NOT EXISTS collection_gaps (
+        gap_start_at TIMESTAMPTZ NOT NULL,
+        gap_end_at TIMESTAMPTZ NOT NULL,
+        duration_seconds INTEGER NOT NULL CHECK (duration_seconds > 0),
+        PRIMARY KEY (gap_start_at, gap_end_at),
+        CHECK (gap_end_at > gap_start_at)
+    )
+"""
+COLLECTION_GAP_UPSERT = """
+    INSERT INTO collection_gaps (gap_start_at, gap_end_at, duration_seconds)
+    VALUES (%s, %s, %s)
+    ON CONFLICT (gap_start_at, gap_end_at) DO UPDATE SET
+        duration_seconds = EXCLUDED.duration_seconds
+"""
 TRIP_JOURNEY_UPSERT = """
     INSERT INTO trip_journeys (
         service_date, line_id, direction_id, hour_slot, trip_id, vehicle_label,
         start_stop_id, end_stop_id, scheduled_duration_sec, effective_duration_sec,
-        duration_delta_sec, start_delay_sec, end_delay_sec, departure_time_sec
-    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        duration_delta_sec, start_delay_sec, end_delay_sec, is_observed, departure_time_sec
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     ON CONFLICT (service_date, line_id, direction_id, hour_slot, trip_id) DO UPDATE SET
         vehicle_label = EXCLUDED.vehicle_label,
         start_stop_id = EXCLUDED.start_stop_id,
@@ -113,8 +138,31 @@ TRIP_JOURNEY_UPSERT = """
         duration_delta_sec = EXCLUDED.duration_delta_sec,
         start_delay_sec = EXCLUDED.start_delay_sec,
         end_delay_sec = EXCLUDED.end_delay_sec,
+        is_observed = EXCLUDED.is_observed,
         departure_time_sec = EXCLUDED.departure_time_sec
 """
+
+
+def _remove_scheduled_pause_from_stored_gaps(cursor, threshold: timedelta) -> None:
+    cursor.execute("SELECT gap_start_at, gap_end_at FROM collection_gaps")
+    for gap_start_at, gap_end_at in cursor.fetchall():
+        gap_start_at = gap_start_at.astimezone(timezone.utc)
+        gap_end_at = gap_end_at.astimezone(timezone.utc)
+        segments = unpaused_gap_segments(gap_start_at, gap_end_at)
+        if segments == [(gap_start_at, gap_end_at)]:
+            continue
+
+        cursor.execute(
+            "DELETE FROM collection_gaps WHERE gap_start_at = %s AND gap_end_at = %s",
+            (gap_start_at, gap_end_at),
+        )
+        replacements = [
+            (start, end, round((end - start).total_seconds()))
+            for start, end in segments
+            if end - start > threshold
+        ]
+        if replacements:
+            cursor.executemany(COLLECTION_GAP_UPSERT, replacements)
 
 
 def _required_string(record, field, location):
@@ -315,6 +363,9 @@ def _validate_trip_journeys(records):
         duration_delta_sec = _optional_integer(record, "duration_delta_sec", location)
         start_delay_sec = _optional_integer(record, "start_delay_sec", location)
         end_delay_sec = _optional_integer(record, "end_delay_sec", location)
+        is_observed = record.get("is_observed", True)
+        if not isinstance(is_observed, bool):
+            raise ValueError(f"{location}.is_observed must be a boolean")
         departure_time_sec = _optional_integer(record, "departure_time_sec", location, 0)
         if effective_duration_sec is None:
             if duration_delta_sec is not None:
@@ -341,6 +392,7 @@ def _validate_trip_journeys(records):
             duration_delta_sec,
             start_delay_sec,
             end_delay_sec,
+            is_observed,
             departure_time_sec,
         ))
 
@@ -356,6 +408,46 @@ def validate_data(data):
     alerts = _validate_alerts(data.get("service_alerts", []))
     trip_journeys = _validate_trip_journeys(data.get("trip_journeys", []))
     return stats, alerts, trip_journeys
+
+
+def validate_collection_gaps(records):
+    if not isinstance(records, list):
+        raise ValueError("collection_gaps must be a list")
+
+    normalized = []
+    seen = set()
+    for index, record in enumerate(records):
+        location = f"collection_gaps[{index}]"
+        if not isinstance(record, dict):
+            raise ValueError(f"{location} must be an object")
+
+        parsed_times = []
+        for field in ("gap_start_at", "gap_end_at"):
+            value = record.get(field)
+            try:
+                parsed = value if isinstance(value, datetime) else datetime.fromisoformat(
+                    value.replace("Z", "+00:00") if isinstance(value, str) else ""
+                )
+            except ValueError as error:
+                raise ValueError(f"{location}.{field} must be a timezone-aware ISO datetime") from error
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                raise ValueError(f"{location}.{field} must be a timezone-aware ISO datetime")
+            parsed_times.append(parsed.astimezone(timezone.utc))
+
+        gap_start_at, gap_end_at = parsed_times
+        if gap_end_at <= gap_start_at:
+            raise ValueError(f"{location}.gap_end_at must be later than gap_start_at")
+        duration_seconds = record.get("duration_seconds")
+        expected_duration = round((gap_end_at - gap_start_at).total_seconds())
+        if type(duration_seconds) is not int or duration_seconds != expected_duration:
+            raise ValueError(f"{location}.duration_seconds must match the capture interval")
+
+        key = (gap_start_at, gap_end_at)
+        if key in seen:
+            raise ValueError(f"{location} duplicates a collection gap")
+        seen.add(key)
+        normalized.append((gap_start_at, gap_end_at, duration_seconds))
+    return normalized
 
 
 def _read_env_file(path):
@@ -399,6 +491,8 @@ def import_rows(
     config,
     replace_scope=False,
     replacement_scopes=None,
+    collection_gaps=None,
+    replace_service_dates=None,
 ):
     try:
         import psycopg
@@ -415,28 +509,69 @@ def import_rows(
                 cursor.execute(STATUS_COLOR_MIGRATION)
                 cursor.execute(TRIP_JOURNEY_CREATE)
                 cursor.execute(TRIP_JOURNEY_DEPARTURE_TIME_MIGRATION)
+                cursor.execute(TRIP_JOURNEY_OBSERVED_MIGRATION)
                 cursor.execute(TRIP_JOURNEY_INDEX)
+                cursor.execute(COLLECTION_GAP_CREATE)
+                if collection_gaps is not None:
+                    _remove_scheduled_pause_from_stored_gaps(
+                        cursor, timedelta(minutes=5)
+                    )
                 if replace_scope:
-                    scopes = replacement_scopes
-                    if scopes is None:
-                        scopes = {(row[0], row[1]) for row in stats}
-                    for service_date, line_id in sorted(scopes):
-                        cursor.execute(
-                            "DELETE FROM trip_journeys WHERE service_date = %s AND line_id = %s",
-                            (service_date, line_id),
-                        )
-                        cursor.execute(
-                            "DELETE FROM hourly_line_stats WHERE service_date = %s AND line_id = %s",
-                            (service_date, line_id),
-                        )
+                    if replace_service_dates is not None:
+                        for service_date in sorted(set(replace_service_dates)):
+                            cursor.execute(
+                                "DELETE FROM trip_journeys WHERE service_date = %s",
+                                (service_date,),
+                            )
+                            cursor.execute(
+                                "DELETE FROM hourly_line_stats WHERE service_date = %s",
+                                (service_date,),
+                            )
+                    else:
+                        scopes = replacement_scopes
+                        if scopes is None:
+                            scopes = {(row[0], row[1]) for row in stats}
+                        for service_date, line_id in sorted(scopes):
+                            cursor.execute(
+                                "DELETE FROM trip_journeys WHERE service_date = %s AND line_id = %s",
+                                (service_date, line_id),
+                            )
+                            cursor.execute(
+                                "DELETE FROM hourly_line_stats WHERE service_date = %s AND line_id = %s",
+                                (service_date, line_id),
+                            )
                 if stats:
                     cursor.executemany(STAT_UPSERT, stats)
                 if alerts:
                     cursor.executemany(ALERT_UPSERT, alerts)
                 if trip_journeys:
                     cursor.executemany(TRIP_JOURNEY_UPSERT, trip_journeys)
+                if collection_gaps:
+                    cursor.executemany(COLLECTION_GAP_UPSERT, collection_gaps)
     except (psycopg.Error, OSError) as error:
         raise RuntimeError(f"PostgreSQL import failed: {error}") from error
+
+
+def import_collection_gaps(records, config, threshold=timedelta(minutes=5)):
+    normalized = validate_collection_gaps(records)
+
+    try:
+        import psycopg
+    except ImportError as error:
+        raise RuntimeError(
+            "PostgreSQL driver missing; install dependencies with "
+            "`python3 -m pip install -r requirements.txt`"
+        ) from error
+
+    try:
+        with psycopg.connect(**config) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(COLLECTION_GAP_CREATE)
+                _remove_scheduled_pause_from_stored_gaps(cursor, threshold)
+                if normalized:
+                    cursor.executemany(COLLECTION_GAP_UPSERT, normalized)
+    except (psycopg.Error, OSError) as error:
+        raise RuntimeError(f"PostgreSQL collection-gap import failed: {error}") from error
 
 def main():
     parser = argparse.ArgumentParser(description="Import aggregated JSON data into PostgreSQL")
@@ -466,6 +601,7 @@ def main():
         with args.file.open("r", encoding="utf-8") as f:
             data = json.load(f)
         stats, alerts, trip_journeys = validate_data(data)
+        collection_gaps = validate_collection_gaps(data.get("collection_gaps", []))
         source_window = data.get("source_window", {})
         if not isinstance(source_window, dict):
             raise ValueError("source_window must be an object when provided")
@@ -493,6 +629,7 @@ def main():
             database_config(),
             replace_scope=replace_scope,
             replacement_scopes=replacement_scopes,
+            collection_gaps=collection_gaps,
         )
     except (OSError, json.JSONDecodeError, ValueError, RuntimeError) as error:
         print(f"Import failed: {error}", file=sys.stderr)
@@ -500,7 +637,8 @@ def main():
 
     print(
         f"Imported {len(stats)} hourly statistics, {len(alerts)} service alerts and "
-        f"{len(trip_journeys)} trip journeys from {args.file}"
+        f"{len(trip_journeys)} trip journeys and "
+        f"{len(collection_gaps)} collection gaps from {args.file}"
     )
     if replace_scope:
         print("Replaced existing statistics and journeys in the imported date/line scopes")

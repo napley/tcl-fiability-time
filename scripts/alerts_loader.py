@@ -30,7 +30,7 @@ Champs retournés par alerte :
 import base64
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -333,10 +333,12 @@ def extract_service_alerts(
             except ValueError:
                 pass
 
-        # Vérifier si l'alerte chevauche la service_date
+        # A service date runs from 03:01 to 03:00 the following day.
         debut_str = alert.get("debut", "")
-        day_start = datetime.strptime(f"{service_date} 00:00:00", "%Y-%m-%d %H:%M:%S")
-        day_end = datetime.strptime(f"{service_date} 23:59:59", "%Y-%m-%d %H:%M:%S")
+        day_start = datetime.strptime(
+            f"{service_date} 03:01:00", "%Y-%m-%d %H:%M:%S"
+        )
+        day_end = day_start + timedelta(days=1) - timedelta(minutes=1)
 
         overlaps_day = True
         if debut_str and fin_str:

@@ -17,6 +17,7 @@ Usage :
 """
 
 import argparse
+import heapq
 import io
 import json
 import os
@@ -28,8 +29,8 @@ import tempfile
 import time
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
-from datetime import date, datetime, timedelta, timezone
+from contextlib import ExitStack, contextmanager
+from datetime import date, datetime, time as datetime_time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -37,6 +38,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MAX_TERMINAL_UPDATE_AGE = timedelta(minutes=10)
 MAX_TERMINAL_UPDATE_FUTURE_SKEW = timedelta(minutes=2)
 PARIS_TIMEZONE = ZoneInfo("Europe/Paris")
+SERVICE_DAY_START_SECONDS = 3 * 3600 + 60
 
 # Charger les variables d'environnement depuis .env (si présent)
 def _load_env() -> None:
@@ -51,7 +53,7 @@ def _load_env() -> None:
                 key, _, value = line.partition("=")
                 key = key.strip()
                 value = value.strip().strip("\"'")
-                if key and key not in os.environ:
+                if key and key != "DB_HOST" and key not in os.environ:
                     os.environ[key] = value
 
 
@@ -68,6 +70,11 @@ except ImportError:
     except ImportError:
         load_gtfs = None
         get_active_service_ids = None
+
+try:
+    from scripts.collection_gaps import detect_capture_gaps
+except ImportError:
+    from collection_gaps import detect_capture_gaps
 
 # Import du module Alertes (optionnel)
 try:
@@ -157,9 +164,10 @@ def find_snapshot_files(
     date_from: date | None = None,
     date_to: date | None = None,
 ) -> list[Path]:
-    """Find raw snapshot JSON files recursively, excluding aggregate exports."""
+    """Find raw passage snapshots recursively, excluding alert archives."""
     return sorted(
         path for path in data_dir.rglob("*.json")
+        if "alerts_archive" not in path.relative_to(data_dir).parts
         if snapshot_date_in_range(parse_snapshot_date(path.name), date_from, date_to)
     )
 
@@ -174,6 +182,80 @@ def find_snapshot_archives(data_dir: Path, processed_archive_dir: Path) -> list[
         except ValueError:
             archives.append(path)
     return sorted(archives)
+
+
+def iter_snapshot_documents(
+    data_dir: Path,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> Iterator[tuple[datetime, Path, str | None, list[dict]]]:
+    """Stream snapshot documents once, ordered by their UTC capture timestamp."""
+    json_files = find_snapshot_files(data_dir, date_from, date_to)
+    archive_paths = find_snapshot_archives(data_dir, data_dir / "processed_archives")
+    heap = []
+    sequence = 0
+
+    for json_path in json_files:
+        snapshot_time = parse_snapshot_date(json_path.name)
+        heapq.heappush(heap, (snapshot_time, sequence, "json", json_path, None))
+        sequence += 1
+
+    with ExitStack() as stack:
+        archive_streams = {}
+        last_archive_times = {}
+
+        def queue_next_member(archive_path: Path) -> None:
+            nonlocal sequence
+            archive = archive_streams[archive_path]
+            member = archive.next()
+            while member is not None:
+                snapshot_time = parse_snapshot_date(Path(member.name).name)
+                if member.isfile() and snapshot_date_in_range(snapshot_time, date_from, date_to):
+                    last_snapshot_time = last_archive_times.get(archive_path)
+                    if last_snapshot_time and snapshot_time < last_snapshot_time:
+                        raise ValueError(
+                            f"Les instantanés ne sont pas chronologiques dans {archive_path}; "
+                            "recréez l'archive dans l'ordre des noms horodatés."
+                        )
+                    last_archive_times[archive_path] = snapshot_time
+                    heapq.heappush(
+                        heap,
+                        (snapshot_time, sequence, "archive", archive_path, member),
+                    )
+                    sequence += 1
+                    return
+                member = archive.next()
+
+        for archive_path in archive_paths:
+            archive_streams[archive_path] = stack.enter_context(
+                tarfile.open(archive_path, "r|gz")
+            )
+            queue_next_member(archive_path)
+
+        while heap:
+            snapshot_time, _, source_type, source_path, member = heapq.heappop(heap)
+            if source_type == "json":
+                try:
+                    with source_path.open("r", encoding="utf-8") as source:
+                        data = json.load(source)
+                except (json.JSONDecodeError, OSError) as error:
+                    raise ValueError(f"Impossible de lire l'instantané {source_path}: {error}") from error
+            else:
+                archive = archive_streams[source_path]
+                snapshot_file = archive.extractfile(member)
+                if snapshot_file is None:
+                    raise ValueError(f"Impossible de lire {member.name} dans {source_path}")
+                with snapshot_file:
+                    data = json.loads(snapshot_file.read().decode("utf-8"))
+
+            if not isinstance(data, dict) or not isinstance(data.get("values"), list):
+                raise ValueError(f"Format d'instantané invalide : {source_path}")
+            passages = [passage for passage in data["values"] if isinstance(passage, dict)]
+            member_name = None if source_type == "json" else member.name
+            yield snapshot_time, source_path, member_name, passages
+
+            if source_type == "archive":
+                queue_next_member(source_path)
 
 
 def count_archived_snapshots(
@@ -385,6 +467,112 @@ class DeduplicatedPassageStore:
                 yield json.loads(journey_payload)
 
 
+PASSAGE_UPSERT_SQL = """
+    INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (service_date, line_id, direction_id, trip_id, stop_id, passage_time)
+    DO UPDATE SET
+        snapshot_time = CASE
+            WHEN excluded.snapshot_time > passages.snapshot_time
+            THEN excluded.snapshot_time ELSE passages.snapshot_time
+        END,
+        payload = CASE
+            WHEN excluded.snapshot_time > passages.snapshot_time
+            THEN excluded.payload ELSE passages.payload
+        END,
+        journey_snapshot_time = CASE
+            WHEN excluded.journey_payload IS NOT NULL
+                AND excluded.journey_snapshot_time > passages.journey_snapshot_time
+            THEN excluded.journey_snapshot_time ELSE passages.journey_snapshot_time
+        END,
+        journey_payload = CASE
+            WHEN excluded.journey_payload IS NOT NULL
+                AND excluded.journey_snapshot_time > passages.journey_snapshot_time
+            THEN excluded.journey_payload ELSE passages.journey_payload
+        END
+"""
+PASSAGE_PAYLOAD_FIELDS = (
+    "ligne", "direction", "coursetheorique", "id", "idtarretdestination",
+    "heurepassage", "delaipassage", "last_update_fme", "vehicle_id",
+    "vehicleid", "idvehicule", "numvehicule", "vehicule",
+)
+
+
+class DailyPassageBucket:
+    """Temporary on-disk deduplication store for one GTFS service date."""
+
+    def __init__(self, service_date: str, work_dir: Path):
+        descriptor, database_path = tempfile.mkstemp(
+            prefix=f".aggregation-{service_date}-", suffix=".sqlite", dir=work_dir
+        )
+        os.close(descriptor)
+        self.service_date = service_date
+        self.database_path = Path(database_path)
+        self.connection = sqlite3.connect(database_path)
+        self.raw_passages_count = 0
+        self.batch = []
+        self.connection.execute("PRAGMA journal_mode = OFF")
+        self.connection.execute("PRAGMA synchronous = OFF")
+        self.connection.execute("PRAGMA temp_store = FILE")
+        self.connection.execute("PRAGMA cache_size = -32768")
+        self.connection.execute(
+            """
+            CREATE TABLE passages (
+                service_date TEXT NOT NULL,
+                line_id TEXT NOT NULL,
+                direction_id TEXT NOT NULL,
+                trip_id TEXT NOT NULL,
+                stop_id TEXT NOT NULL,
+                passage_time TEXT NOT NULL,
+                snapshot_time TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                journey_snapshot_time TEXT NOT NULL,
+                journey_payload TEXT,
+                PRIMARY KEY (service_date, line_id, direction_id, trip_id, stop_id, passage_time)
+            ) WITHOUT ROWID
+            """
+        )
+
+    def add(self, passage: dict) -> None:
+        self.raw_passages_count += 1
+        line_id = str(passage.get("ligne", "")).strip()
+        direction_id = str(passage.get("direction", "")).strip()
+        trip_id = str(passage.get("coursetheorique", "")).strip()
+        stop_id = str(passage.get("id") or passage.get("idtarretdestination", "")).strip()
+        passage_time = str(passage.get("heurepassage", "")).strip()
+        snapshot_time = _parse_passage_datetime(passage.get("_snapshot_time"))
+        snapshot_rank = snapshot_time.isoformat(timespec="microseconds") if snapshot_time else ""
+        payload = {field: passage.get(field) for field in PASSAGE_PAYLOAD_FIELDS if field in passage}
+        payload["_snapshot_time"] = snapshot_rank or None
+        journey_payload = None if not _is_usable_journey_observation(payload) else json.dumps(
+            payload, ensure_ascii=False, separators=(",", ":")
+        )
+        self.batch.append((
+            self.service_date,
+            line_id,
+            direction_id,
+            trip_id,
+            stop_id,
+            passage_time,
+            snapshot_rank,
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+            snapshot_rank if journey_payload is not None else "",
+            journey_payload,
+        ))
+        if len(self.batch) >= 5000:
+            self.flush()
+
+    def flush(self) -> None:
+        if not self.batch:
+            return
+        self.connection.executemany(PASSAGE_UPSERT_SQL, self.batch)
+        self.connection.commit()
+        self.batch.clear()
+
+    def close(self) -> None:
+        self.connection.close()
+        self.database_path.unlink(missing_ok=True)
+
+
 @contextmanager
 def deduplicate_passages_on_disk(
     snapshots: Iterable[dict],
@@ -587,17 +775,93 @@ def _is_usable_journey_observation(passage: dict) -> bool:
     )
 
 
-def _service_date_for_passage(passage_time: datetime, departure_time_sec: int | None) -> str:
-    day_offset = departure_time_sec // 86400 if departure_time_sec is not None else 0
-    if departure_time_sec is not None:
-        passage_seconds = (
-            passage_time.hour * 3600
-            + passage_time.minute * 60
-            + passage_time.second
+def _operational_service_date(calendar_date: date, departure_time_sec: int) -> str:
+    departure_datetime = datetime.combine(calendar_date, datetime_time.min) + timedelta(
+        seconds=departure_time_sec
+    )
+    departure_seconds = (
+        departure_datetime.hour * 3600
+        + departure_datetime.minute * 60
+        + departure_datetime.second
+    )
+    if departure_seconds < SERVICE_DAY_START_SECONDS:
+        departure_datetime -= timedelta(days=1)
+    return departure_datetime.date().isoformat()
+
+
+def _calendar_date_for_operational_service_date(
+    service_date: str, departure_time_sec: int
+) -> date:
+    day_offset, clock_seconds = divmod(departure_time_sec, 86400)
+    early_departure_offset = int(clock_seconds < SERVICE_DAY_START_SECONDS)
+    return date.fromisoformat(service_date) - timedelta(
+        days=day_offset - early_departure_offset
+    )
+
+
+def _calendar_service_date_for_passage(
+    passage_time: datetime,
+    departure_time_sec: int | None,
+    arrival_time_sec: int | None = None,
+) -> date:
+    if departure_time_sec is None:
+        return passage_time.date()
+
+    approximate_date = passage_time.date() - timedelta(
+        days=departure_time_sec // 86400
+    )
+    candidate_dates = (
+        approximate_date + timedelta(days=offset)
+        for offset in (-1, 0, 1)
+    )
+    arrival_time_sec = (
+        arrival_time_sec
+        if isinstance(arrival_time_sec, int) and arrival_time_sec >= departure_time_sec
+        else departure_time_sec
+    )
+
+    def distance_from_scheduled_trip(calendar_date: date) -> tuple[float, float, date]:
+        midnight = datetime.combine(calendar_date, datetime_time.min)
+        scheduled_departure = midnight + timedelta(seconds=departure_time_sec)
+        scheduled_arrival = midnight + timedelta(seconds=arrival_time_sec)
+        if passage_time < scheduled_departure:
+            distance = (scheduled_departure - passage_time).total_seconds()
+        elif passage_time > scheduled_arrival:
+            distance = (passage_time - scheduled_arrival).total_seconds()
+        else:
+            distance = 0
+        return (
+            distance,
+            abs((passage_time - scheduled_departure).total_seconds()),
+            calendar_date,
         )
-        if passage_seconds < departure_time_sec % 86400:
-            day_offset += 1
-    return (passage_time.date() - timedelta(days=day_offset)).isoformat()
+
+    return min(candidate_dates, key=distance_from_scheduled_trip)
+
+
+def _operational_service_date_for_datetime(passage_time: datetime) -> str:
+    passage_seconds = (
+        passage_time.hour * 3600
+        + passage_time.minute * 60
+        + passage_time.second
+    )
+    return (passage_time.date() - timedelta(
+        days=int(passage_seconds < SERVICE_DAY_START_SECONDS)
+    )).isoformat()
+
+
+def _service_date_for_passage(
+    passage_time: datetime,
+    departure_time_sec: int | None,
+    arrival_time_sec: int | None = None,
+) -> str:
+    if departure_time_sec is None:
+        return _operational_service_date_for_datetime(passage_time)
+
+    calendar_date = _calendar_service_date_for_passage(
+        passage_time, departure_time_sec, arrival_time_sec
+    )
+    return _operational_service_date(calendar_date, departure_time_sec)
 
 
 def _normalize_gtfs_trip_id(trip_id: str) -> str:
@@ -646,6 +910,14 @@ def _trip_schedule_for(gtfs: dict | None, trip_id: str, line_id: str) -> dict | 
     return next(iter(unique_schedules.values())) if len(unique_schedules) == 1 else None
 
 
+def _schedule_direction_id(gtfs: dict, schedule: dict) -> str:
+    terminal = gtfs.get("stops", {}).get(schedule.get("last_stop_id"), {})
+    return (
+        str(terminal.get("stop_name", "")).strip()
+        or str(schedule.get("direction_id", "")).strip()
+    )
+
+
 def _vehicle_label(passage: dict, trip_id: str) -> str:
     for field in ("vehicle_id", "vehicleid", "idvehicule", "numvehicule", "vehicule"):
         value = passage.get(field)
@@ -661,8 +933,12 @@ def _passage_delay_sec(passage: dict) -> int | None:
     return parse_delay(delay_text)
 
 
-def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list[dict]:
-    """Build per-course end-to-end duration summaries when both terminal observations exist."""
+def aggregate_trip_journeys(
+    passages: Iterable[dict],
+    gtfs: dict | None,
+    terminal_disappearance_times: dict[tuple[str, str, str, str], datetime] | None = None,
+) -> list[dict]:
+    """Build per-course summaries using terminal disappearance times for arrivals."""
     journeys: dict[tuple[str, str, str, str], dict] = {}
 
     for passage in passages:
@@ -678,8 +954,24 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
         is_start = schedule is not None and stop_id == schedule.get("first_stop_id")
         is_end = schedule is not None and stop_id == schedule.get("last_stop_id")
         departure_time_sec = schedule.get("departure_time_sec") if schedule else None
-        service_date = _service_date_for_passage(passage_time, departure_time_sec)
-        key = (service_date, line_id, direction_id, trip_id)
+        arrival_time_sec = schedule.get("arrival_time_sec") if schedule else None
+        calendar_service_date = _calendar_service_date_for_passage(
+            passage_time, departure_time_sec, arrival_time_sec
+        )
+        service_date = (
+            _operational_service_date(calendar_service_date, departure_time_sec)
+            if departure_time_sec is not None
+            else _operational_service_date_for_datetime(passage_time)
+        )
+        scheduled_trip_id = (
+            str(schedule.get("trip_id") or _normalize_gtfs_trip_id(trip_id)).strip()
+            if schedule else trip_id
+        )
+        journey_direction = (
+            _schedule_direction_id(gtfs, schedule) or direction_id
+            if schedule else direction_id
+        )
+        key = (service_date, line_id, journey_direction, scheduled_trip_id)
 
         hour_slot = (
             (departure_time_sec // 3600) % 24
@@ -690,10 +982,10 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
         journey = journeys.setdefault(key, {
             "service_date": service_date,
             "line_id": line_id,
-            "direction_id": direction_id,
+            "direction_id": journey_direction,
             "hour_slot": hour_slot,
-            "trip_id": trip_id,
-            "vehicle_label": _vehicle_label(passage, trip_id),
+            "trip_id": scheduled_trip_id,
+            "vehicle_label": _vehicle_label(passage, scheduled_trip_id),
             "departure_time_sec": departure_time_sec,
             "start_stop_id": schedule.get("first_stop_id") if schedule else None,
             "end_stop_id": schedule.get("last_stop_id") if schedule else None,
@@ -702,8 +994,8 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
             "duration_delta_sec": None,
             "start_delay_sec": None,
             "end_delay_sec": None,
+            "is_observed": True,
             "_start_observation": None,
-            "_end_observation": None,
         })
 
         observed_vehicle = _vehicle_label(passage, "")
@@ -716,6 +1008,8 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
             continue
 
         endpoint = "start" if is_start else "end"
+        if endpoint == "end":
+            continue
         endpoint_delay = _passage_delay_sec(passage)
         observation_time = _terminal_observation_time(passage)
         if endpoint_delay is None or observation_time is None:
@@ -729,10 +1023,32 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
     for journey in journeys.values():
         schedule = _trip_schedule_for(gtfs, journey["trip_id"], journey["line_id"])
         if schedule:
-            for endpoint in ("start", "end"):
-                observation = journey[f"_{endpoint}_observation"]
-                if observation is not None:
-                    journey[f"{endpoint}_delay_sec"] = observation[1]
+            start_observation = journey["_start_observation"]
+            if start_observation is not None:
+                journey["start_delay_sec"] = start_observation[1]
+
+            disappearance_key = (
+                journey["service_date"],
+                journey["line_id"],
+                journey["direction_id"],
+                journey["trip_id"],
+            )
+            disappeared_at = (terminal_disappearance_times or {}).get(disappearance_key)
+            arrival_time_sec = schedule.get("arrival_time_sec")
+            if disappeared_at is not None and arrival_time_sec is not None:
+                calendar_service_date = _calendar_date_for_operational_service_date(
+                    journey["service_date"], int(schedule["departure_time_sec"])
+                )
+                scheduled_arrival = _gtfs_service_time_utc(
+                    calendar_service_date.isoformat(), int(arrival_time_sec)
+                )
+                if disappeared_at.tzinfo is None:
+                    disappeared_at = disappeared_at.replace(tzinfo=PARIS_TIMEZONE).astimezone(
+                        timezone.utc
+                    )
+                journey["end_delay_sec"] = round(
+                    (disappeared_at - scheduled_arrival).total_seconds()
+                )
 
             start_delay = journey["start_delay_sec"]
             end_delay = journey["end_delay_sec"]
@@ -744,14 +1060,14 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
                     journey["duration_delta_sec"] = effective_duration - planned_duration
 
         journey.pop("_start_observation")
-        journey.pop("_end_observation")
         results.append(journey)
 
     return sorted(results, key=lambda journey: (
         journey["service_date"],
         journey["line_id"],
-        journey["direction_id"],
         journey["hour_slot"],
+        journey["departure_time_sec"] if journey["departure_time_sec"] is not None else -1,
+        journey["direction_id"],
         journey["trip_id"],
     ))
 
@@ -762,6 +1078,7 @@ def aggregate_by_hour(
     gtfs: dict | None = None,
     raw_passages_count: int | None = None,
     already_deduplicated: bool = False,
+    terminal_disappearance_times: dict[tuple[str, str, str, str], datetime] | None = None,
 ) -> tuple[list[dict], dict, list[dict]]:
     """
     Agrège les passages par (ligne, direction, heure de départ théorique).
@@ -811,8 +1128,9 @@ def aggregate_by_hour(
             continue
 
         raw_service_date = passage_time.date().isoformat()
+        operational_service_date = _operational_service_date_for_datetime(passage_time)
         if not direction_id or not trip_id:
-            source_scopes.add((raw_service_date, line_id))
+            source_scopes.add((operational_service_date, line_id))
             continue
         course_key = (raw_service_date, line_id, direction_id, trip_id)
         schedule_key = (line_id, trip_id)
@@ -822,7 +1140,11 @@ def aggregate_by_hour(
         departure_time_sec = schedule.get("departure_time_sec") if schedule else None
 
         if departure_time_sec is not None:
-            service_date = _service_date_for_passage(passage_time, departure_time_sec)
+            service_date = _service_date_for_passage(
+                passage_time,
+                departure_time_sec,
+                schedule.get("arrival_time_sec") if schedule else None,
+            )
             assignments[course_key] = {
                 "service_date": service_date,
                 "hour_slot": (departure_time_sec // 3600) % 24,
@@ -834,7 +1156,7 @@ def aggregate_by_hour(
             current = assignments.get(course_key)
             if current is None or passage_time < current["first_observation"]:
                 assignments[course_key] = {
-                    "service_date": raw_service_date,
+                    "service_date": operational_service_date,
                     "hour_slot": passage_time.hour,
                     "schedule": None,
                     "first_observation": passage_time,
@@ -881,7 +1203,7 @@ def aggregate_by_hour(
         course_key = (passage_time.date().isoformat(), line_id, direction, trip_id)
         assignment = assignments.get(course_key)
         if assignment is None:
-            service_date = passage_time.date().isoformat()
+            service_date = _operational_service_date_for_datetime(passage_time)
             hour_slot = passage_time.hour
             fallback_count += 1
         else:
@@ -944,16 +1266,13 @@ def aggregate_by_hour(
         stats_list.append(stat)
 
     scheduled_counts = defaultdict(int)
+    scheduled_journeys = {}
     if gtfs and get_active_service_ids is not None:
         scoped_dates_by_line = defaultdict(set)
         for service_date, line_id in source_scopes:
             scoped_dates_by_line[line_id].add(service_date)
-        active_services_by_date = {
-            service_date: get_active_service_ids(gtfs, service_date)
-            for service_dates in scoped_dates_by_line.values()
-            for service_date in service_dates
-        }
-        for schedule in gtfs.get("trip_schedules", {}).values():
+        active_services_by_date = {}
+        for trip_id, schedule in gtfs.get("trip_schedules", {}).items():
             route = gtfs.get("routes", {}).get(schedule.get("route_id"), {})
             line_id = str(route.get("route_short_name", "")).strip()
             service_dates = scoped_dates_by_line.get(line_id)
@@ -963,16 +1282,39 @@ def aggregate_by_hour(
             departure_time_sec = schedule.get("departure_time_sec")
             if not isinstance(departure_time_sec, int) or departure_time_sec < 0:
                 continue
-            terminal = gtfs.get("stops", {}).get(schedule.get("last_stop_id"), {})
-            direction = str(terminal.get("stop_name", "")).strip()
-            if not direction:
-                direction = str(schedule.get("direction_id", "")).strip()
+            direction = _schedule_direction_id(gtfs, schedule)
             if not direction:
                 continue
             hour_slot = (departure_time_sec // 3600) % 24
             for service_date in service_dates:
-                if service_id in active_services_by_date[service_date]:
-                    scheduled_counts[(service_date, line_id, direction, hour_slot)] += 1
+                calendar_date = _calendar_date_for_operational_service_date(
+                    service_date, departure_time_sec
+                )
+                calendar_date_key = calendar_date.isoformat()
+                if calendar_date_key not in active_services_by_date:
+                    active_services_by_date[calendar_date_key] = get_active_service_ids(
+                        gtfs, calendar_date
+                    )
+                if service_id not in active_services_by_date[calendar_date_key]:
+                    continue
+                scheduled_counts[(service_date, line_id, direction, hour_slot)] += 1
+                scheduled_journeys[(service_date, line_id, trip_id)] = {
+                    "service_date": service_date,
+                    "line_id": line_id,
+                    "direction_id": direction,
+                    "hour_slot": hour_slot,
+                    "trip_id": trip_id,
+                    "vehicle_label": trip_id,
+                    "departure_time_sec": departure_time_sec,
+                    "start_stop_id": schedule.get("first_stop_id"),
+                    "end_stop_id": schedule.get("last_stop_id"),
+                    "scheduled_duration_sec": schedule.get("scheduled_duration_sec"),
+                    "effective_duration_sec": None,
+                    "duration_delta_sec": None,
+                    "start_delay_sec": None,
+                    "end_delay_sec": None,
+                    "is_observed": False,
+                }
 
     stats_by_key = {
         (stat["service_date"], stat["line_id"], stat["direction_id"], stat["hour_slot"]): stat
@@ -1022,17 +1364,35 @@ def aggregate_by_hour(
         and str(passage.get("ligne", "")).strip()
         and str(passage.get("direction", "")).strip()
     )
-    trip_journeys = aggregate_trip_journeys(journey_passages, gtfs)
-    trip_journeys = [
-        journey for journey in trip_journeys
-        if (
-            journey["service_date"],
-            journey["line_id"],
-            journey["direction_id"],
-            journey["hour_slot"],
-            journey["trip_id"],
-        ) in counted_trip_keys
-    ]
+    trip_journeys = aggregate_trip_journeys(
+        journey_passages,
+        gtfs,
+        terminal_disappearance_times=terminal_disappearance_times,
+    )
+    trip_journeys_by_key = dict(scheduled_journeys)
+    for journey in trip_journeys:
+        key = (journey["service_date"], journey["line_id"], journey["trip_id"])
+        scheduled_journey = trip_journeys_by_key.get(key)
+        if scheduled_journey is None:
+            trip_journeys_by_key[key] = journey
+            continue
+        for field in (
+            "vehicle_label",
+            "effective_duration_sec",
+            "duration_delta_sec",
+            "start_delay_sec",
+            "end_delay_sec",
+        ):
+            scheduled_journey[field] = journey[field]
+        scheduled_journey["is_observed"] = True
+    trip_journeys = sorted(trip_journeys_by_key.values(), key=lambda journey: (
+        journey["service_date"],
+        journey["line_id"],
+        journey["hour_slot"],
+        journey["departure_time_sec"] if journey["departure_time_sec"] is not None else -1,
+        journey["direction_id"],
+        journey["trip_id"],
+    ))
     duration_deltas_by_stat = defaultdict(list)
     for journey in trip_journeys:
         if journey["duration_delta_sec"] is not None:
@@ -1088,19 +1448,27 @@ def annotate_stats_with_alerts(
         return
 
     for stat in stats_list:
-        stat_reference_date = reference_date
-        if stat_reference_date is None:
-            stat_reference_date = datetime.strptime(
-                f"{stat['service_date']} {stat['hour_slot']:02d}:00:00",
-                "%Y-%m-%d %H:%M:%S",
+        operational_date = date.fromisoformat(stat["service_date"])
+        hour_slot = stat["hour_slot"]
+        calendar_dates = [operational_date]
+        if hour_slot < 3:
+            calendar_dates = [operational_date + timedelta(days=1)]
+        elif hour_slot == 3:
+            calendar_dates.append(operational_date + timedelta(days=1))
+
+        overlapping = []
+        for calendar_date in calendar_dates:
+            slot_start = datetime.combine(
+                calendar_date, datetime_time(hour_slot)
             )
-        overlapping = check_alert_overlap(
-            alerts,
-            stat["service_date"],
-            stat["line_id"],
-            stat["hour_slot"],
-            stat_reference_date,
-        )
+            overlapping.extend(check_alert_overlap(
+                alerts,
+                calendar_date.isoformat(),
+                stat["line_id"],
+                hour_slot,
+                reference_date or slot_start,
+            ))
+        overlapping = list({str(alert.get("n", id(alert))): alert for alert in overlapping}.values())
 
         if overlapping:
             stat["has_alert"] = True
@@ -1113,6 +1481,551 @@ def annotate_stats_with_alerts(
                 stat["alert_label"] = f"{len(overlapping)} alerte(s) active(s)"
 
 
+def _service_date_for_observation(
+    passage: dict,
+    gtfs: dict,
+    trip_schedule_cache: dict[tuple[str, str], dict | None],
+) -> str | None:
+    passage_time = _parse_passage_datetime(passage.get("heurepassage"))
+    line_id = str(passage.get("ligne", "")).strip()
+    if passage_time is None or not line_id:
+        return None
+
+    trip_id = str(passage.get("coursetheorique", "")).strip()
+    schedule_key = (line_id, trip_id)
+    if schedule_key not in trip_schedule_cache:
+        trip_schedule_cache[schedule_key] = _trip_schedule_for(gtfs, trip_id, line_id)
+    schedule = trip_schedule_cache[schedule_key]
+    departure_time_sec = schedule.get("departure_time_sec") if schedule else None
+    return _service_date_for_passage(
+        passage_time,
+        departure_time_sec,
+        schedule.get("arrival_time_sec") if schedule else None,
+    )
+
+
+def _latest_gtfs_service_time(gtfs: dict, service_date: str | None = None) -> int:
+    service_times = []
+    operating_midnight = (
+        datetime.combine(date.fromisoformat(service_date), datetime_time.min)
+        if service_date
+        else None
+    )
+    active_services_by_date = {}
+    calendar_defined = bool(gtfs.get("calendar") or gtfs.get("calendar_dates"))
+    for schedule in gtfs.get("trip_schedules", {}).values():
+        departure_time_sec = schedule.get("departure_time_sec")
+        if not isinstance(departure_time_sec, int) or departure_time_sec < 0:
+            continue
+
+        calendar_date = (
+            _calendar_date_for_operational_service_date(service_date, departure_time_sec)
+            if service_date
+            else None
+        )
+        if calendar_date is not None and get_active_service_ids is not None:
+            calendar_date_key = calendar_date.isoformat()
+            if calendar_date_key not in active_services_by_date:
+                active_services_by_date[calendar_date_key] = get_active_service_ids(
+                    gtfs, calendar_date
+                )
+            if calendar_defined and schedule.get("service_id") not in active_services_by_date[
+                calendar_date_key
+            ]:
+                continue
+
+        service_time = schedule.get("arrival_time_sec")
+        if not isinstance(service_time, int):
+            service_time = departure_time_sec
+        if service_time < 0:
+            continue
+        if operating_midnight is None:
+            service_times.append(service_time)
+        else:
+            service_midnight = datetime.combine(calendar_date, datetime_time.min)
+            service_times.append(
+                int((service_midnight + timedelta(seconds=service_time) - operating_midnight)
+                    .total_seconds())
+            )
+    if not service_times:
+        raise ValueError("Le GTFS ne contient aucun horaire exploitable pour fermer les lots journaliers")
+    return max(service_times)
+
+
+def _service_date_close_time(service_date: str, latest_service_time: int, close_buffer: timedelta):
+    local_midnight = datetime.combine(
+        date.fromisoformat(service_date), datetime_time.min, tzinfo=PARIS_TIMEZONE
+    )
+    return local_midnight + timedelta(seconds=latest_service_time) + close_buffer
+
+
+def _capture_time_in_paris(snapshot_time: datetime) -> datetime:
+    if snapshot_time.tzinfo is None:
+        snapshot_time = snapshot_time.replace(tzinfo=timezone.utc)
+    return snapshot_time.astimezone(PARIS_TIMEZONE)
+
+
+def _gtfs_service_time_utc(service_date: str, time_seconds: int) -> datetime:
+    local_midnight = datetime.combine(
+        date.fromisoformat(service_date), datetime_time.min, tzinfo=PARIS_TIMEZONE
+    )
+    return (local_midnight + timedelta(seconds=time_seconds)).astimezone(timezone.utc)
+
+
+class TerminalDisappearanceTracker:
+    """Infer terminal arrival when an endpoint passage disappears between captures."""
+
+    def __init__(
+        self,
+        gtfs: dict,
+        max_snapshot_gap: timedelta,
+        line_filter: str | None = None,
+        service_date_filter: str | None = None,
+        service_date_from_filter: str | None = None,
+        service_date_to_filter: str | None = None,
+    ):
+        self.gtfs = gtfs
+        self.max_snapshot_gap = max_snapshot_gap
+        self.line_filter = line_filter
+        self.service_date_filter = service_date_filter
+        self.service_date_from_filter = service_date_from_filter
+        self.service_date_to_filter = service_date_to_filter
+        self.previous_snapshot_time: datetime | None = None
+        self.last_seen: dict[tuple[str, str, str, str], tuple[datetime, datetime]] = {}
+        self.pending_disappearances: dict[
+            tuple[str, str, str, str], tuple[datetime, datetime]
+        ] = {}
+        self.disappearance_times: dict[tuple[str, str, str, str], datetime] = {}
+        self.trip_schedule_cache: dict[tuple[str, str], dict | None] = {}
+
+    def _terminal_sightings(self, passages: list[dict]) -> dict[tuple[str, str, str, str], datetime]:
+        sightings = {}
+        for passage in passages:
+            if not isinstance(passage, dict):
+                continue
+            line_id = str(passage.get("ligne", "")).strip()
+            trip_id = str(passage.get("coursetheorique", "")).strip()
+            stop_id = str(passage.get("id") or passage.get("idtarretdestination", "")).strip()
+            if not trip_id or not line_id or (self.line_filter and line_id != self.line_filter):
+                continue
+
+            schedule_key = (line_id, trip_id)
+            if schedule_key not in self.trip_schedule_cache:
+                self.trip_schedule_cache[schedule_key] = _trip_schedule_for(
+                    self.gtfs, trip_id, line_id
+                )
+            schedule = self.trip_schedule_cache[schedule_key]
+            if (
+                schedule is None
+                or schedule.get("arrival_time_sec") is None
+                or not schedule.get("last_stop_id")
+                or schedule.get("first_stop_id") == schedule.get("last_stop_id")
+                or stop_id != schedule.get("last_stop_id")
+            ):
+                continue
+
+            service_date = _service_date_for_observation(
+                passage, self.gtfs, self.trip_schedule_cache
+            )
+            if service_date is None or not self._matches_service_date(service_date):
+                continue
+            passage_time = _parse_passage_datetime(passage.get("heurepassage"))
+            calendar_service_date = _calendar_service_date_for_passage(
+                passage_time,
+                schedule.get("departure_time_sec"),
+                schedule.get("arrival_time_sec"),
+            )
+            direction_id = _schedule_direction_id(self.gtfs, schedule) or str(
+                passage.get("direction", "")
+            ).strip()
+            scheduled_trip_id = str(
+                schedule.get("trip_id") or _normalize_gtfs_trip_id(trip_id)
+            ).strip()
+            key = (service_date, line_id, direction_id, scheduled_trip_id)
+            scheduled_arrival = _gtfs_service_time_utc(
+                calendar_service_date.isoformat(), int(schedule["arrival_time_sec"])
+            )
+            sightings[key] = scheduled_arrival
+        return sightings
+
+    def _matches_service_date(self, service_date: str) -> bool:
+        if self.service_date_filter and service_date != self.service_date_filter:
+            return False
+        if self.service_date_from_filter and service_date < self.service_date_from_filter:
+            return False
+        if self.service_date_to_filter and service_date > self.service_date_to_filter:
+            return False
+        return True
+
+    def observe_snapshot(self, snapshot_time: datetime, passages: list[dict]) -> None:
+        capture_time = _capture_time_in_paris(snapshot_time).astimezone(timezone.utc)
+        sightings = self._terminal_sightings(passages)
+        capture_gap = (
+            capture_time - self.previous_snapshot_time
+            if self.previous_snapshot_time is not None
+            else None
+        )
+
+        for key, (first_missing_at, last_seen_at) in list(
+            self.pending_disappearances.items()
+        ):
+            if key in sightings:
+                self.pending_disappearances.pop(key, None)
+                continue
+            if (
+                capture_gap is not None
+                and timedelta(0) < capture_gap <= self.max_snapshot_gap
+                and timedelta(0) < capture_time - first_missing_at <= self.max_snapshot_gap
+                and timedelta(0) < first_missing_at - last_seen_at <= self.max_snapshot_gap
+            ):
+                self.disappearance_times[key] = last_seen_at + (
+                    first_missing_at - last_seen_at
+                ) / 2
+            else:
+                self.last_seen.pop(key, None)
+            self.pending_disappearances.pop(key, None)
+
+        for key, (last_seen_at, scheduled_arrival) in list(self.last_seen.items()):
+            if key in sightings or key in self.pending_disappearances or key in self.disappearance_times:
+                continue
+            if capture_time < scheduled_arrival:
+                continue
+            if (
+                capture_gap is not None
+                and timedelta(0) < capture_gap <= self.max_snapshot_gap
+                and timedelta(0) < capture_time - last_seen_at <= self.max_snapshot_gap
+            ):
+                self.pending_disappearances[key] = (capture_time, last_seen_at)
+            else:
+                self.last_seen.pop(key, None)
+
+        for key, scheduled_arrival in sightings.items():
+            if key not in self.disappearance_times:
+                self.last_seen[key] = (capture_time, scheduled_arrival)
+
+        self.previous_snapshot_time = capture_time
+
+
+def aggregate_and_import_by_service_date(
+    snapshots: Iterable[tuple[datetime, str, list[dict]]],
+    gtfs: dict,
+    work_dir: Path,
+    import_batch,
+    line_filter: str | None = None,
+    alerts: list[dict] | None = None,
+    close_buffer: timedelta = timedelta(hours=2, minutes=10),
+    verbose: bool = False,
+    gap_threshold: timedelta = timedelta(minutes=5),
+    import_gaps=None,
+    service_date_filter: date | None = None,
+    service_date_from_filter: date | None = None,
+    service_date_to_filter: date | None = None,
+) -> dict:
+    """Aggregate and import complete service-date batches while streaming snapshots once."""
+    if not gtfs:
+        raise ValueError("Le traitement journalier exige le GTFS statique")
+    if close_buffer < timedelta(0):
+        raise ValueError("La marge de fermeture des journées ne peut pas être négative")
+    if gap_threshold <= timedelta(0):
+        raise ValueError("Le seuil de détection des coupures doit être supérieur à zéro")
+    if service_date_filter and (service_date_from_filter or service_date_to_filter):
+        raise ValueError("La date de service exacte ne peut pas être combinée à une plage")
+    if (
+        service_date_from_filter
+        and service_date_to_filter
+        and service_date_from_filter > service_date_to_filter
+    ):
+        raise ValueError("La date de début de service doit précéder la date de fin")
+    service_date_filter = (
+        service_date_filter.isoformat() if service_date_filter is not None else None
+    )
+    service_date_from_filter = (
+        service_date_from_filter.isoformat()
+        if service_date_from_filter is not None else None
+    )
+    service_date_to_filter = (
+        service_date_to_filter.isoformat()
+        if service_date_to_filter is not None else None
+    )
+
+    def matches_service_date(value: str) -> bool:
+        return not (
+            (service_date_filter and value != service_date_filter)
+            or (service_date_from_filter and value < service_date_from_filter)
+            or (service_date_to_filter and value > service_date_to_filter)
+        )
+
+    work_dir.mkdir(parents=True, exist_ok=True)
+    latest_service_times = {}
+    trip_schedule_cache = {}
+    buckets: dict[str, DailyPassageBucket] = {}
+    completed_dates = set()
+    imported_dates = []
+    imported_stats_count = 0
+    imported_journeys_count = 0
+    snapshots_count = 0
+    raw_passages_count = 0
+    previous_snapshot_time = None
+    collection_gaps = []
+    replace_full_service_dates = bool(
+        (service_date_filter or service_date_from_filter or service_date_to_filter)
+        and not line_filter
+    )
+    started_at = time.perf_counter()
+    terminal_tracker = TerminalDisappearanceTracker(
+        gtfs,
+        max_snapshot_gap=gap_threshold,
+        line_filter=line_filter,
+        service_date_filter=service_date_filter,
+        service_date_from_filter=service_date_from_filter,
+        service_date_to_filter=service_date_to_filter,
+    )
+
+    def flush_service_date(service_date: str) -> None:
+        nonlocal imported_stats_count, imported_journeys_count
+        bucket = buckets.pop(service_date)
+        try:
+            bucket.flush()
+            store = DeduplicatedPassageStore(bucket.connection, bucket.raw_passages_count)
+            terminal_disappearance_times = {
+                key: value
+                for key, value in terminal_tracker.disappearance_times.items()
+                if key[0] == service_date
+            }
+            stats_list, parsing_stats, trip_journeys = aggregate_by_hour(
+                store,
+                line_filter=line_filter,
+                gtfs=gtfs,
+                raw_passages_count=bucket.raw_passages_count,
+                already_deduplicated=True,
+                terminal_disappearance_times=terminal_disappearance_times,
+            )
+            if not stats_list:
+                print(f"⚠ Aucune statistique exploitable pour le {service_date}; lot non importé")
+                return
+
+            if alerts:
+                annotate_stats_with_alerts(stats_list, alerts)
+            service_alerts = []
+            if alerts and extract_service_alerts is not None:
+                reference_date = datetime.strptime(
+                    f"{service_date} 03:01:00", "%Y-%m-%d %H:%M:%S"
+                )
+                service_alerts = extract_service_alerts(alerts, service_date, reference_date)
+
+            replacement_scopes = [
+                (date.fromisoformat(scope["service_date"]), scope["line_id"])
+                for scope in parsing_stats["replacement_scopes"]
+            ]
+            if replace_full_service_dates:
+                import_batch(
+                    stats_list,
+                    service_alerts,
+                    trip_journeys,
+                    replacement_scopes,
+                    replace_full_service_date=True,
+                )
+            else:
+                import_batch(stats_list, service_alerts, trip_journeys, replacement_scopes)
+            imported_dates.append(service_date)
+            imported_stats_count += len(stats_list)
+            imported_journeys_count += len(trip_journeys)
+            print(
+                f"✓ {service_date} importé : {len(stats_list)} statistiques, "
+                f"{len(trip_journeys)} courses, {len(replacement_scopes)} périmètres"
+            )
+            display_service_date_summary(
+                service_date, stats_list, trip_journeys, verbose=verbose
+            )
+        finally:
+            bucket.close()
+            completed_dates.add(service_date)
+            terminal_tracker.last_seen = {
+                key: value
+                for key, value in terminal_tracker.last_seen.items()
+                if key[0] != service_date
+            }
+            terminal_tracker.pending_disappearances = {
+                key: value
+                for key, value in terminal_tracker.pending_disappearances.items()
+                if key[0] != service_date
+            }
+            terminal_tracker.disappearance_times = {
+                key: value
+                for key, value in terminal_tracker.disappearance_times.items()
+                if key[0] != service_date
+            }
+
+    try:
+        for snapshot_time, source_label, passages in snapshots:
+            snapshots_count += 1
+            if previous_snapshot_time is not None:
+                new_gaps = detect_capture_gaps(
+                    (previous_snapshot_time, snapshot_time), gap_threshold
+                )
+                for gap in new_gaps:
+                    collection_gaps.append(gap)
+                    local_start = _capture_time_in_paris(gap["gap_start_at"])
+                    local_end = _capture_time_in_paris(gap["gap_end_at"])
+                    print(
+                        f"⚠ Coupure de collecte détectée : "
+                        f"{local_start:%d/%m %H:%M} → {local_end:%d/%m %H:%M} "
+                        f"({gap['duration_seconds'] / 60:.1f} min)",
+                        flush=True,
+                    )
+            previous_snapshot_time = snapshot_time
+            terminal_tracker.observe_snapshot(snapshot_time, passages)
+            if verbose or snapshots_count == 1 or snapshots_count % 100 == 0:
+                print(
+                    f"  Instantanés lus : {snapshots_count} (dernier : {source_label})",
+                    flush=True,
+                )
+            for passage in passages:
+                if not isinstance(passage, dict):
+                    continue
+                raw_passages_count += 1
+                line_id = str(passage.get("ligne", "")).strip()
+                if line_filter and line_id != line_filter:
+                    continue
+                service_date = _service_date_for_observation(
+                    passage, gtfs, trip_schedule_cache
+                )
+                if service_date is None:
+                    continue
+                if not matches_service_date(service_date):
+                    continue
+                if service_date in completed_dates:
+                    raise ValueError(
+                        f"Une observation du {service_date} est arrivée après que ce service date "
+                        "a été importé; augmentez --service-date-close-buffer-hours et relancez."
+                    )
+                if service_date not in buckets:
+                    buckets[service_date] = DailyPassageBucket(service_date, work_dir)
+                passage_with_time = dict(passage)
+                passage_with_time["_snapshot_time"] = snapshot_time
+                buckets[service_date].add(passage_with_time)
+
+            capture_time = _capture_time_in_paris(snapshot_time)
+            due_dates = []
+            for service_date in buckets:
+                if service_date not in latest_service_times:
+                    latest_service_times[service_date] = _latest_gtfs_service_time(
+                        gtfs, service_date
+                    )
+                if _service_date_close_time(
+                    service_date, latest_service_times[service_date], close_buffer
+                ) <= capture_time:
+                    due_dates.append(service_date)
+            due_dates.sort()
+            for service_date in due_dates:
+                flush_service_date(service_date)
+
+        for service_date in sorted(buckets):
+            flush_service_date(service_date)
+        if import_gaps is not None:
+            import_gaps(collection_gaps)
+    except Exception:
+        for bucket in buckets.values():
+            bucket.close()
+        buckets.clear()
+        raise
+
+    return {
+        "service_dates": imported_dates,
+        "stats_count": imported_stats_count,
+        "journeys_count": imported_journeys_count,
+        "snapshots_count": snapshots_count,
+        "raw_passages_count": raw_passages_count,
+        "collection_gaps": collection_gaps,
+        "elapsed_sec": round(time.perf_counter() - started_at, 3),
+    }
+
+
+def _format_duration_delta(delta_sec: float | int | None) -> str:
+    if delta_sec is None:
+        return "—"
+    return f"{delta_sec / 60:+.1f}".replace(".", ",").replace("-", "−") + " min"
+
+
+def _is_diagnostic_slot(stat: dict) -> bool:
+    trip_count = stat.get("trip_count", 0)
+    estimated_count = stat.get("estimated_trip_count", 0)
+    scheduled_count = stat.get("scheduled_trip_count", 0)
+    return (
+        estimated_count < trip_count
+        or (trip_count == 0 and scheduled_count > 0)
+        or stat.get("status_color") in {"bleu", "rouge"}
+    )
+
+
+def _print_diagnostic_slots(stats: list[dict]) -> None:
+    print("    Heure  Destination / sens                 Écart durée  Courses estimées/observées  Statut")
+    for stat in sorted(stats, key=lambda item: (item["hour_slot"], item["direction_id"])):
+        emoji = {"vert": "🟢", "orange": "🟠", "rouge": "🔴", "bleu": "🔵"}.get(
+            stat.get("status_color"), "⚪"
+        )
+        alert_marker = " ⚠" if stat.get("has_alert") else ""
+        coverage = f"{stat.get('estimated_trip_count', 0)}/{stat.get('trip_count', 0)}"
+        print(
+            f"    {stat['hour_slot']:02d}h    {stat['direction_id'][:32]:<32} "
+            f"{_format_duration_delta(stat.get('median_duration_delta_sec')):<12} "
+            f"{coverage:<26} {emoji} {stat.get('status_color', 'indisponible')}"
+            f"{alert_marker}"
+            + (
+                f" ({stat['scheduled_trip_count']} départ(s) GTFS sans observation)"
+                if stat.get("trip_count", 0) == 0 and stat.get("scheduled_trip_count", 0) > 0
+                else ""
+            )
+        )
+
+
+def display_service_date_summary(
+    service_date: str,
+    stats_list: list[dict],
+    trip_journeys: list[dict],
+    verbose: bool = False,
+) -> None:
+    """Affiche un résumé compact par ligne et les créneaux de diagnostic d'une date."""
+    stats_by_line = defaultdict(list)
+    journeys_by_line = defaultdict(list)
+    for stat in stats_list:
+        stats_by_line[stat["line_id"]].append(stat)
+    for journey in trip_journeys:
+        journeys_by_line[journey["line_id"]].append(journey)
+
+    print(f"\n📅 Date de service {service_date}")
+    print("   Ligne  Courses estimées/observées  Écart médian des courses  Créneaux")
+    for line_id in sorted(stats_by_line):
+        line_stats = stats_by_line[line_id]
+        deltas = [
+            journey["duration_delta_sec"]
+            for journey in journeys_by_line[line_id]
+            if journey.get("duration_delta_sec") is not None
+        ]
+        median_delta = statistics.median(deltas) if deltas else None
+        observed_count = sum(stat.get("trip_count", 0) for stat in line_stats)
+        estimated_count = sum(stat.get("estimated_trip_count", 0) for stat in line_stats)
+        diagnostic_slots = [stat for stat in line_stats if _is_diagnostic_slot(stat)]
+        print(
+            f"   {line_id:<6} {estimated_count:>4}/{observed_count:<22} "
+            f"{_format_duration_delta(median_delta):<24} {len(line_stats)}"
+        )
+
+        detail_slots = line_stats if verbose else diagnostic_slots[:10]
+        if detail_slots:
+            label = "Détail horaire" if verbose else "Créneaux incomplets/atypiques"
+            print(f"    {label} :")
+            _print_diagnostic_slots(detail_slots)
+            omitted_count = len(diagnostic_slots) - len(detail_slots) if not verbose else 0
+            if omitted_count > 0:
+                print(
+                    f"    … {omitted_count} autre(s) créneau(x) omis; "
+                    "utilisez --verbose pour tout afficher."
+                )
+        elif not verbose:
+            print("    Aucun créneau incomplet ou atypique.")
+
+
 def display_results(stats_list: list[dict], alerts: list[dict] | None = None) -> None:
     """Affiche les résultats agrégés en console, avec les alertes actives si disponibles."""
 
@@ -1120,10 +2033,11 @@ def display_results(stats_list: list[dict], alerts: list[dict] | None = None) ->
         print("\nAucune donnée à afficher.")
         return
 
-    # Regrouper par ligne pour l'affichage
-    by_line = defaultdict(list)
+    # Regrouper par date de service et ligne pour ne pas mélanger les journées.
+    by_service_date_line = defaultdict(list)
     for stat in stats_list:
-        by_line[stat["line_id"]].append(stat)
+        service_date = stat.get("service_date") or "date inconnue"
+        by_service_date_line[(service_date, stat["line_id"])].append(stat)
 
     print(f"\n{'='*70}")
     print(f"RÉSULTATS AGRÉGÉS — {len(stats_list)} créneaux horaires")
@@ -1132,8 +2046,8 @@ def display_results(stats_list: list[dict], alerts: list[dict] | None = None) ->
         print(f"(avec {summary['active_count']} alertes actives sur le réseau)")
     print(f"{'='*70}\n")
 
-    for line_id in sorted(by_line.keys()):
-        line_stats = by_line[line_id]
+    for service_date, line_id in sorted(by_service_date_line):
+        line_stats = by_service_date_line[(service_date, line_id)]
 
         # Afficher les alertes pour cette ligne
         if alerts and get_perturbations_for_line is not None:
@@ -1153,22 +2067,23 @@ def display_results(stats_list: list[dict], alerts: list[dict] | None = None) ->
         for direction in sorted(directions):
             dir_stats = [s for s in line_stats if s["direction_id"] == direction]
 
-            print(f"📍 Ligne {line_id} — {direction}")
+            print(f"📅 Date de service {service_date} — Ligne {line_id} — {direction}")
             header = "   {:<8} {:<14} {:<20} {}".format(
-                "Heure", "Écart durée", "Estimées/observées", "Couleur"
+                "Heure", "Écart durée", "Courses estimées/observées", "Couleur"
             )
             print(header)
             print(f"   {'-'*60}")
 
             for stat in sorted(dir_stats, key=lambda x: x["hour_slot"]):
                 hour = f"{stat['hour_slot']:02d}h"
-                duration_delta = stat.get("median_duration_delta_sec")
-                duration_delta_label = "—" if duration_delta is None else (
-                    f"{duration_delta / 60:+.1f}".replace(".", ",").replace("-", "−") + " min"
+                duration_delta_label = _format_duration_delta(
+                    stat.get("median_duration_delta_sec")
                 )
                 journey_coverage = f"{stat.get('estimated_trip_count', 0)}/{stat['trip_count']}"
 
-                emoji = {"vert": "🟢", "orange": "🟠", "rouge": "🔴"}.get(stat['status_color'], "⚪")
+                emoji = {
+                    "bleu": "🔵", "vert": "🟢", "orange": "🟠", "rouge": "🔴"
+                }.get(stat["status_color"], "⚪")
                 alert_marker = " ⚠️" if stat.get('has_alert') else ""
 
                 print(
@@ -1239,6 +2154,178 @@ def export_json(
         )
 
 
+def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
+    processed_archive_dir = args.input_dir / "processed_archives"
+    archives = find_snapshot_archives(args.input_dir, processed_archive_dir)
+    json_files = find_snapshot_files(args.input_dir)
+    if not json_files and not archives:
+        print("❌ Aucun instantané JSON ou archive .tar.gz trouvé.", file=sys.stderr)
+        return 1
+
+    alerts = None
+    if load_alerts is not None and gtfs_username and gtfs_password:
+        print("Chargement des alertes trafic (optionnel)...")
+        alerts = load_alerts(username=gtfs_username, password=gtfs_password)
+        if alerts and summarize_alerts is not None:
+            print(f"  ✓ {summarize_alerts(alerts)['active_count']} alertes actives")
+    else:
+        print("⚠ Alertes non chargées (identifiants Grand Lyon ou module manquant)")
+
+    if args.service_date:
+        print(f"Filtre : date de service GTFS {args.service_date.isoformat()}")
+    elif args.service_date_from or args.service_date_to:
+        print(
+            "Filtre : dates de service GTFS "
+            f"{args.service_date_from or 'début'} → {args.service_date_to or 'fin'}"
+        )
+
+    processed_archives = set()
+
+    def source_documents():
+        for snapshot_time, source_path, member_name, passages in iter_snapshot_documents(args.input_dir):
+            if member_name is not None:
+                processed_archives.add(source_path)
+                label = f"{source_path}:{member_name}"
+            else:
+                label = str(source_path)
+            yield snapshot_time, label, passages
+
+    def import_batch(
+        stats,
+        service_alerts,
+        journeys,
+        replacement_scopes,
+        replace_full_service_date=False,
+    ):
+        try:
+            from scripts.import_to_db import database_config, import_rows, validate_data
+        except ImportError as error:
+            try:
+                from import_to_db import database_config, import_rows, validate_data
+            except ImportError:
+                raise RuntimeError("Impossible de charger l'importeur PostgreSQL") from error
+
+        normalized = validate_data({
+            "hourly_line_stats": stats,
+            "service_alerts": service_alerts,
+            "trip_journeys": journeys,
+        })
+        replace_service_dates = (
+            [date.fromisoformat(stats[0]["service_date"])]
+            if replace_full_service_date and stats
+            else None
+        )
+        replacement_label = (
+            f"la journée complète {stats[0]['service_date']}"
+            if replace_full_service_date and stats
+            else f"{len(replacement_scopes)} périmètres"
+        )
+        print(
+            f"  Import PostgreSQL : {len(stats)} statistiques et "
+            f"{len(journeys)} courses, remplacement de {replacement_label}...",
+            flush=True,
+        )
+        import_rows(
+            *normalized,
+            database_config(),
+            replace_scope=True,
+            replacement_scopes=replacement_scopes,
+            replace_service_dates=replace_service_dates,
+        )
+
+    def persist_collection_gaps(gaps):
+        try:
+            from scripts.import_to_db import database_config, import_collection_gaps as persist_gaps
+        except ImportError as error:
+            try:
+                from import_to_db import database_config, import_collection_gaps as persist_gaps
+            except ImportError:
+                raise RuntimeError("Impossible de charger l'importeur des coupures") from error
+
+        print(f"  Enregistrement de {len(gaps)} coupure(s) de collecte dans PostgreSQL...")
+        persist_gaps(
+            gaps,
+            database_config(),
+            threshold=timedelta(minutes=args.snapshot_gap_threshold_minutes),
+        )
+
+    snapshot_iterator = source_documents()
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix=".daily-aggregation-", dir=args.output.parent
+        ) as work_dir:
+            result = aggregate_and_import_by_service_date(
+                snapshot_iterator,
+                gtfs,
+                Path(work_dir),
+                import_batch,
+                line_filter=args.line,
+                alerts=alerts,
+                close_buffer=(
+                    timedelta(hours=args.service_date_close_buffer_hours)
+                    + MAX_TERMINAL_UPDATE_AGE
+                ),
+                verbose=args.verbose,
+                gap_threshold=timedelta(minutes=args.snapshot_gap_threshold_minutes),
+                import_gaps=persist_collection_gaps,
+                service_date_filter=args.service_date,
+                service_date_from_filter=args.service_date_from,
+                service_date_to_filter=args.service_date_to,
+            )
+    except (OSError, ValueError, RuntimeError, sqlite3.Error, tarfile.TarError, EOFError) as error:
+        print(f"❌ Le pipeline journalier a échoué; les archives restent en place : {error}", file=sys.stderr)
+        return 1
+    finally:
+        snapshot_iterator.close()
+
+    if not result["stats_count"]:
+        print("❌ Aucune statistique importée; les archives sont conservées.", file=sys.stderr)
+        return 1
+
+    if alerts and archive_alerts is not None:
+        try:
+            archive_path = archive_alerts(alerts, PROJECT_ROOT / "data" / "alerts_archive")
+            print(f"✓ Alertes archivées dans {archive_path}")
+        except Exception as error:
+            print(f"⚠ Erreur lors de l'archivage des alertes : {error}", file=sys.stderr)
+
+    if processed_archives:
+        if args.line or args.service_date or args.service_date_from or args.service_date_to:
+            active_filters = []
+            if args.line:
+                active_filters.append(f"ligne {args.line}")
+            if args.service_date:
+                active_filters.append(f"date de service {args.service_date.isoformat()}")
+            elif args.service_date_from or args.service_date_to:
+                active_filters.append(
+                    "dates de service "
+                    f"{args.service_date_from or 'début'} → {args.service_date_to or 'fin'}"
+                )
+            print(
+                f"⚠ Filtre(s) {' et '.join(active_filters)} actif(s) : "
+                "les archives sont conservées dans le répertoire source."
+            )
+        else:
+            try:
+                moved_archives = move_processed_archives(
+                    sorted(processed_archives), processed_archive_dir
+                )
+                print(f"✓ {len(moved_archives)} archive(s) déplacée(s) dans {processed_archive_dir}")
+            except OSError as error:
+                print(
+                    f"❌ Les imports ont réussi, mais les archives n'ont pas pu être déplacées : {error}",
+                    file=sys.stderr,
+                )
+                return 1
+
+    print(
+        f"Pipeline terminé : {result['snapshots_count']} instantanés, "
+        f"{result['raw_passages_count']} passages, {result['stats_count']} statistiques, "
+        f"{result['journeys_count']} courses importées en {result['elapsed_sec']} s."
+    )
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Agrège les instantanés bruts TCL en statistiques horaires"
@@ -1296,6 +2383,49 @@ def main():
         help="Interrompt le traitement si le GTFS n'est pas disponible",
     )
     parser.add_argument(
+        "--daily-import",
+        action="store_true",
+        help="Agrège et importe chaque date de service dans sa propre transaction PostgreSQL",
+    )
+    parser.add_argument(
+        "--service-date",
+        type=date.fromisoformat,
+        default=None,
+        help="Limiter --daily-import à cette date de service GTFS (format YYYY-MM-DD)",
+    )
+    parser.add_argument(
+        "--service-date-from",
+        type=date.fromisoformat,
+        default=None,
+        help="Première date de service GTFS incluse dans --daily-import",
+    )
+    parser.add_argument(
+        "--service-date-to",
+        type=date.fromisoformat,
+        default=None,
+        help="Dernière date de service GTFS incluse dans --daily-import",
+    )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Affiche chaque instantané et tous les créneaux horaires du pipeline journalier",
+    )
+    parser.add_argument(
+        "--snapshot-gap-threshold-minutes",
+        type=float,
+        default=5,
+        help="Seuil strict de détection d'une coupure entre captures en minutes (défaut : 5)",
+    )
+    parser.add_argument(
+        "--service-date-close-buffer-hours",
+        type=float,
+        default=2.0,
+        help=(
+            "Marge après le dernier horaire GTFS avant de finaliser une journée de service "
+            "(défaut: 2 h, auxquelles s'ajoutent 10 min de fraîcheur source)"
+        ),
+    )
+    parser.add_argument(
         "--gtfs-username",
         type=str,
         default=None,
@@ -1311,6 +2441,24 @@ def main():
     args = parser.parse_args()
     if args.date_from and args.date_to and args.date_from > args.date_to:
         parser.error("--date-from doit être antérieure ou égale à --date-to")
+    if args.daily_import and (args.date_from or args.date_to):
+        parser.error("--daily-import ne peut pas être combiné avec les filtres de dates d'instantané")
+    if args.service_date and (args.service_date_from or args.service_date_to):
+        parser.error("--service-date ne peut pas être combiné avec une plage de dates de service")
+    if (
+        args.service_date_from
+        and args.service_date_to
+        and args.service_date_from > args.service_date_to
+    ):
+        parser.error("--service-date-from doit précéder ou être égale à --service-date-to")
+    if (args.service_date or args.service_date_from or args.service_date_to) and not args.daily_import:
+        parser.error("Les filtres de date de service exigent --daily-import")
+    if args.verbose and not args.daily_import:
+        parser.error("--verbose est disponible uniquement avec --daily-import")
+    if args.snapshot_gap_threshold_minutes <= 0:
+        parser.error("--snapshot-gap-threshold-minutes doit être supérieur à zéro")
+    if args.service_date_close_buffer_hours < 0:
+        parser.error("--service-date-close-buffer-hours doit être positive ou nulle")
     args.output = args.output or args.output_dir / "aggregated_tcl_passages.json"
     try:
         args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -1353,7 +2501,18 @@ def main():
     if args.require_gtfs and not gtfs:
         print("❌ GTFS requis mais indisponible; aucun agrégat n'a été écrit.", file=sys.stderr)
         return 1
+    if args.daily_import and not gtfs:
+        print("❌ --daily-import exige un GTFS exploitable; aucune donnée n'a été importée.", file=sys.stderr)
+        return 1
     print()
+
+    if args.daily_import:
+        return _run_daily_import(
+            args,
+            gtfs,
+            gtfs_username,
+            gtfs_password,
+        )
 
     # Étape 1: Charger les données brutes
     print("ÉTAPE 1 : Chargement des instantanés bruts")
@@ -1396,14 +2555,33 @@ def main():
             f"{args.date_from or 'début'} → {args.date_to or 'fin'}"
         )
     aggregation_started = time.perf_counter()
+    terminal_tracker = TerminalDisappearanceTracker(
+        gtfs,
+        max_snapshot_gap=timedelta(minutes=args.snapshot_gap_threshold_minutes),
+        line_filter=args.line,
+    )
+
+    def tracked_passages() -> Iterator[dict]:
+        snapshots_read = 0
+        for snapshot_time, source_path, member_name, passages in iter_snapshot_documents(
+            args.input_dir, args.date_from, args.date_to
+        ):
+            snapshots_read += 1
+            terminal_tracker.observe_snapshot(snapshot_time, passages)
+            if snapshots_read == 1 or snapshots_read % 100 == 0:
+                source_label = f"{source_path}:{member_name}" if member_name else str(source_path)
+                print(
+                    f"  Instantanés lus : {snapshots_read} (dernier : {source_label})",
+                    flush=True,
+                )
+            for passage in passages:
+                passage_with_time = dict(passage)
+                passage_with_time["_snapshot_time"] = snapshot_time
+                yield passage_with_time
+
     try:
         with deduplicate_passages_on_disk(
-            iter_snapshots(
-                args.input_dir,
-                archive_snapshot_counts,
-                args.date_from,
-                args.date_to,
-            ),
+            tracked_passages(),
             args.output.parent,
             line_filter=args.line,
         ) as deduplicated:
@@ -1413,6 +2591,7 @@ def main():
                 gtfs=gtfs,
                 raw_passages_count=deduplicated.raw_passages_count,
                 already_deduplicated=True,
+                terminal_disappearance_times=terminal_tracker.disappearance_times,
             )
     except (OSError, ValueError, tarfile.TarError, EOFError) as error:
         print(f"❌ L'agrégation a échoué; les archives sont conservées : {error}", file=sys.stderr)

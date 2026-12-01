@@ -8,8 +8,9 @@ COMPOSE ?= podman compose
 COLLECT_ARGS ?=
 AGGREGATE_ARGS ?=
 IMPORT_ARGS ?=
+DETECT_GAPS_ARGS ?=
 
-.PHONY: help install collect aggregate import pipeline test frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-config up down status logs logs-db logs-frontend db-shell
+.PHONY: help install collect aggregate import pipeline detect-gaps test frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-config up down status logs logs-db logs-frontend db-shell
 
 help:
 	@printf '%s\n' \
@@ -20,7 +21,8 @@ help:
 	  '  collect             Collect live TCL snapshots (COLLECT_ARGS="...")' \
 	  '  aggregate           Aggregate JSON/.tar.gz (AGGREGATE_ARGS accepts --input-dir/--output-dir)' \
 	  '  import              Import the aggregate into PostgreSQL (IMPORT_ARGS="...")' \
-	  '  pipeline            Run aggregate followed by import' \
+	  '  pipeline            Stream/import by service date (AGGREGATE_ARGS accepts --service-date or --service-date-from/--service-date-to)' \
+	  '  detect-gaps         Scan snapshot timestamps, including processed archives (DETECT_GAPS_ARGS="...")' \
 	  '  test                Run the Python unit tests' \
 	  '' \
 	  'Frontend:' \
@@ -57,8 +59,10 @@ import:
 	$(PYTHON) scripts/import_to_db.py $(IMPORT_ARGS)
 
 pipeline:
-	$(PYTHON) scripts/aggregate_tcl_passages.py $(AGGREGATE_ARGS)
-	$(PYTHON) scripts/import_to_db.py $(IMPORT_ARGS)
+	$(PYTHON) scripts/aggregate_tcl_passages.py --daily-import $(AGGREGATE_ARGS)
+
+detect-gaps:
+	$(PYTHON) scripts/collection_gaps.py $(DETECT_GAPS_ARGS)
 
 test:
 	$(PYTHON) -m unittest discover -v

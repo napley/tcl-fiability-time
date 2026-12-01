@@ -8,9 +8,10 @@ interface HourlyGridProps {
 }
 
 interface DailySummary {
-  statusColor: HourlyStat['status_color'];
-  withinTargetPercentage: number;
+  statusColor: HourlyStat['arrival_status_color'];
+  withinTargetPercentage: number | null;
   observedHours: number;
+  collectionGaps: HourlyStat['collection_gaps'];
 }
 
 function formatServiceDate(value: string): string {
@@ -38,25 +39,36 @@ function median(values: number[]): number | null {
     : sorted[middle];
 }
 
-function statusColorForDurationDelta(delta: number | null): HourlyStat['status_color'] {
-  if (delta === null) {
+function statusColorForArrivalDelay(delay: number | null): HourlyStat['arrival_status_color'] {
+  if (delay === null) {
     return 'indisponible';
   }
-  if (delta < -300) {
+  if (delay < -300) {
     return 'bleu';
   }
-  if (delta <= 300) {
+  if (delay <= 300) {
     return 'vert';
   }
 
-  return delta <= 900 ? 'orange' : 'rouge';
+  return delay <= 900 ? 'orange' : 'rouge';
 }
 
-function displayTripCount(hourStats: HourlyStat[]): number {
-  const observedCount = hourStats.reduce((total, stat) => total + Number(stat.trip_count), 0);
-  return observedCount > 0
-    ? observedCount
-    : hourStats.reduce((total, stat) => total + Number(stat.scheduled_trip_count), 0);
+function scheduledTripCount(hourStats: HourlyStat[]): number {
+  return hourStats.reduce((total, stat) => total + Number(stat.scheduled_trip_count), 0);
+}
+
+function formatCaptureTime(value: string): string {
+  const captureTime = new Date(value);
+  if (!Number.isFinite(captureTime.getTime())) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat('fr-FR', {
+    timeZone: 'Europe/Paris',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(captureTime);
 }
 
 export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGridProps) {
@@ -70,29 +82,41 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
 
   const maxTrips = Math.max(
     0,
-    ...Array.from(statsByDateAndHour.values(), displayTripCount),
+    ...Array.from(statsByDateAndHour.values(), scheduledTripCount),
   );
   const dailySummaries = new Map<string, DailySummary>();
 
   for (const date of dates) {
-    const dailyHours = Array.from({ length: 24 }, (_, hour) =>
+    const observedDailyHours = Array.from({ length: 24 }, (_, hour) =>
       statsByDateAndHour.get(`${date}:${hour}`) ?? [],
     ).filter((hourStats) => hourStats.some((stat) => stat.trip_count > 0));
-    const hourlyMedianDurationDeltas = dailyHours
+    const dailyHours = observedDailyHours.filter((hourStats) =>
+      !hourStats.some((stat) => (stat.collection_gaps ?? []).length > 0),
+    );
+    const hourlyMedianArrivalDelays = dailyHours
       .map((hourStats) => median(hourStats
-        .map((stat) => stat.median_duration_delta_sec)
-        .filter((delta): delta is number => delta !== null && Number.isFinite(delta))))
-      .filter((delta): delta is number => delta !== null);
+        .map((stat) => stat.median_end_delay_sec)
+        .filter((delay): delay is number => delay !== null && Number.isFinite(delay))))
+      .filter((delay): delay is number => delay !== null);
     const hoursWithinTarget = dailyHours.filter((hourStats) =>
       hourStats.every((stat) =>
-        stat.median_duration_delta_sec !== null && Math.abs(stat.median_duration_delta_sec) <= 300,
+        stat.median_end_delay_sec !== null && Math.abs(stat.median_end_delay_sec) <= 300,
       ),
     ).length;
+    const collectionGaps = [...new Map(
+      stats
+        .filter((stat) => stat.service_date === date)
+        .flatMap((stat) => stat.collection_gaps ?? [])
+        .map((gap) => [`${gap.gap_start_at}:${gap.gap_end_at}`, gap]),
+    ).values()];
 
     dailySummaries.set(date, {
-      statusColor: statusColorForDurationDelta(median(hourlyMedianDurationDeltas)),
-      withinTargetPercentage: Math.round((hoursWithinTarget / 24) * 100),
-      observedHours: dailyHours.length,
+      statusColor: statusColorForArrivalDelay(median(hourlyMedianArrivalDelays)),
+      withinTargetPercentage: dailyHours.length > 0
+        ? Math.round((hoursWithinTarget / dailyHours.length) * 100)
+        : null,
+      observedHours: observedDailyHours.length,
+      collectionGaps,
     });
   }
 
@@ -122,9 +146,20 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
             className={`day-status day-status-${summary.statusColor}`}
             aria-label={`Journée ${summary.statusColor}`}
           />
-          {summary.withinTargetPercentage}% des heures dans la cible ±5 min
+          {summary.withinTargetPercentage === null
+            ? '—'
+            : `${summary.withinTargetPercentage}%`} des heures avec arrivée au terminus dans la cible ±5 min
         </span>
-        <span className="day-coverage">{summary.observedHours}/24 créneaux renseignés</span>
+        <span className="day-coverage">
+          {summary.observedHours}/24 créneaux renseignés
+        </span>
+        {summary.collectionGaps.length > 0 ? (
+          <span className="day-collection-gap" role="note">
+            ⚠ Collecte interrompue : {summary.collectionGaps.map((gap) =>
+              `${formatCaptureTime(gap.gap_start_at)}–${formatCaptureTime(gap.gap_end_at)}`,
+            ).join(', ')}
+          </span>
+        ) : null}
       </>
     );
   };

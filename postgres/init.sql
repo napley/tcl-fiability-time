@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS trip_journeys (
     duration_delta_sec INTEGER,
     start_delay_sec INTEGER,
     end_delay_sec INTEGER,
+    is_observed BOOLEAN NOT NULL DEFAULT TRUE,
     PRIMARY KEY (service_date, line_id, direction_id, hour_slot, trip_id),
     CHECK (effective_duration_sec IS NULL OR scheduled_duration_sec IS NOT NULL),
     CHECK (
@@ -62,3 +63,11 @@ CREATE TABLE IF NOT EXISTS trip_journeys (
 
 CREATE INDEX IF NOT EXISTS idx_trip_journeys_lookup
     ON trip_journeys (line_id, service_date, hour_slot, direction_id);
+
+CREATE TABLE IF NOT EXISTS collection_gaps (
+    gap_start_at TIMESTAMPTZ NOT NULL,
+    gap_end_at TIMESTAMPTZ NOT NULL,
+    duration_seconds INTEGER NOT NULL CHECK (duration_seconds > 0),
+    PRIMARY KEY (gap_start_at, gap_end_at),
+    CHECK (gap_end_at > gap_start_at)
+);

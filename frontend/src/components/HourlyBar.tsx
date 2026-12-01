@@ -4,8 +4,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { HourlyStat, TripJourney } from '@/types';
 import AlertBadge from './AlertBadge';
+import CollectionGapBadge from './CollectionGapBadge';
 
-const STATUS_COLORS: Record<HourlyStat['status_color'], string> = {
+const STATUS_COLORS: Record<HourlyStat['arrival_status_color'], string> = {
   bleu: '#3b82f6',
   vert: '#22c55e',
   orange: '#f97316',
@@ -22,7 +23,7 @@ interface HourlyBarProps {
   tooltipsEnabled: boolean;
 }
 
-const STATUS_RANK: Record<HourlyStat['status_color'], number> = {
+const STATUS_RANK: Record<HourlyStat['arrival_status_color'], number> = {
   indisponible: -1,
   bleu: 0,
   vert: 1,
@@ -45,7 +46,7 @@ function formatDurationDelta(seconds: number | null): string {
   return `${sign}${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(Math.abs(seconds) / 60)} min`;
 }
 
-function getJourneyDeltaClass(seconds: number | null): string {
+function getDifferenceClass(seconds: number | null): string {
   if (seconds === null) return '';
   if (seconds < -300) return ' is-early';
   if (seconds <= 300) return ' is-on-time';
@@ -95,11 +96,13 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
     0,
   );
   const hasObservations = tripCount > 0;
-  const displayedTripCount = tripCount > 0 ? tripCount : scheduledTripCount;
-  const width = maxTrips > 0 ? Math.max(2, (displayedTripCount / maxTrips) * 100) : 0;
+  const hasJourneyDetails = hasObservations || scheduledTripCount > 0;
+  const width = maxTrips > 0 ? Math.max(2, (scheduledTripCount / maxTrips) * 100) : 0;
   const worstStatus = stats.reduce(
-    (worst, stat) => STATUS_RANK[stat.status_color] > STATUS_RANK[worst] ? stat.status_color : worst,
-    stats[0]?.status_color ?? 'vert',
+    (worst, stat) => STATUS_RANK[stat.arrival_status_color] > STATUS_RANK[worst]
+      ? stat.arrival_status_color
+      : worst,
+    stats[0]?.arrival_status_color ?? 'vert',
   );
   const tooltipVisible = tooltipOpen && tooltipsEnabled;
 
@@ -184,7 +187,7 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
     if (!tooltipsEnabled) return;
     cancelClose();
     setTooltipOpen(true);
-    if (hasObservations) {
+    if (hasJourneyDetails) {
       loadJourneys();
     }
   }
@@ -243,7 +246,7 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
             type="button"
             className="bar-fill trip-count"
             aria-label={hasObservations
-              ? `${tripCount} course(s) observée(s), afficher les détails du créneau`
+              ? `${scheduledTripCount} départ(s) planifié(s), ${tripCount} course(s) observée(s), afficher les détails du créneau`
               : `${scheduledTripCount} départ(s) planifié(s), afficher les détails du créneau`}
             aria-describedby={tooltipVisible ? tooltipId : undefined}
             aria-expanded={tooltipVisible}
@@ -260,10 +263,13 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
               backgroundColor: STATUS_COLORS[worstStatus] ?? '#94a3b8',
             }}
           >
-            {new Intl.NumberFormat('fr-FR').format(displayedTripCount)}
+            {new Intl.NumberFormat('fr-FR').format(scheduledTripCount)}
           </button>
         </span>
-        <AlertBadge stats={stats} tooltipsEnabled={tooltipsEnabled} />
+        <div className="hour-profile-indicators">
+          <CollectionGapBadge stats={stats} tooltipsEnabled={tooltipsEnabled} />
+          <AlertBadge stats={stats} tooltipsEnabled={tooltipsEnabled} />
+        </div>
       </div>
       {tooltipVisible && typeof document !== 'undefined' ? createPortal(
         <div
@@ -283,7 +289,9 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
             <strong>{String(stats[0].hour_slot).padStart(2, '0')}:00</strong>
           </div>
           <span className="hour-tooltip-total">{hasObservations
-            ? `${new Intl.NumberFormat('fr-FR').format(tripCount)} courses observées`
+            ? scheduledTripCount > 0
+              ? `${new Intl.NumberFormat('fr-FR').format(scheduledTripCount)} prévues · ${new Intl.NumberFormat('fr-FR').format(tripCount)} observées`
+              : `${new Intl.NumberFormat('fr-FR').format(tripCount)} courses observées`
             : `${new Intl.NumberFormat('fr-FR').format(scheduledTripCount)} départ(s) planifié(s)`}
           </span>
         </div>
@@ -298,18 +306,26 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
                   <strong>{stat.direction_id}</strong>
                 </span>
                 <span className="hour-tooltip-direction-count">{stat.trip_count > 0
-                  ? `${new Intl.NumberFormat('fr-FR').format(Number(stat.trip_count))} observées`
+                  ? Number(stat.scheduled_trip_count) > 0
+                    ? `${new Intl.NumberFormat('fr-FR').format(Number(stat.scheduled_trip_count))} prévues · ${new Intl.NumberFormat('fr-FR').format(Number(stat.trip_count))} observées`
+                    : `${new Intl.NumberFormat('fr-FR').format(Number(stat.trip_count))} courses observées`
                   : `${new Intl.NumberFormat('fr-FR').format(Number(stat.scheduled_trip_count))} prévues`}
                 </span>
               </div>
               {stat.trip_count > 0 ? (
                 <div className="hour-tooltip-metrics">
                   <div className="hour-tooltip-metric">
-                    <span>Écart médian de durée complète</span>
-                    <strong>{formatDurationDelta(stat.median_duration_delta_sec)}</strong>
+                    <span>Écart médian estimé à l’arrivée au terminus</span>
+                    <strong className={`hour-tooltip-delta${getDifferenceClass(stat.median_end_delay_sec)}`}>
+                      {formatDurationDelta(stat.median_end_delay_sec)}
+                    </strong>
                   </div>
                   <div className="hour-tooltip-metric">
-                    <span>Courses estimées</span>
+                    <span>Arrivées estimées</span>
+                    <strong>{stat.arrival_estimated_trip_count} / {stat.trip_count}</strong>
+                  </div>
+                  <div className="hour-tooltip-metric">
+                    <span>Durées complètes estimées</span>
                     <strong>{stat.estimated_trip_count} / {stat.trip_count}</strong>
                   </div>
                 </div>
@@ -319,12 +335,14 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
             </section>
           ))}
         </div>
-        {hasObservations ? (
+        {hasJourneyDetails ? (
           <div className="hour-tooltip-journeys">
-            <strong className="hour-tooltip-section-title">Courses détaillées</strong>
-            <span className="hour-tooltip-duration-note">
-              Les heures estimées sont calculées à partir des retards annoncés par TCL aux terminus; elles ne sont pas mesurées directement.
-            </span>
+            <strong className="hour-tooltip-section-title">Départs planifiés et observations</strong>
+            {hasObservations ? (
+              <span className="hour-tooltip-duration-note">
+                Les heures estimées sont calculées à partir des retards annoncés par TCL aux terminus; elles ne sont pas mesurées directement.
+              </span>
+            ) : null}
             {currentJourneyState?.loading ? <span>Chargement des courses…</span> : null}
             {currentJourneyState?.error ? <span>{currentJourneyState.error}</span> : null}
             {currentJourneyState && !currentJourneyState.loading && !currentJourneyState.error
@@ -335,16 +353,20 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
               <div className="hour-tooltip-journey" key={`${journey.direction_id}:${journey.trip_id}`}>
                 <div className="hour-tooltip-journey-heading">
                   <strong>{journey.vehicle_label}</strong>
+                  <span>{journey.is_observed ? 'Observée' : 'Aucune observation'}</span>
                 </div>
+                {!journey.is_observed ? (
+                  <span className="hour-tooltip-no-observations">Aucune observation collectée pour cette course.</span>
+                ) : null}
                 <div className="hour-tooltip-journey-direction">
                   <span>Sens</span>
                   <strong>{journey.direction_id}</strong>
                 </div>
                 <div className="hour-tooltip-journey-times" role="table" aria-label="Horaires prévus et estimés">
                   <div className="hour-tooltip-time-header" role="row">
-                    <span role="columnheader">Moment</span>
-                    <span role="columnheader">Prévu</span>
-                    <span role="columnheader">Estimé</span>
+                    <span role="columnheader">Trajet</span>
+                    <span role="columnheader">Heure prévue</span>
+                    <span role="columnheader">Heure estimée</span>
                   </div>
                   <div className="hour-tooltip-time-row" role="row">
                     <span role="rowheader">Départ</span>
@@ -363,13 +385,21 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
                     <strong>{formatDuration(journey.scheduled_duration_sec)}</strong>
                   </div>
                   <div className="hour-tooltip-metric">
-                    <span>Durée estimée</span>
-                    <strong>{formatDuration(journey.effective_duration_sec)}</strong>
+                    <span>Durée totale estimée</span>
+                    <strong className={`hour-tooltip-delta${getDifferenceClass(journey.duration_delta_sec)}`}>
+                      {formatDuration(journey.effective_duration_sec)}
+                    </strong>
                   </div>
                   <div className="hour-tooltip-metric">
-                    <span>Écart</span>
-                    <strong className={`hour-tooltip-delta${getJourneyDeltaClass(journey.duration_delta_sec)}`}>
+                    <span>Écart de durée</span>
+                    <strong className={`hour-tooltip-delta${getDifferenceClass(journey.duration_delta_sec)}`}>
                       {formatDurationDelta(journey.duration_delta_sec)}
+                    </strong>
+                  </div>
+                  <div className="hour-tooltip-metric">
+                    <span>Écart à l’arrivée finale</span>
+                    <strong className={`hour-tooltip-delta${getDifferenceClass(journey.end_delay_sec)}`}>
+                      {formatDurationDelta(journey.end_delay_sec)}
                     </strong>
                   </div>
                 </div>

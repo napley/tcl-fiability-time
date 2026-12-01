@@ -589,6 +589,12 @@ h1 {
   font-weight: 400;
 }
 
+.day-collection-gap {
+  color: #9a3412;
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
 .hourly-table th:first-child,
 .hourly-table td:first-child {
   width: 62px;
@@ -606,7 +612,7 @@ h1 {
 .hour-profile {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 4px;
   min-height: 22px;
@@ -640,12 +646,23 @@ h1 {
 }
 
 .bar-track {
-  grid-column: 1 / -1;
+  grid-column: 1;
   grid-row: 1;
   position: relative;
   height: 12px;
   min-width: 14px;
   border-radius: 3px;
+}
+
+.hour-profile-indicators {
+  grid-column: 1;
+  grid-row: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-self: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: max-content;
 }
 
 .hour-tooltip {
@@ -705,6 +722,18 @@ h1 {
 .hour-tooltip-alert-detail,
 .hour-tooltip-no-observations {
   color: #cbd5e1;
+  font-size: 0.72rem;
+}
+
+.hour-tooltip-collection-gap {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+  padding: 9px 10px;
+  border: 1px solid #fed7aa;
+  border-radius: 8px;
+  background: #fff7ed;
+  color: #9a3412;
   font-size: 0.72rem;
 }
 
@@ -1034,7 +1063,7 @@ h1 {
 .hour-tooltip-time-header,
 .hour-tooltip-time-row {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(56px, 0.8fr) repeat(2, minmax(0, 1fr));
   align-items: center;
   gap: 4px;
 }
@@ -1046,9 +1075,13 @@ h1 {
 
 .hour-tooltip-time-header > span {
   color: #64748b;
-  font-size: 0.56rem;
+  font-size: 0.6rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-align: center;
+}
+
+.hour-tooltip-time-header > span:first-child {
+  text-align: left;
 }
 
 .hour-tooltip-time-row + .hour-tooltip-time-row {
@@ -1065,11 +1098,11 @@ h1 {
   color: #1e293b;
   font-size: 0.68rem;
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  text-align: center;
 }
 
 .hour-tooltip-journey-metrics {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-top: 0;
 }
 
@@ -1122,7 +1155,7 @@ h1 {
   }
 
   .hour-tooltip-time-header > span {
-    font-size: 0.5rem;
+    font-size: 0.52rem;
   }
 
   .hour-tooltip-time-row > span {
@@ -1137,14 +1170,9 @@ h1 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .hour-tooltip-journey-metrics .hour-tooltip-metric:last-child {
-    grid-column: 1 / -1;
-  }
 }
 
 .alert-badge {
-  grid-column: 3;
-  grid-row: 1;
   position: relative;
   z-index: 1;
   appearance: none;
@@ -1162,6 +1190,51 @@ h1 {
   white-space: nowrap;
   cursor: pointer;
   transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.collection-gap-badge {
+  position: relative;
+  z-index: 1;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 1px 3px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff7ed;
+  color: #c2410c;
+  font: inherit;
+  font-size: 0.6rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.collection-gap-badge:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.collection-gap-badge:hover,
+.collection-gap-badge:focus-visible {
+  transform: translateY(-1px);
+  background: #ffedd5;
+  box-shadow: 0 0 0 3px rgb(194 65 12 / 12%), 0 2px 5px rgb(194 65 12 / 18%);
+}
+
+.collection-gap-popover .hour-tooltip-heading {
+  padding-bottom: 9px;
+}
+
+.collection-gap-popover-list {
+  display: grid;
+  gap: 7px;
+}
+
+.collection-gap-popover .hour-tooltip-collection-gap {
+  margin: 0;
 }
 
 .alert-badge:focus-visible {
@@ -1315,8 +1388,8 @@ h1 {
   }
 
   .mobile-hour-table .hour-profile {
-    grid-template-columns: minmax(48px, 1fr) auto auto;
-    gap: 8px;
+    grid-template-columns: minmax(48px, 1fr);
+    gap: 4px;
   }
 
   .mobile-hour-table .bar-track {
@@ -1328,6 +1401,12 @@ h1 {
   }
 
   .mobile-hour-table .alert-badge {
+    min-width: 22px;
+    padding: 2px 5px;
+    font-size: 0.68rem;
+  }
+
+  .mobile-hour-table .collection-gap-badge {
     min-width: 22px;
     padding: 2px 5px;
     font-size: 0.68rem;

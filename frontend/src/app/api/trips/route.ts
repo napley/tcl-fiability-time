@@ -59,7 +59,8 @@ export async function GET(request: Request) {
          effective_duration_sec,
          duration_delta_sec,
          start_delay_sec,
-         end_delay_sec
+         end_delay_sec,
+         is_observed
        FROM trip_journeys
        WHERE line_id = $1
          AND service_date = $2::date

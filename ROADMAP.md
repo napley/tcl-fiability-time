@@ -4,13 +4,13 @@
 
 Le projet collecte les données brutes TCL/Rhônexpress toutes les 2 minutes et dispose maintenant d’une V1 locale du **tableau de bord interactif**. Cette roadmap distingue l’état livré des validations et évolutions qui restent à faire.
 
-## État d'avancement — 25 novembre 2026
+## État d'avancement — 1 décembre 2026
 
-**V1 locale implémentée** : PostgreSQL 16 et Next.js sont disponibles dans deux services Docker Compose; l’importeur et l’agrégateur Python s’exécutent sur l’hôte. L’interface, les routes `/api/lines`, `/api/stats`, `/api/trips`, les alertes et les détails de course sont présents. Les couleurs reposent sur l’écart entre durée estimée et durée GTFS prévue; cette durée estimée est calculée depuis les retards aux terminus, et non mesurée par GPS.
+**V1 locale implémentée** : PostgreSQL 16 et Next.js sont disponibles dans deux services Docker Compose; l’importeur et l’agrégateur Python s’exécutent sur l’hôte. L’interface, les routes `/api/lines`, `/api/stats`, `/api/trips`, les alertes et les détails de course sont présents. La couleur principale représente l’écart à l’horaire de l’arrivée inférée par disparition du passage au terminus final; le popover colore séparément l’écart de durée complète par course. L’arrivée est inférée à partir des captures, pas fournie comme événement explicite ni mesurée par GPS.
 
-**Validations effectuées** : 35 tests unitaires Python, typecheck, lint et build Next.js réussis. L’agrégation ciblée sur la ligne 115 a traité 2 019 instantanés (20–24/11), produit 161 statistiques et 413 fiches de courses (407 avec durée estimée), puis été importée. Le départ GTFS de 00:00 du 24/11 apparaît dans `/api/stats` comme planifié, sans observation et en gris; l’agrégation complète toutes lignes confondues reste à valider.
+**Validations effectuées** : 65 tests unitaires Python réussis; typecheck, lint et build Next.js ont également réussi. L’agrégation ciblée sur la ligne 115 a traité 2 019 instantanés (20–24/11), produit 161 statistiques et 413 fiches de courses (407 avec durée estimée), puis été importée. Le pipeline quotidien est testé avec des sources synthétiques; l’audit des captures du 28/11 retrouve les intervalles manquants de 00:58–04:30 et 15:12–19:21 (heure française), enregistrés en base et vérifiés via `/api/stats`.
 
-**À faire ensuite** : exécuter et contrôler une agrégation complète sur les sources disponibles, importer cet export et vérifier les résultats dans l’API et l’interface; décider ensuite de l’automatisation quotidienne. La migration cloud, l’authentification applicative et les vues V2 restent hors de la V1 locale.
+**À faire ensuite** : exécuter `make pipeline` sur les sources complètes disponibles, puis contrôler les dates/périmètres importés dans l’API et l’interface. Le déclenchement automatique après collecte reste à décider; la migration cloud, l’authentification applicative et les vues V2 restent hors de la V1 locale.
 
 ---
 
@@ -41,7 +41,7 @@ Le champ `delaipassage` peut contenir :
 - `"Proche"` → véhicule proche du départ; ne fournit pas de retard numérique pour l’estimation d’une durée complète;
 - `"23h34"` → heure de passage, pas un retard, ignorée pour les statistiques de retard.
 
-L’agrégateur actuel traite ces formats. L’automatisation du batch de traitement reste à décider.
+L’agrégateur actuel traite ces formats. Le traitement journalier est disponible à la demande; son déclenchement automatique après collecte reste à décider.
 
 ### Lignes disponibles (89 lignes)
 
@@ -60,30 +60,32 @@ Les données contiennent `idtarretdestination` (ex: 39413) mais pas le nom de l'
 
 ## V1 — Profil des durées complètes de la ligne
 
-> « C'est un profil heure par heure de la durée complète des courses, construit sur le principe d'une pyramide démographique : chaque journée dessine une silhouette qui s'élargit aux heures de pointe et s'affine en heures creuses. La couleur compare la durée estimée entre terminus à la durée prévue au GTFS. D'un seul coup d'œil sur 15 jours, on repère les créneaux où les trajets complets s'allongent ou sont plus rapides que prévu. »
+> « C'est un profil heure par heure des courses, construit sur le principe d'une pyramide démographique : chaque journée dessine une silhouette qui s'élargit aux heures de pointe et s'affine en heures creuses. La couleur principale compare l'heure de disparition du passage au terminus final à l'horaire prévu; le détail par course colore aussi la durée complète selon qu'elle est plus courte ou plus longue que prévu. »
 
 ### Structure de la grille
 
 - Chaque **jour est une colonne verticale**.
-- En haut de chaque colonne : **date** + **couleur globale du jour** + **pourcentage des heures dans la cible de durée (±5 min)**.
-- En dessous : **24 tranches horaires** (0h à 23h), chacune colorée selon la médiane de l’écart entre durée effective estimée et durée prévue.
+- En haut de chaque colonne : **date** + **couleur globale du jour** + **pourcentage des heures avec une arrivée inférée au terminus dans la cible (±5 min)**.
+- En dessous : **24 tranches horaires** (0h à 23h), chacune colorée selon la médiane du retard inféré à l’arrivée au terminus final.
 - **Largeur de chaque barre** : proportionnelle au nombre de courses observées (`trip_count`). Si aucune observation n’existe, la grille montre le nombre de départs prévus par le GTFS, en gris et explicitement marqué « prévu »; ce volume ne représente pas des courses observées.
 
-### Couleurs par heure (basées sur `duration_delta_sec`)
+### Couleurs principales par heure (basées sur l’arrivée inférée par disparition au terminus final)
 
-- 🔵 **Bleu** : écart < −5 min — durée estimée plus courte que prévu de plus de 5 min
-- 🟢 **Vert** : écart entre −5 et +5 min — durée estimée proche de l’horaire
-- 🟠 **Orange** : écart > 5 min et ≤ 15 min — durée estimée allongée
-- 🔴 **Rouge** : écart > 15 min — durée estimée fortement allongée
-- ⚪ **Gris** : aucune durée estimée disponible
+- 🔵 **Bleu** : retard à l’arrivée < −5 min — passage disparu plus de 5 min avant l’horaire
+- 🟢 **Vert** : retard entre −5 et +5 min — passage disparu dans la cible horaire
+- 🟠 **Orange** : retard > 5 min et ≤ 15 min à l’arrivée
+- 🔴 **Rouge** : retard > 15 min à l’arrivée
+- ⚪ **Gris** : aucune disparition exploitable au terminus final
+
+Dans le popover, chaque course affiche également sa durée complète prévue et estimée. La durée estimée et son écart à la durée GTFS sont colorés selon `duration_delta_sec` (bleu si le trajet estimé est plus court de plus de 5 min, vert dans ±5 min, orange jusqu’à +15 min, rouge au-delà); cette couleur secondaire ne remplace pas celle de l’arrivée finale dans la grille.
 
 ### Couleur globale du jour
 
-Basée sur la médiane des écarts de durée estimés pendant la journée.
+Basée sur la médiane des retards estimés à l’arrivée au terminus final pendant la journée.
 
 ### Pourcentage
 
-Ratio des créneaux estimés avec un écart de durée compris entre −5 et +5 min sur 24 heures.
+Ratio des créneaux sans coupure dont l’écart médian à l’arrivée au terminus final est compris entre −5 et +5 min.
 
 ### Parcours utilisateur
 
@@ -109,9 +111,9 @@ Chaque course est classée dans le créneau horaire de son **heure de départ th
 
 3. **Stabilité de la pyramide** : l'heure de départ théorique (GTFS statique) garantit qu'une course annulée ou très en retard ne change pas de case d'un jour à l'autre. La largeur de la pyramide reste stable pour comparer deux mardis entre eux.
 
-**Nuance importante pour le calcul de la couleur :**
+**Nuance importante pour le calcul des couleurs :**
 
-La course reste classée dans le créneau de son heure de départ théorique, mais sa couleur compare la durée effective estimée du trajet complet à sa durée GTFS prévue. L’écart par course est `durée effective estimée − durée prévue`; il est estimé depuis les retards prévisionnels numériques aux terminus. Les deux valeurs doivent provenir du même identifiant de course GTFS et d’observations dont `last_update_fme` a moins de 10 minutes au moment de la capture. Les captures UTC sont normalisées en heure `Europe/Paris`; `Proche`, les valeurs manquantes ou les prévisions périmées ne donnent aucune estimation. La source actuelle ne fournit pas les temps réels de franchissement : l’« effective » reste une estimation, et les retards isolés aux arrêts ne déterminent pas la couleur.
+La course reste classée dans le créneau de son heure de départ théorique. La couleur de la grille reflète le retard d’arrivée inféré depuis le milieu entre la dernière capture où le passage au terminus final était présent et la première où il est absent (`end_delay_sec`); cette absence doit être confirmée par la capture rapprochée suivante. À la cadence nominale de deux minutes, l’incertitude d’échantillonnage est d’environ ±1 minute si les captures sont régulières. Dans le popover, une couleur secondaire représente l’écart de durée complète `durée estimée − durée prévue` (`duration_delta_sec`). Le retard prévisionnel TCL à l’arrivée n’est pas utilisé. La durée complète estimée combine l’heure de disparition avec le retard numérique observé au départ, rattachés à la même course GTFS; l’observation de départ doit avoir un `last_update_fme` vieux de 10 minutes au plus. Une disparition avant l’horaire prévu, une coupure dépassant le seuil entre captures, `Proche` ou une valeur manquante/invalide ne produit pas d’arrivée ou de durée estimée. La source ne fournit pas d’événement explicite de franchissement : l’heure de disparition est une inférence depuis les captures, pas une mesure GPS.
 
 ---
 
@@ -237,7 +239,7 @@ La V1 présente les durées complètes prévues/estimées par course et l'écart
 
 ### Table 2 — `trip_journeys` (détails de course V1)
 
-Une ligne par course du créneau; alimente le tooltip de la grille horaire. `vehicle_label` utilise le numéro de véhicule s'il est fourni par la source, sinon le `trip_id` (`coursetheorique`).
+Une ligne par départ GTFS planifié dans chaque périmètre date/ligne agrégé; les observations de la course complètent cette fiche au lieu de remplacer la liste des horaires. `is_observed` permet de distinguer les départs observés de ceux qui restent uniquement planifiés. `vehicle_label` utilise le numéro de véhicule s'il est fourni par la source, sinon le `trip_id` (`coursetheorique`).
 
 | Colonne | Type | Description |
 |---|---|---|
@@ -246,9 +248,10 @@ Une ligne par course du créneau; alimente le tooltip de la grille horaire. `veh
 | `vehicle_label` | TEXT | Numéro véhicule s'il existe, sinon identifiant de course |
 | `start_stop_id`, `end_stop_id` | TEXT | Terminus GTFS de la course |
 | `scheduled_duration_sec` | INTEGER | Durée terminus-à-terminus prévue par le GTFS |
-| `effective_duration_sec` | INTEGER | Durée estimée : durée prévue + retard à l'arrivée − retard au départ |
+| `effective_duration_sec` | INTEGER | Durée estimée : durée prévue + retard d'arrivée inféré par disparition − retard observé au départ |
 | `duration_delta_sec` | INTEGER | Écart estimé à la durée prévue; négatif si la course est plus rapide |
-| `start_delay_sec`, `end_delay_sec` | INTEGER | Retards observés/estimés aux deux terminus |
+| `start_delay_sec`, `end_delay_sec` | INTEGER | Retard numérique observé au départ et retard d'arrivée inféré depuis la disparition du passage au terminus final |
+| `is_observed` | BOOLEAN | Indique si au moins une observation TCL de cette course a été collectée |
 
 La durée affichée est une estimation à partir des prévisions TCL aux terminus, pas une mesure GPS réelle. Elle reste nulle si le GTFS ou l'observation d'un des deux terminus manque.
 
@@ -318,7 +321,7 @@ Quand l’agrégation/import seront automatisés, un batch pourra s’exécuter 
 | Couche | Technologie | Rôle |
 |---|---|---|
 | Collecte | Python (existant, hors Docker) | Collecte brute toutes les 2 min |
-| Agrégation et import V1 | Python (hôte) | Production du JSON agrégé et import dans PostgreSQL local |
+| Agrégation et import V1 | Python (hôte) | Traitement par date de service vers PostgreSQL; export JSON disponible séparément |
 | Base V1 locale | PostgreSQL via Docker Compose | Stockage agrégé et requêtes interactives |
 | Frontend V1 | Next.js avec TypeScript via Docker Compose | Tableau de bord interactif et routes API |
 | Base future | PostgreSQL (Neon/Supabase) | Cible de migration après validation locale |
@@ -347,20 +350,23 @@ Avant le déploiement cloud, le projet inclut un environnement local complet pou
 | Base de données | Service `db` PostgreSQL 16 via Docker Compose | Stockage de `hourly_line_stats`, `service_alerts` et `trip_journeys`, port hôte `5432`, volume persistant |
 | Frontend et API | Service `frontend` Next.js avec TypeScript via Docker Compose | Interface et routes API dans le même conteneur, port hôte `3000` |
 | Collecte et agrégation | Scripts Python exécutés sur l'hôte | Restent hors Docker pour le moment |
-| Script d'import | Python (`scripts/import_to_db.py`) exécuté sur l'hôte | UPSERT du JSON agrégé via `localhost:5432` |
+| Agrégation/import | Python (`scripts/aggregate_tcl_passages.py --daily-import`) exécuté sur l'hôte | SQLite temporaire par date de service et transaction PostgreSQL via `localhost:5432` |
 
 ### Pipeline local
 
 ```
-Collecte/agrégation (`aggregate_tcl_passages.py`, hôte) → aggregated_tcl_passages.json → import_to_db.py (hôte)
+Collecte (`collect_tcl_passages.py`, hôte) → instantanés JSON / archives
+    → agrégation + import par date de service (`aggregate_tcl_passages.py --daily-import`)
     → PostgreSQL (`db`, Docker Compose) → API Next.js (`frontend`, Compose) → Grille V1
 ```
 
-Compose démarre les deux services, PostgreSQL et Next.js, avec une seule commande. Le conteneur Next.js contacte PostgreSQL sur le réseau Compose via `DB_HOST=db`; les scripts Python exécutés sur l'hôte utilisent `DB_HOST=localhost`. Cette configuration permet de valider le frontend et les requêtes SQL avant une éventuelle migration vers Vercel et Neon/Supabase.
+Compose démarre les deux services, PostgreSQL et Next.js, avec une seule commande. Le conteneur Next.js contacte PostgreSQL sur le réseau Compose via `DB_HOST=db`; les scripts Python exécutés sur l'hôte utilisent `DB_HOST=localhost`. Le pipeline quotidien parcourt les sources une seule fois, dédoublonne dans un SQLite temporaire par date de service, importe chaque journée dans une transaction, puis supprime ce SQLite. Une date de service couvre 03:01 à 03:00 le lendemain en heure `Europe/Paris` : les départs de 00:00 à 03:00, comme le départ TB11 de 01:00, appartiennent à la veille; les services GTFS sont néanmoins évalués sur la date civile réelle du départ. `--service-date YYYY-MM-DD` sélectionne une journée opérationnelle; `--service-date-from` et `--service-date-to` limitent le traitement à une plage inclusive. Une date explicitement sélectionnée sans filtre de ligne est entièrement remplacée, afin de retirer aussi les anciennes lignes absentes des sources. Dans tous les cas, le flux source est parcouru chronologiquement pour préserver les courses de nuit et détecter les observations tardives, et les archives ne sont pas déplacées en mode filtré. Le pipeline détecte aussi les trous entre captures supérieurs à 5 minutes, les enregistre dans `collection_gaps` et marque les créneaux concernés dans l'API et la grille; les créneaux touchés ne contribuent pas au résumé journalier et gardent leur couleur d'arrivée au terminus. `make detect-gaps` permet d'auditer les archives déjà traitées. Les logs donnent une progression toutes les 100 captures et un résumé par date/ligne; seuls les créneaux incomplets, non observés ou aux écarts extrêmes sont détaillés par défaut, et `--verbose` affiche tous les détails. L'export JSON global reste disponible avec `make aggregate` suivi de `make import`.
 
 ### Schéma SQL local
 
-Le fichier `postgres/init.sql` crée les tables `hourly_line_stats`, `service_alerts` et `trip_journeys`, ainsi que les index nécessaires. L’importeur applique aussi le DDL idempotent de `trip_journeys` afin de mettre à niveau un volume PostgreSQL déjà initialisé. Les statistiques, alertes et courses sont mises à jour par UPSERT.
+Le détecteur exclut la pause planifiée de 01:00 à 04:30, heure `Europe/Paris`, et découpe les interruptions qui la chevauchent. La prochaine synchronisation via `make pipeline` ou `make detect-gaps ... --register-in-database` retire également de PostgreSQL les anciennes alertes correspondant à cette pause.
+
+Le fichier `postgres/init.sql` crée les tables `hourly_line_stats`, `service_alerts`, `trip_journeys` et `collection_gaps`, ainsi que les index nécessaires. L’importeur applique aussi les DDL idempotents nécessaires pour mettre à niveau un volume PostgreSQL déjà initialisé. Les statistiques, alertes, courses et coupures sont mises à jour par UPSERT.
 
 ## V1 locale — architecture et livraison
 
@@ -368,7 +374,7 @@ Le fichier `postgres/init.sql` crée les tables `hourly_line_stats`, `service_al
 
 La grille « pyramide horaire », son tooltip par course et l’environnement local à **deux services Docker Compose** sont implémentés. Next.js contient l’interface et ses routes API; il n’y a pas de conteneur API séparé. La collecte, l’agrégation et l’import Python restent exécutés sur l’hôte.
 
-**Inclus** : PostgreSQL 16 et son schéma, import/UPSERT du JSON agrégé et des durées par course, application Next.js App Router en TypeScript, routes `/api/lines`, `/api/stats` et `/api/trips`, grille V1 et tooltip de comparaison des durées, documentation de démarrage.
+**Inclus** : PostgreSQL 16 et son schéma, import/UPSERT du JSON agrégé et pipeline direct quotidien par date de service, détection des interruptions de collecte, application Next.js App Router en TypeScript, routes `/api/lines`, `/api/stats` et `/api/trips`, grille V1 et tooltip de comparaison des durées, documentation de démarrage.
 
 **Hors périmètre** : conteneuriser la collecte ou l'agrégation, automatiser le batch nocturne/cron, déployer en production, authentification, et fonctionnalités V2 (détail inter-arrêt, carte, vue thermomètre).
 
@@ -405,30 +411,30 @@ frontend/
     AlertBadge.tsx
 ```
 
-- `scripts/import_to_db.py` lit `data/aggregated_tcl_passages.json` par défaut, ou un chemin fourni en argument; il met à jour les créneaux par `ON CONFLICT` et dédoublonne les alertes par identifiant.
+- `scripts/import_to_db.py` lit `data/aggregated_tcl_passages.json` par défaut, ou un chemin fourni en argument; il met à jour les créneaux par `ON CONFLICT` et dédoublonne les alertes par identifiant. `make pipeline` utilise aussi son contrat de validation et importe directement une date de service à la fois; `AGGREGATE_ARGS="--service-date YYYY-MM-DD"` sélectionne un jour et `--service-date-from/--service-date-to` sélectionnent une plage inclusive, sans déplacer les archives sources.
 - `GET /api/lines` renvoie les identifiants distincts triés depuis `hourly_line_stats`.
-- `GET /api/stats?line=T4&date=YYYY-MM-DD` renvoie les statistiques horaires et alertes de la ligne et date demandées.
+- `GET /api/stats?line=T4&date=YYYY-MM-DD` renvoie les statistiques horaires, dont l’écart médian à l’arrivée au terminus final (`median_end_delay_sec`), `arrival_status_color` et l’écart médian de durée complète, ainsi que les alertes et interruptions de collecte chevauchant les créneaux demandés.
 - `GET /api/trips?line=T4&date=YYYY-MM-DD&hour=8` fournit les courses et leurs durées prévues/estimées au survol.
 - `LineSelector` charge les lignes depuis l'API; `HourlyGrid` organise les jours et les heures; `HourlyBar` représente la couleur et le volume de courses; `AlertBadge` rend les alertes et leur libellé.
-- Le tooltip de `HourlyBar` compare la durée GTFS prévue à la durée effective estimée terminus-à-terminus (`durée prévue + retard arrivée − retard départ`); il affiche le numéro véhicule si disponible, sinon `coursetheorique`. Cette estimation n’est pas une mesure réelle; elle est indisponible si le GTFS ou les observations terminus manquent.
-- Les barres ont une largeur proportionnelle à `trip_count`. La couleur reflète la médiane de `durée effective estimée − durée prévue` : bleu en avance de plus de 5 min, vert dans ±5 min, orange jusqu’à +15 min, rouge au-delà et gris si aucune durée n’est estimable.
+- Le tooltip de `HourlyBar` compare la durée GTFS prévue à la durée totale estimée terminus-à-terminus (`durée prévue + retard arrivée − retard départ`); il affiche le numéro véhicule si disponible, sinon `coursetheorique`, ainsi que l’écart estimé à l’arrivée finale. Ces estimations ne sont pas des mesures réelles; la durée complète est indisponible si le GTFS ou l’une des observations aux terminus manque.
+- Les barres ont une largeur proportionnelle à `trip_count`. La couleur principale reflète la médiane de l’écart estimé à l’arrivée au terminus final : bleu si l’arrivée est en avance de plus de 5 min, vert dans ±5 min, orange jusqu’à +15 min, rouge au-delà et gris si aucune arrivée n’est estimable. Dans le popover, la durée totale estimée et son écart à la durée prévue sont colorés séparément selon `duration_delta_sec`.
 
 ### Étapes livrées
 
-1. **PostgreSQL dans Compose** — service PostgreSQL 16, volume persistant, healthcheck, initialisation par `postgres/init.sql` et tables `hourly_line_stats`, `service_alerts`, `trip_journeys`.
-2. **Import des agrégats depuis l'hôte** — validation du JSON, UPSERT transactionnel et remplacement des statistiques/courses pour les périmètres date/ligne d’un export complet.
+1. **PostgreSQL dans Compose** — service PostgreSQL 16, volume persistant, healthcheck, initialisation par `postgres/init.sql` et tables `hourly_line_stats`, `service_alerts`, `trip_journeys`, `collection_gaps`.
+2. **Import des agrégats depuis l'hôte** — validation du JSON, UPSERT transactionnel et remplacement des périmètres d’un export complet; un pipeline journalier direct sans export global est aussi disponible.
 3. **Next.js et API dans Compose** — application App Router, routes `/api/lines`, `/api/stats`, `/api/trips`, pilote `pg` et requêtes paramétrées.
 4. **Grille V1 et documentation** — sélection de ligne, grille horaire colorée, alertes et tooltip indiquant l’identifiant véhicule si disponible, sinon `coursetheorique`, avec durées prévues et estimées.
 
 ### Stratégie de validation
 
-- `python3 -m unittest discover -v` : 33 tests réussis, couvrant collecte, agrégation/GTFS et import.
+- `python3 -m unittest discover -v` : 65 tests réussis, couvrant collecte, agrégation/GTFS, détection des coupures et import.
 - Une agrégation réelle ciblée sur la ligne 115 a été contrôlée : 2 017 instantanés, 123 statistiques et 413 fiches de courses, dont 407 avec durée estimée; le 23/11 à 18 h, les 12 courses attendues ont une durée estimée.
 - Le démarrage local des deux services et les routes du frontend ont été vérifiés précédemment. Il reste à refaire le parcours complet avec un export non filtré produit par la version actuelle de l’agrégateur et importé avec le remplacement des périmètres.
 
 ## Prochaines étapes
 
-1. **Valider les données complètes** : exécuter `scripts/aggregate_tcl_passages.py` sans filtre de ligne sur les sources souhaitées, vérifier dates, périmètres et couverture GTFS, puis importer avec `scripts/import_to_db.py` et contrôler API/interface. Pour un lot volontairement partiel, utiliser `--keep-existing-scope` afin de ne pas supprimer des données hors lot.
+1. **Valider le pipeline journalier sur les données complètes** : démarrer PostgreSQL puis exécuter `make pipeline` sur les sources souhaitées; contrôler les dates/périmètres importés, les routes API et l'interface. Le pipeline a une transaction par date et est relançable; il ne déplace les archives qu'après réussite complète. L'export JSON global reste disponible avec `make aggregate` puis `make import`.
 2. **Automatiser l’exploitation locale** : décider d’un déclenchement après la collecte, de la fréquence de mise à jour du GTFS, de la rétention et du rapport d’échec avant d’ajouter un batch nocturne.
 3. **Préparer la production** : définir l’hébergement, sécuriser les secrets, ajouter l’authentification si nécessaire et migrer la base/frontend; ce n’est pas inclus dans la V1 locale.
 4. **Développer la V2** : enrichir le modèle avec les segments par arrêt et les arrêts GTFS, puis ajouter la vue thermomètre ou cartographique lorsque la qualité des identifiants et observations le permet.

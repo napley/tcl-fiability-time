@@ -241,6 +241,7 @@ def load_gtfs(
 
                 trip_info = trips.get(trip_id, {})
                 schedule = {
+                    "trip_id": trip_id,
                     "route_id": trip_info.get("route_id", ""),
                     "direction_id": trip_info.get("direction_id", ""),
                     "service_id": trip_info.get("service_id", ""),

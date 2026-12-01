@@ -11,6 +11,12 @@ export interface ServiceAlert {
   ends_at: string | null;
 }
 
+export interface CollectionGap {
+  gap_start_at: string;
+  gap_end_at: string;
+  duration_seconds: number;
+}
+
 export interface HourlyStat {
   service_date: string;
   line_id: string;
@@ -19,11 +25,14 @@ export interface HourlyStat {
   trip_count: number;
   scheduled_trip_count: number;
   median_duration_delta_sec: number | null;
+  median_end_delay_sec: number | null;
   estimated_trip_count: number;
-  status_color: 'bleu' | 'vert' | 'orange' | 'rouge' | 'indisponible';
+  arrival_estimated_trip_count: number;
+  arrival_status_color: 'bleu' | 'vert' | 'orange' | 'rouge' | 'indisponible';
   has_alert: boolean;
   alert_label: string;
   alerts: ServiceAlert[];
+  collection_gaps: CollectionGap[];
 }
 
 export interface TripJourney {
@@ -42,4 +51,5 @@ export interface TripJourney {
   duration_delta_sec: number | null;
   start_delay_sec: number | null;
   end_delay_sec: number | null;
+  is_observed: boolean;
 }

@@ -68,24 +68,40 @@ export async function GET(request: Request) {
          stats.trip_count,
          stats.scheduled_trip_count,
          duration_metrics.median_duration_delta_sec,
+         duration_metrics.median_end_delay_sec,
          duration_metrics.estimated_trip_count,
+         duration_metrics.arrival_estimated_trip_count,
          CASE
-           WHEN duration_metrics.median_duration_delta_sec IS NULL THEN 'indisponible'
-           WHEN duration_metrics.median_duration_delta_sec < -300 THEN 'bleu'
-           WHEN duration_metrics.median_duration_delta_sec <= 300 THEN 'vert'
-           WHEN duration_metrics.median_duration_delta_sec <= 900 THEN 'orange'
+           WHEN duration_metrics.median_end_delay_sec IS NULL THEN 'indisponible'
+           WHEN duration_metrics.median_end_delay_sec < -300 THEN 'bleu'
+           WHEN duration_metrics.median_end_delay_sec <= 300 THEN 'vert'
+           WHEN duration_metrics.median_end_delay_sec <= 900 THEN 'orange'
            ELSE 'rouge'
-         END AS status_color,
+         END AS arrival_status_color,
          stats.has_alert,
          stats.alert_label,
-         COALESCE(alert_matches.alerts, '[]'::json) AS alerts
+         COALESCE(alert_matches.alerts, '[]'::json) AS alerts,
+         COALESCE(collection_gap_matches.gaps, '[]'::json) AS collection_gaps
        FROM hourly_line_stats AS stats
        INNER JOIN selected_dates USING (service_date)
+       LEFT JOIN LATERAL (
+         SELECT ARRAY[
+           stats.service_date::timestamp + (stats.hour_slot * INTERVAL '1 hour')
+             + CASE WHEN stats.hour_slot < 3 THEN INTERVAL '1 day' ELSE INTERVAL '0' END,
+           CASE WHEN stats.hour_slot = 3 THEN
+             stats.service_date::timestamp + INTERVAL '1 day'
+               + (stats.hour_slot * INTERVAL '1 hour')
+           END
+         ] AS starts_at
+       ) AS service_hour_windows ON TRUE
        LEFT JOIN LATERAL (
          SELECT
            percentile_cont(0.5) WITHIN GROUP (ORDER BY journeys.duration_delta_sec)
              FILTER (WHERE journeys.duration_delta_sec IS NOT NULL) AS median_duration_delta_sec,
-           count(journeys.duration_delta_sec)::int AS estimated_trip_count
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY journeys.end_delay_sec)
+             FILTER (WHERE journeys.end_delay_sec IS NOT NULL) AS median_end_delay_sec,
+           count(journeys.duration_delta_sec)::int AS estimated_trip_count,
+           count(journeys.end_delay_sec)::int AS arrival_estimated_trip_count
          FROM trip_journeys AS journeys
          WHERE journeys.service_date = stats.service_date
            AND journeys.line_id = stats.line_id
@@ -105,9 +121,29 @@ export async function GET(request: Request) {
          ) AS alerts
          FROM service_alerts AS alerts
          WHERE alerts.affected_lines @> ARRAY[stats.line_id]::text[]
-           AND (alerts.starts_at IS NULL OR alerts.starts_at < stats.service_date::timestamp + ((stats.hour_slot + 1) * INTERVAL '1 hour'))
-           AND (alerts.ends_at IS NULL OR alerts.ends_at >= stats.service_date::timestamp + (stats.hour_slot * INTERVAL '1 hour'))
+           AND EXISTS (
+             SELECT 1
+             FROM unnest(service_hour_windows.starts_at) AS windows(hour_start)
+             WHERE (alerts.starts_at IS NULL OR alerts.starts_at < windows.hour_start + INTERVAL '1 hour')
+               AND (alerts.ends_at IS NULL OR alerts.ends_at >= windows.hour_start)
+           )
        ) AS alert_matches ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT json_agg(
+           json_build_object(
+             'gap_start_at', gaps.gap_start_at,
+             'gap_end_at', gaps.gap_end_at,
+             'duration_seconds', gaps.duration_seconds
+           ) ORDER BY gaps.gap_start_at
+         ) AS gaps
+         FROM collection_gaps AS gaps
+         WHERE EXISTS (
+           SELECT 1
+           FROM unnest(service_hour_windows.starts_at) AS windows(hour_start)
+           WHERE gaps.gap_end_at > (windows.hour_start AT TIME ZONE 'Europe/Paris')
+             AND gaps.gap_start_at < ((windows.hour_start + INTERVAL '1 hour') AT TIME ZONE 'Europe/Paris')
+         )
+       ) AS collection_gap_matches ON TRUE
        WHERE stats.line_id = $1
        ORDER BY stats.service_date DESC, stats.hour_slot, stats.direction_id`,
       [lineId, startDate, endDate, RECENT_DAYS],
