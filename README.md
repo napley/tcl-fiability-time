@@ -10,6 +10,7 @@ Le projet collecte toutes les 2 minutes les prochains passages temps réel publi
 |---|---|
 | [`ROADMAP.md`](ROADMAP.md) | État, prochaines étapes, conception de la V2 |
 | [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md) | Format réel des trois sources, extraits, hypothèses ouvertes |
+| [`doc/plan-v2.md`](doc/plan-v2.md) | Plan d’implémentation pas à pas de la V2 (détail d’une course arrêt par arrêt) |
 | [`AGENTS.md`](AGENTS.md) | Consignes pour les agents qui modifient le code |
 
 ## Sommaire

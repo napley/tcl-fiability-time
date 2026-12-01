@@ -47,6 +47,8 @@ Une date de service est le jour civil du départ prévu (00:00 → 23:59, Europe
 
 ## V2 — Vue détaillée inter-arrêt
 
+**Plan d’implémentation détaillé, étape par étape : [`doc/plan-v2.md`](doc/plan-v2.md).** Les éléments ci-dessous en donnent le contexte.
+
 **Objectif** : depuis une course listée dans le popover V1, afficher son déroulé arrêt par arrêt et la dérive de retard sur chaque tronçon.
 
 ### Parcours utilisateur
