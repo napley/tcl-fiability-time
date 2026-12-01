@@ -98,7 +98,7 @@ make test               # tests Python
 make help               # toutes les cibles
 ```
 
-Le `Makefile` utilise `podman compose` par défaut; pour Docker : `make COMPOSE='docker compose' up`. Les arguments passent par `COLLECT_ARGS`, `AGGREGATE_ARGS`, `IMPORT_ARGS` et `DETECT_GAPS_ARGS`, par exemple `make pipeline AGGREGATE_ARGS="--service-date 2026-11-28"`.
+Le `Makefile` détecte automatiquement le moteur Compose disponible : il privilégie `podman compose`, puis utilise `docker compose` si Podman Compose n’est pas disponible. Si les deux sont installés, Podman est choisi. Pour forcer Docker (ou un autre fournisseur Compose), utilisez `make COMPOSE='docker compose' up`. Si aucun moteur n’est trouvé, les cibles Compose affichent une erreur explicite. Les arguments passent par `COLLECT_ARGS`, `AGGREGATE_ARGS`, `IMPORT_ARGS` et `DETECT_GAPS_ARGS`, par exemple `make pipeline AGGREGATE_ARGS="--service-date 2026-11-28"`.
 
 ## Sources de données
 

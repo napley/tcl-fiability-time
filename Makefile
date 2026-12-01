@@ -3,7 +3,7 @@
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 PYTHON_BOOTSTRAP ?= python3
 NPM ?= npm
-COMPOSE ?= podman compose
+COMPOSE ?= $(shell if command -v podman >/dev/null 2>&1 && podman compose version >/dev/null 2>&1; then printf '%s' 'podman compose'; elif command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then printf '%s' 'docker compose'; else printf '%s' '__compose_unavailable__'; fi)
 
 COLLECT_ARGS ?=
 AGGREGATE_ARGS ?=
@@ -11,7 +11,7 @@ IMPORT_ARGS ?=
 DETECT_GAPS_ARGS ?=
 DIAGNOSE_ARGS ?=
 
-.PHONY: help install collect aggregate import pipeline detect-gaps gtfs-list gtfs-refresh diagnose test frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-config up down status logs logs-db logs-frontend db-shell
+.PHONY: help install collect aggregate import pipeline detect-gaps gtfs-list gtfs-refresh diagnose test frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell
 
 help:
 	@printf '%s\n' \
@@ -38,7 +38,7 @@ help:
 	  '  frontend-check      Run lint, typecheck, and build' \
 	  '  check               Run Python tests and frontend checks' \
 	  '' \
-	  'Compose (default: podman compose; override with COMPOSE="docker compose"):' \
+	  'Compose (auto: Podman first, then Docker; override with COMPOSE="docker compose"):' \
 	  '  compose-config      Validate the Compose configuration' \
 	  '  up                  Build and start PostgreSQL and Next.js' \
 	  '  down                Stop services without deleting persistent data' \
@@ -103,26 +103,33 @@ frontend-check: frontend-lint frontend-typecheck frontend-build
 
 check: test frontend-check
 
-compose-config:
+compose-check:
+	@if [ "$(COMPOSE)" = "__compose_unavailable__" ]; then \
+	  printf '%s\n' 'Erreur : ni « podman compose » ni « docker compose » n’est disponible.'; \
+	  printf '%s\n' 'Installez un moteur Compose ou choisissez-en un avec COMPOSE="commande compose".'; \
+	  exit 1; \
+	fi
+
+compose-config: compose-check
 	$(COMPOSE) config
 
 up: compose-config
 	$(COMPOSE) up --build -d
 
-down:
+down: compose-check
 	$(COMPOSE) down
 
-status:
+status: compose-check
 	$(COMPOSE) ps
 
-logs:
+logs: compose-check
 	$(COMPOSE) logs -f
 
-logs-db:
+logs-db: compose-check
 	$(COMPOSE) logs -f db
 
-logs-frontend:
+logs-frontend: compose-check
 	$(COMPOSE) logs -f frontend
 
-db-shell:
+db-shell: compose-check
 	$(COMPOSE) exec db sh -lc 'exec psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
