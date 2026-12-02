@@ -54,7 +54,7 @@ Une date de service est le jour civil du départ prévu (00:00 → 23:59, Europe
 ### Parcours utilisateur
 
 1. Survol d’une tranche V1 → courses et comparaison des durées prévue/estimée (existant).
-2. Clic sur une course → schéma « thermomètre » (arrêts reliés par des segments colorés selon la dérive) ou carte Leaflet/MapLibre avec le tracé GTFS (`shapes.txt`).
+2. Clic sur une course → schéma « thermomètre » : liste des arrêts, chacun coloré selon son retard (avance, à l’heure, retard), reliés par des segments colorés selon la dérive du tronçon. La carte est reportée en V3.
 
 ### Mesure
 
@@ -86,7 +86,30 @@ Ne pas faire de jointure rigide avec le GTFS :
 
 En V2, construire la séquence d’arrêts à partir des arrêts réellement desservis; les arrêts sautés apparaissent en pointillés.
 
+## V3 — Carte de la course
+
+**Objectif** : afficher le thermomètre de la V2 sur une carte, au choix sur fond plan ou satellite.
+
+- **Tracé** : le GTFS TCL n’a pas de `shapes.txt`. Le tracé réel vient du WFS Grand Lyon (`tcl_sytral.tcllignebus_2_0_0` et couches voisines, sans authentification, voir [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md), section 4). Les champs `origine` / `destination` du WFS n’utilisent pas les identifiants d’arrêts du GTFS : choisir le tracé de la course par `ligne` et `sens`, puis par proximité géométrique avec les coordonnées de ses arrêts, et enfin le découper entre arrêts successifs (projection des coordonnées de `stops` sur la ligne) pour colorer chaque tronçon par sa dérive. À défaut de tracé correspondant, relier les arrêts par des segments droits.
+- **Versions** : le WFS ne publie que la version en vigueur (`nom_version`). Archiver une copie hebdomadaire pour afficher une course passée sur le tracé de son époque.
+- **Fonds de carte** : bibliothèque Leaflet ou MapLibre, chargée côté client uniquement. Plan : tuiles OpenStreetMap (attribution visible, usage modéré) ou fournisseur configuré. Satellite : orthophotographies de l’IGN (Géoplateforme, données ouvertes, sans clé) de préférence ; Esri World Imagery impose ses propres conditions. Sélecteur plan / satellite, fournisseur et URL des tuiles configurables.
+- **Préalables à vérifier** : correspondance des codes `ligne` du WFS avec ceux du GTFS et du flux (`3085`, `BRMC`), signification de `type_trace` ; conditions d’usage des tuiles retenues.
+
+## V4 — Passages mesurés par la position des véhicules
+
+**Objectif** : sur les lignes suivies par le flux SIRI Lite *Vehicle Monitoring* (voir [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md), section 5), **mesurer** les passages aux arrêts par la position des véhicules au lieu de s’appuyer sur les estimations `E`.
+
+- **Contenu du flux** : chaque véhicule y a un identifiant, une position GPS, sa course (même format que `coursetheorique`) et un retard (`Delay`). Les heures de passage réelles n’y sont pas renseignées : il faut les déduire des positions successives, d’où une collecte toutes les 30 à 60 s.
+- **Usage hybride, course par course** : passage mesuré quand le véhicule est suivi, estimation `E` sinon. Chaque retard indique sa source (`mesure` ou `estimation`), affichée dans le frontend, pour ne pas comparer sans le dire une ligne mesurée et une ligne estimée.
+- **Apports** : retards par arrêt plus fiables pour la V2, véhicules affichés sur la carte de la V3.
+
+Étapes :
+
+1. ~~Confirmer l’accès~~ : fait le 02/12/2026, `https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json` répond avec les identifiants Grand Lyon actuels.
+2. **Collecte d’essai** d’une journée complète, dans un dossier à part : couverture par ligne (l’instantané du 02/12/2026 n’a ni les lignes 1 à 30, ni `C3`, `C4`, `C7`, `C11`, ni le métro), part des courses suivies et sa stabilité selon l’heure et le jour, fréquence de mise à jour des positions.
+3. Choisir les lignes éligibles à partir de ces chiffres, ajouter le flux à la collecte **en complément** des passages, et réviser le piège « aucun identifiant de véhicule » d’`AGENTS.md`.
+4. Calculer les passages mesurés (proximité de l’arrêt dans l’ordre de la course) et les comparer aux estimations `E` sur les mêmes courses avant de les utiliser.
+
 ## Évolutions envisagées de la collecte
 
 - **Format d’archive** : éventuellement un `.jsonl` journalier en ajout continu, plus robuste à un arrêt brutal que les JSON individuels.
-- **Identifiant de véhicule** : absent des trois sources actuelles. Il faudrait un flux de positions (GTFS-RT `VehiclePositions` ou équivalent) s’il est publié par data.grandlyon.com.

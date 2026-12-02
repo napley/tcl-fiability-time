@@ -1,14 +1,16 @@
 # Sources de données OpenData Grand Lyon
 
-Ce document décrit le format réel des trois sources utilisées par le projet, à partir d'échantillons récupérés le 01/12/2026 vers 15h54 (heure de Paris). Les extraits sont tronqués ; les données sont publiques (licence ouverte de la Métropole de Lyon, source : data.grandlyon.com / SYTRAL Mobilités).
+Ce document décrit le format réel des trois sources utilisées par le projet, ainsi que le tracé des lignes et les annexes SIRI Lite et NeTEx (sections 4 et 5), à partir d'échantillons récupérés le 01/12/2026 vers 15h54 (heure de Paris). Les extraits sont tronqués ; les données sont publiques (licence ouverte de la Métropole de Lyon, source : data.grandlyon.com / SYTRAL Mobilités).
 
-Toutes les API exigent une authentification HTTP Basic (`GRANDLYON_API_USERNAME` / `GRANDLYON_API_PASSWORD`) ; sans identifiants, elles répondent `401 {"detail":"Informations d'authentification non fournies."}`.
+Ces trois API exigent une authentification HTTP Basic (`GRANDLYON_API_USERNAME` / `GRANDLYON_API_PASSWORD`) ; sans identifiants, elles répondent `401 {"detail":"Informations d'authentification non fournies."}`. Le tracé des lignes (section 4), publié sans authentification, n'est pas encore utilisé par le code.
 
 | Source | Jeu de données | Utilisé par |
 |---|---|---|
 | Prochains passages temps réel | `tcl_sytral.tclpassagearret` | `scripts/collect_tcl_passages.py`, `scripts/aggregate_tcl_passages.py` |
 | Alertes trafic | `tcl_sytral.tclalertetrafic_2` | `scripts/alerts_loader.py` |
 | Horaires théoriques (GTFS) | `tcl_sytral.tcltheorique/GTFS_TCL.ZIP` | `scripts/gtfs_loader.py` |
+| Tracés des lignes (WFS) | `tcl_sytral.tcllignebus_2_0_0` et voisines | Non utilisé |
+| Positions des véhicules, passages, perturbations (SIRI Lite) ; horaires NeTEx | Annexes du jeu « Horaires théoriques » | Non utilisé |
 
 ## Enveloppe commune (API « datapusher »)
 
@@ -185,6 +187,124 @@ URL : `https://download.data.grandlyon.com/files/rdata/tcl_sytral.tcltheorique/G
 Fichiers lus par `scripts/gtfs_loader.py` : `trips.txt`, `stop_times.txt`, `routes.txt`, `stops.txt`, `calendar.txt`, `calendar_dates.txt`.
 
 *À compléter avec un extrait réel* : format des `trip_id` face à `coursetheorique`, correspondance des `stop_id` avec `id` / `idtarretdestination`, horaires au-delà de `24:00:00`.
+
+## 4. Tracés des lignes — WFS
+
+Jeu « Réseau transport commun lyonnais » : <https://data.grandlyon.com/portail/fr/jeux-de-donnees/reseau-transport-commun-lyonnais/info>. Constaté le 02/12/2026 : service WFS GeoServer **accessible sans authentification**, réponse GeoJSON en WGS84 (longitude, latitude).
+
+URL (bus, toutes les entités) :
+
+```
+https://data.grandlyon.com/geoserver/sytral/ows?service=WFS&version=2.0.0&request=GetFeature
+  &typename=sytral:tcl_sytral.tcllignebus_2_0_0&outputFormat=application/json
+```
+
+`count=<n>` limite le nombre d'entités, `propertyName=<champ1>,<champ2>` restreint les attributs ; `request=GetCapabilities` liste les couches.
+
+| Couche (`sytral:tcl_sytral.…`) | Contenu | Entités au 02/12/2026 |
+|---|---|---|
+| `tcllignebus_2_0_0` | Bus (784 valeurs de `ligne`) | 1 744 |
+| `tcllignetram_2_0_0` | Tramway | 18 |
+| `tcllignemf_2_0_0` | Métro et funiculaire | 12 |
+| `tcllignefluv` | Navette fluviale | 2 |
+| `tclarret` | Arrêts (points) | 9 753 |
+
+Les autres couches (`tclagence`, `tcldepositaire`, `tclguichet`, `tclparcrelaisst`, `tclparcrelaistr`, `tclpointrechargement`, `tclstation`) ne concernent pas les tracés.
+
+Une entité = un tracé (variante et sens) d'une ligne, géométrie `MultiLineString`. Les quatre couches de lignes ont les mêmes attributs :
+
+```json
+{"gid": 3571, "ligne": "32", "code_ligne": "32B", "code_trace": "32B-2", "type_trace": "NOM",
+ "nom_trace": "Parilly Universite Hippodrome - Mermoz - Pinel", "sens": "Retour",
+ "origine": "33640", "destination": "20091",
+ "nom_origine": "Parilly Univ. Hippodrome", "nom_destination": "Mermoz - Pinel",
+ "famille_transport": "BUS", "couleur": "107 162 48", "couleur_hex": "#6BA230",
+ "date_debut": "20190909", "date_fin": null, "code_type_ligne": "REG", "nom_type_ligne": "Régulière",
+ "pmr": true, "code_tri_ligne": "  32", "nom_version": "Semaine 49 - 2026 V2",
+ "last_update": "2026-12-02T01:15:00+01:00", "last_update_fme": "2026-12-02T06:07:10.227+01:00"}
+```
+
+| Champ | Remarque |
+|---|---|
+| `ligne` | Code de ligne commercial ; plusieurs tracés par ligne. |
+| `code_ligne`, `code_trace` | Variante (`32B`) et tracé (`32B-2`). |
+| `type_trace` | Bus : vide pour 880 tracés, `NOM` 740, puis `TVX`, `NOR`, `MER`, `ZI`, `EXP`, `NUI`, `MAR`, `RAH`, `AAH`, `NAV`, `SCO`, `GAR`. Signification non documentée (`NOM` = nominal et `TVX` = travaux probables). |
+| `sens` | `Aller` / `Retour`. |
+| `origine`, `destination` | Identifiants sous forme de texte, **pas** dans le référentiel des arrêts (voir ci-dessous) ; parfois `null`. |
+| `nom_version` | Version hebdomadaire du réseau. |
+| `date_debut`, `date_fin` | `AAAAMMJJ`, `date_fin` souvent `null`. |
+
+Limites et points à vérifier :
+
+- **Pas d'historique** : le flux ne publie que la version en vigueur (`nom_version`). Pour des dates passées, il faudrait archiver une copie, comme pour le GTFS.
+- **Référentiels d'arrêts** (vérifié le 02/12/2026 avec le GTFS du 01/12/2026 et une capture du flux) :
+  - les 5 391 arrêts d'une capture des passages (`id`, `idtarretdestination`) sont tous des `stop_id` du GTFS et des `id` de la couche `tclarret` ; 9 752 des 9 753 arrêts de `tclarret` sont dans le GTFS ;
+  - en revanche, seuls 85 des 453 identifiants `origine` / `destination` des tracés de bus sont des `stop_id` du GTFS, et aucun n'est un `parent_station`. Exemple : le tracé `32B-2` finit à `20091` « Mermoz - Pinel », alors que cet arrêt porte les `stop_id` `10185`, `10188`, `11231`, `11292` dans le GTFS. Les 85 correspondances sont probablement fortuites : ne pas joindre sur ces champs ;
+  - pour rattacher une course à un tracé, filtrer sur `ligne` et `sens`, puis retenir le tracé le plus proche des coordonnées de ses arrêts (`stops.txt`). `tclarret.desserte` (ex. `80:A`) liste les lignes et sens desservis par chaque arrêt.
+- **Correspondance des lignes** : vérifier `ligne` face aux codes d'exploitation du flux des passages (`3085`, `BRMC`).
+- **GTFS** : `GTFS_TCL.ZIP` (version du 01/12/2026) ne contient pas de `shapes.txt` et la colonne `shape_id` de `trips.txt` est vide pour toutes les courses ; ce WFS est la seule source de tracé.
+
+## 5. Annexes du jeu « Horaires théoriques » — SIRI Lite et NeTEx
+
+Page : <https://data.grandlyon.com/portail/fr/jeux-de-donnees/horaires-theoriques-reseau-transports-commun-lyonnais/telechargements>. Annexes : SIRI Lite *Vehicle Monitoring*, *Estimated Timetables* et *Situation Exchange* (JSON), `NETEX_TCL.ZIP`, `OFFREDETRANSPORT_TCL.PDF`. Échantillons téléchargés depuis le portail le 02/12/2026 vers 10h15 (heure de Paris), un seul instantané par flux.
+
+URL de Vehicle Monitoring : `https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json`. Authentification HTTP Basic avec les **mêmes identifiants** que les autres API (vérifié le 02/12/2026 : `200` avec, `401 Unauthorized` sans). Les URL des deux autres flux restent à relever (`estimated-timetables.json` et `situation-exchange.json` probables, non vérifiées).
+
+Identifiants SIRI : préfixe `ActIV:` et suffixe d'origine (`:SYTRAL`, `:LOC`). Une fois ce préfixe et ce suffixe retirés, on retrouve les codes du réseau :
+
+| Référence SIRI | Exemple | Correspondance |
+|---|---|---|
+| `LineRef` | `ActIV:Line::109:SYTRAL` | Code de ligne (`109`, `C20EX`, `T1`, `BRMC`, `5001`…) |
+| `DatedVehicleJourneyRef` | `ActIV:VehicleJourney::109_109A-002AM_00301011:LOC` | Même format que `coursetheorique` |
+| `StopPointRef`, `DestinationRef` | `ActIV:StopArea:SP:46793:SYTRAL` | `stop_id` du GTFS (597 sur 597 dans Vehicle Monitoring) |
+| `VehicleRef` | `ActIV:Vehicle:Bus:3634:LOC` | Identifiant de véhicule ; `Bus` aussi pour les trams |
+
+Les horodatages SIRI sont en **UTC** (`Z`), à la différence des champs de `tclpassagearret`.
+
+### Vehicle Monitoring — positions des véhicules
+
+`Siri.ServiceDelivery.VehicleMonitoringDelivery[0].VehicleActivity[]`, une entrée par véhicule en service :
+
+```json
+{"RecordedAtTime": "2026-12-02T09:15:07.8987702Z", "ValidUntilTime": "2026-12-02T09:16:07.8987702Z",
+ "MonitoredVehicleJourney": {
+   "LineRef": {"value": "ActIV:Line::109:SYTRAL"}, "DirectionRef": {"value": "inbound"},
+   "FramedVehicleJourneyRef": {"DatedVehicleJourneyRef": "ActIV:VehicleJourney::109_109A-002AM_00301011:LOC"},
+   "DestinationRef": {"value": "ActIV:StopArea:SP:43226:SYTRAL"},
+   "VehicleLocation": {"Longitude": 4.868411, "Latitude": 45.82455}, "Bearing": 263,
+   "Delay": "PT0S", "VehicleStatus": "IN_PROGRESS",
+   "VehicleRef": {"value": "ActIV:Vehicle:Bus:3634:LOC"},
+   "MonitoredCall": {"StopPointRef": {"value": "ActIV:StopArea:SP:46793:SYTRAL"}, "Order": 1,
+     "AimedArrivalTime": "2026-12-02T09:20:00Z", "ActualArrivalTime": "0001-01-01T00:00:00Z",
+     "ArrivalStatus": "ON_TIME", "AimedDepartureTime": "2026-12-02T09:20:00Z",
+     "ActualDepartureTime": "0001-01-01T00:00:00Z", "DepartureStatus": "ON_TIME"},
+   "PreviousCalls": {}, "OnwardCalls": {}}}
+```
+
+Constats sur l'instantané :
+
+- 597 entrées, 578 véhicules distincts, 126 lignes ; chaque entrée a une course. `RecordedAtTime` s'étale sur les 4 minutes précédant la réponse.
+- `Delay` (durée ISO 8601, négative en avance) : médiane +90 s, 90 % sous +335 s, de −322 s à +1 776 s ; 43 valeurs nulles.
+- `VehicleStatus` : `IN_PROGRESS` 474, `AT_ORIGIN` 7, `CANCELLED` 2, absent 114. `Occupancy` : présent 38 fois (`SEATS_AVAILABLE`).
+- **Inutilisables** : `ActualArrivalTime` / `ActualDepartureTime` jamais renseignés (`0001-01-01T00:00:00Z`), `ArrivalStatus` toujours `ON_TIME`, `PreviousCalls` / `OnwardCalls` vides.
+- **Couverture partielle** : présentes des lignes numérotées de 31 à 144, `C1`, `C2`, `C5`, `C6`, `C8` à `C27`, `T1` à `T7`, `RX`, des cars (`2002`, `5001`, `6025`…) ; absents les lignes 1 à 30, `C3`, `C4`, `C7`, `C11` et le métro. À confirmer sur une journée.
+
+Intérêt : en collectant ce flux toutes les 30 à 60 s, la position d'un véhicule près d'un arrêt daterait son passage (mesure, et non estimation `E`). `Delay` donne en plus le retard calculé par l'exploitant.
+
+### Estimated Timetables — prochains passages
+
+`EstimatedTimetableDelivery[0].EstimatedJourneyVersionFrame[].EstimatedVehicleJourney[]` : 1 424 courses (toutes `Monitored`, aucune annulée), 26 570 passages `EstimatedCall` (`StopPointRef`, `Order`, `AimedArrivalTime`, `AimedDepartureTime`, `Cancellation`). `ExpectedArrivalTime` n'est présent que pour 46 % des passages, `ExpectedDepartureTime` pour 4 %. Aucun `VehicleRef`. Probablement la même information que `tclpassagearret` (comparaison à faire sur un même instant).
+
+### Situation Exchange
+
+Perturbations au format SIRI, équivalent supposé de `tclalertetrafic_2` ; non analysé.
+
+### NeTEx — `NETEX_TCL.ZIP`
+
+805 fichiers XML (1,47 Go décompressés) : 800 `line_<code>.xml` (un par ligne : `Route`, `ServiceJourneyPattern`, `ServiceJourney` et horaires de passage), `stop.xml`, `network.xml`, `resource.xml`, `fare.xml`, `poi.xml`.
+
+- `stop.xml` : 9 753 `Quay` avec coordonnées (`Centroid/Location`) et adresse, mêmes identifiants que les `stop_id` du GTFS et la couche `tclarret`.
+- **Aucune géométrie de parcours** : ni `LineString`, ni `ServiceLink`, ni `RouteLink` dans toute l'archive. Le NeTEx n'apporte pas de tracé ; le WFS (section 4) reste la seule source.
 
 ## Écarts avec le code
 

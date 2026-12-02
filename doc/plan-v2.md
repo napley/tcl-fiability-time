@@ -211,21 +211,21 @@ ORDER BY s.ord
 **Fichiers** : `frontend/src/lib/delays.ts`, `frontend/src/components/TripStopsDialog.tsx` (nouveau), `Dashboard.tsx`, `HourlyGrid.tsx`, `HourlyBar.tsx`, `frontend/src/app/globals.css`.
 
 1. Dans `delays.ts`, ajoutez des seuils **distincts** pour la dérive d’un tronçon et une fonction `driftStatus(seconds)` : `< −60` → `bleu` (temps rattrapé), `≤ 60` → `vert`, `≤ 180` → `orange`, au-delà → `rouge`, `null` → `indisponible`. Réutilisez `STATUS_COLORS`.
-2. `TripStopsDialog` (composant client) : props `{ lineId, serviceDate, tripId, label, onClose }`. Il charge `/api/trips/stops` (avec `AbortController`, comme `HourlyBar`), affiche une liste verticale : pour chaque arrêt, nom, heure prévue (réutilisez la logique de `formatJourneyTime` de `HourlyBar`), retard ; entre deux arrêts, un segment vertical coloré par `driftStatus(drift_sec)`. Dialogue accessible : `role="dialog"`, `aria-modal="true"`, fermeture par `Échap` et par un bouton « Fermer », rendu via `createPortal` dans `document.body`.
+2. `TripStopsDialog` (composant client) : props `{ lineId, serviceDate, tripId, label, onClose }`. Il charge `/api/trips/stops` (avec `AbortController`, comme `HourlyBar`), affiche une liste verticale : pour chaque arrêt, une pastille colorée par `delayStatus(delay_sec)` (avance, à l’heure, retard ; mêmes seuils que la grille V1), nom, heure prévue (réutilisez la logique de `formatJourneyTime` de `HourlyBar`), retard ; entre deux arrêts, un segment vertical coloré par `driftStatus(drift_sec)`. Dialogue accessible : `role="dialog"`, `aria-modal="true"`, fermeture par `Échap` et par un bouton « Fermer », rendu via `createPortal` dans `document.body`.
 3. **Où placer l’état** : le popover de `HourlyBar` se ferme quand la souris le quitte ; un dialogue ouvert depuis le popover disparaîtrait avec lui. L’état `selectedTrip` doit donc vivre dans `Dashboard` : ajoutez `const [selectedTrip, setSelectedTrip] = useState<{ lineId; serviceDate; tripId; label } | null>(null)`, passez une prop `onOpenTripStops` à `HourlyGrid`, puis à chaque `HourlyBar`, et rendez `<TripStopsDialog … onClose={() => setSelectedTrip(null)} />` dans `Dashboard` quand `selectedTrip` n’est pas `null`. Pendant que le dialogue est ouvert, passez `tooltipsEnabled={false}` à la grille.
 4. Dans `HourlyBar`, pour chaque course **observée** du popover, ajoutez un bouton « Détail par arrêt » qui appelle `onOpenTripStops(...)`.
 
-**Acceptation** : `make frontend-check` passe ; vérification manuelle dans un navigateur avec une base de test (ouverture, fermeture au clavier, segments colorés, arrêts sans retard affichés « — »).
+**Acceptation** : `make frontend-check` passe ; vérification manuelle dans un navigateur avec une base de test (ouverture, fermeture au clavier, pastilles et segments colorés, arrêts sans retard affichés « — » en gris).
 
 ### Étape 7 — Documentation
 
 - README : sections « Calculs » (retard par arrêt et dérive), « Base de données » (tables `trip_stop_delays` et `stops`), « Frontend » (route et dialogue), et volumétrie (environ 10 Mo par jour en plus).
-- `ROADMAP.md` : marquer la V2 « détail par arrêt » comme livrée, garder la carte en évolution.
+- `ROADMAP.md` : marquer la V2 « détail par arrêt » comme livrée ; la carte reste prévue en V3.
 - `AGENTS.md` : rien à changer sauf nouveau piège découvert.
 
-### Étape 8 (facultative) — Carte
+### Carte : reportée en V3
 
-Le GTFS TCL n’a pas de tracé : la carte relie les arrêts **par des segments droits**, colorés comme le thermomètre. Ajoutez `leaflet` et `react-leaflet` au frontend (chargement dynamique côté client uniquement, `next/dynamic` avec `ssr: false`). Respectez la politique d’usage des tuiles OpenStreetMap (attribution visible, pas de chargement massif) ou utilisez un fournisseur de tuiles configuré. À ne commencer qu’après validation des étapes 1 à 7.
+La carte (tracé réel des lignes, fond plan ou satellite) est décrite dans [`ROADMAP.md`](../ROADMAP.md), section « V3 ». Les coordonnées des arrêts chargées à l’étape 4 lui serviront.
 
 ## 4. Pièges à éviter
 
