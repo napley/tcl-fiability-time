@@ -54,6 +54,14 @@ export const STATUS_RANK: Record<DelayStatus, number> = {
   rouge: 3,
 };
 
+/** Couleur d'un créneau : le pire statut de ses sens (« indisponible » ne l'emporte jamais). */
+export function worstStatus(statuses: DelayStatus[]): DelayStatus {
+  return statuses.reduce(
+    (worst, status) => (STATUS_RANK[status] > STATUS_RANK[worst] ? status : worst),
+    statuses[0] ?? 'indisponible',
+  );
+}
+
 /** Libellés de la légende (couleur de la grille = écart estimé à l'arrivée). */
 export const STATUS_LABELS: Record<DelayStatus, string> = {
   bleu: 'Arrivée estimée avec plus de 5 min d’avance',

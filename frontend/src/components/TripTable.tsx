@@ -23,6 +23,27 @@ export function TripStateIcon({ kind }: { kind: JourneyDataKind }) {
     : <span className={`trip-state is-${kind}`} aria-hidden="true" />;
 }
 
+const LEGEND_KINDS: JourneyDataKind[] = ['complete', 'start-only', 'end-only', 'theoretical', 'missing', 'suspect'];
+
+/** Légende des états et rappel sur la nature des écarts (panneaux). */
+export function TripStateLegend() {
+  return (
+    <>
+      <ul className="trips-panel-legend" aria-label="État des données">
+        {LEGEND_KINDS.map((kind) => (
+          <li key={kind}>
+            <TripStateIcon kind={kind} /> {JOURNEY_DATA_LABELS[kind]}
+          </li>
+        ))}
+      </ul>
+      <p className="trips-panel-note">
+        Écarts en minutes par rapport à l’horaire prévu, d’après les dernières annonces temps réel
+        de TCL ; ce ne sont pas des mesures. Cliquez une course pour son détail.
+      </p>
+    </>
+  );
+}
+
 interface TripTableProps {
   journeys: TripJourney[];
 }

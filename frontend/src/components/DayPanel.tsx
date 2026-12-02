@@ -1,0 +1,164 @@
+'use client';
+
+import { Fragment, useState } from 'react';
+import { PARTIAL_ARRIVAL_COVERAGE, STATUS_COLORS, worstStatus } from '@/lib/delays';
+import { formatLongServiceDate, plannedTrips } from '@/lib/journeys';
+import type { HourlyStat } from '@/types';
+import type { DailySummary } from './HourlyGrid';
+import HourTrips from './HourTrips';
+import SidePanel from './SidePanel';
+import SlotSummary from './SlotSummary';
+import { TripStateLegend } from './TripTable';
+
+export interface DayPanelTarget {
+  lineId: string;
+  serviceDate: string;
+  /** Statistiques de la journée (toutes heures, tous sens affichés). */
+  stats: HourlyStat[];
+  summary: DailySummary;
+}
+
+interface DayPanelProps extends DayPanelTarget {
+  onClose: () => void;
+}
+
+interface HourRow {
+  hour: number;
+  stats: HourlyStat[];
+  planned: number;
+  fullyEstimated: number;
+  arrivalEstimated: number;
+  onTime: number;
+  suspects: number;
+  hasGap: boolean;
+}
+
+function percentage(part: number, total: number): string {
+  return total > 0 ? `${Math.round((part / total) * 100)} %` : '—';
+}
+
+/**
+ * Détail d'une journée (clic sur l'en-tête d'un jour) : une ligne par heure avec les
+ * chiffres clés ; une heure se déplie sur son récapitulatif et ses courses, chargées à
+ * la demande (une journée chargée compte plusieurs centaines de courses).
+ */
+export default function DayPanel({ lineId, serviceDate, stats, summary, onClose }: DayPanelProps) {
+  const [openHour, setOpenHour] = useState<number | null>(null);
+  const byHour = new Map<number, HourlyStat[]>();
+  for (const stat of stats) {
+    byHour.set(stat.hour_slot, [...(byHour.get(stat.hour_slot) ?? []), stat]);
+  }
+  const rows: HourRow[] = [...byHour.entries()]
+    .sort(([first], [second]) => first - second)
+    .map(([hour, hourStats]) => ({
+      hour,
+      stats: hourStats,
+      planned: hourStats.reduce((total, stat) => total + plannedTrips(stat), 0),
+      fullyEstimated: hourStats.reduce((total, stat) => total + Number(stat.estimated_trip_count), 0),
+      arrivalEstimated: hourStats.reduce((total, stat) => total + Number(stat.arrival_estimated_trip_count), 0),
+      onTime: hourStats.reduce((total, stat) => total + Number(stat.arrival_on_time_trip_count), 0),
+      suspects: hourStats.reduce((total, stat) => total + (Number(stat.suspect_trip_count) || 0), 0),
+      hasGap: hourStats.some((stat) => (stat.collection_gaps ?? []).length > 0),
+    }));
+  const planned = rows.reduce((total, row) => total + row.planned, 0);
+  const fullyEstimated = rows.reduce((total, row) => total + row.fullyEstimated, 0);
+
+  return (
+    <SidePanel
+      kicker={formatLongServiceDate(serviceDate)}
+      title={`Ligne ${lineId} · journée`}
+      summary={(
+        <>
+          <span
+            className={`legend-dot${summary.isPartial ? ' is-partial' : ''}`}
+            style={{ backgroundColor: STATUS_COLORS[summary.statusColor] }}
+          />
+          {' '}{summary.onTimePercentage === null ? '—' : `${summary.onTimePercentage} %`} à l’heure
+          {' '}· {fullyEstimated} / {planned} courses entièrement estimées
+          {summary.isPartial ? ' · peu de données' : ''}
+        </>
+      )}
+      onClose={onClose}
+    >
+      <p className="trips-panel-note">
+        Une ligne par heure de départ : à l’heure = arrivée estimée à ±5 min, parmi les arrivées
+        estimées. ⏸ heure touchée par une coupure de collecte (exclue du pourcentage du jour).
+        Cliquez une heure pour ses courses.
+      </p>
+      <table className="day-table">
+        <thead>
+          <tr>
+            <th scope="col">Heure</th>
+            <th scope="col">Prévues</th>
+            <th scope="col">Estimées</th>
+            <th scope="col">À l’heure</th>
+            <th scope="col"><span className="visually-hidden">Signalements</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const isOpen = openHour === row.hour;
+            const status = worstStatus(row.stats.map((stat) => stat.arrival_status_color));
+            const partial = row.arrivalEstimated > 0
+              && row.arrivalEstimated < row.planned * PARTIAL_ARRIVAL_COVERAGE;
+            const label = `${String(row.hour).padStart(2, '0')}:00`;
+            return (
+              <Fragment key={row.hour}>
+                <tr
+                  className={`day-table-row${isOpen ? ' is-open' : ''}`}
+                  onClick={() => setOpenHour(isOpen ? null : row.hour)}
+                >
+                  <td>
+                    <button
+                      type="button"
+                      className="trip-table-toggle"
+                      aria-expanded={isOpen}
+                      aria-label={`${label}, ${isOpen ? 'masquer' : 'afficher'} les courses`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setOpenHour(isOpen ? null : row.hour);
+                      }}
+                    >
+                      <span
+                        className={`day-table-swatch${partial ? ' is-partial' : ''}`}
+                        style={{ backgroundColor: STATUS_COLORS[status] }}
+                        aria-hidden="true"
+                      />
+                      {label}
+                    </button>
+                  </td>
+                  <td>{row.planned}</td>
+                  <td>{row.fullyEstimated}</td>
+                  <td>{percentage(row.onTime, row.arrivalEstimated)}</td>
+                  <td className="day-table-flags">
+                    {row.hasGap ? <span title="Coupure de collecte">{'⏸️'}</span> : null}
+                    {row.suspects > 0 ? (
+                      <span className="slot-summary-suspect" title="Annonces incohérentes, hors calculs">
+                        ⚠ {row.suspects}
+                      </span>
+                    ) : null}
+                  </td>
+                </tr>
+                {isOpen ? (
+                  <tr className="day-table-detail">
+                    <td colSpan={5}>
+                      <SlotSummary stats={row.stats} />
+                      <HourTrips
+                        key={`${serviceDate}:${row.hour}`}
+                        lineId={lineId}
+                        serviceDate={serviceDate}
+                        hour={row.hour}
+                        directionId={row.stats.length === 1 ? row.stats[0].direction_id : undefined}
+                      />
+                    </td>
+                  </tr>
+                ) : null}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+      <TripStateLegend />
+    </SidePanel>
+  );
+}

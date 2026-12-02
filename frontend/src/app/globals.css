@@ -540,6 +540,7 @@ h1 {
 }
 
 .legend-dot {
+  display: inline-block;
   width: 9px;
   height: 9px;
   border-radius: 50%;
@@ -570,7 +571,9 @@ h1 {
 
 /* Couleur fondée sur moins de la moitié des courses : hachures (pas seulement la teinte). */
 .bar-fill.is-partial,
-.legend-swatch.is-partial {
+.legend-swatch.is-partial,
+.day-status.is-partial,
+.legend-dot.is-partial {
   background-image: repeating-linear-gradient(
     135deg,
     rgba(255, 255, 255, 0.55) 0 3px,
@@ -1786,4 +1789,102 @@ h1 {
 
 .bar-fill.trip-count {
   cursor: pointer;
+}
+
+/* --- Détail d'une journée --- */
+.day-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted #94a3b8;
+  text-underline-offset: 3px;
+}
+
+.day-open:hover,
+.day-open:focus-visible {
+  color: #1d4ed8;
+  text-decoration-color: currentColor;
+}
+
+.day-open-mobile {
+  margin: 8px 12px 0;
+  padding: 4px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #fff;
+  color: #1e3a8a;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.day-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-table th {
+  padding: 4px;
+  border-bottom: 1px solid #e2e8f0;
+  color: #64748b;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.day-table th:nth-child(1) { width: 26%; }
+.day-table th:nth-child(5) { width: 18%; }
+
+.day-table td {
+  padding: 5px 4px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.day-table-row {
+  cursor: pointer;
+}
+
+.day-table-row:hover,
+.day-table-row.is-open {
+  background: #f8fafc;
+}
+
+.day-table-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 3px;
+  vertical-align: middle;
+}
+
+.day-table-swatch.is-partial {
+  background-image: repeating-linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.55) 0 3px,
+    transparent 3px 7px
+  );
+}
+
+.day-table-flags {
+  white-space: nowrap;
+}
+
+.day-table-flags > span + span {
+  margin-left: 6px;
+}
+
+.day-table-detail > td {
+  padding: 4px 0 12px 12px;
+  border-left: 3px solid #e2e8f0;
 }

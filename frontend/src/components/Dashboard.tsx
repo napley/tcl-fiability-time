@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import HourlyGrid from './HourlyGrid';
+import DayPanel, { type DayPanelTarget } from './DayPanel';
 import TripsPanel, { type TripsPanelTarget } from './TripsPanel';
 import EndDatePicker from './EndDatePicker';
 import LineSelector from './LineSelector';
@@ -80,6 +81,9 @@ export default function Dashboard() {
   // Panneau des courses d'un créneau : ouvert depuis le popover, qui se ferme alors.
   const [tripsPanel, setTripsPanel] = useState<TripsPanelTarget | null>(null);
   const closeTripsPanel = useCallback(() => setTripsPanel(null), []);
+  // Panneau d'une journée : ouvert par un clic sur l'en-tête du jour.
+  const [dayPanel, setDayPanel] = useState<DayPanelTarget | null>(null);
+  const closeDayPanel = useCallback(() => setDayPanel(null), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -329,6 +333,13 @@ export default function Dashboard() {
               <span className="legend-dot" style={{ backgroundColor: STATUS_COLORS.rouge }} />
               &lt; {ORANGE_PERCENT} %
             </li>
+            <li
+              className="legend-item"
+              title="Moins de la moitié des courses prévues ont une arrivée estimée : pourcentage peu fiable"
+            >
+              <span className="legend-dot is-partial" style={{ backgroundColor: STATUS_COLORS.vert }} />
+              Peu de données
+            </li>
           </ul>
         </div>
         <div className="legend-group">
@@ -356,14 +367,23 @@ export default function Dashboard() {
       <HourlyGrid
         stats={visibleStats}
         loading={loadingStats}
-        tooltipsEnabled={!lineSelectorOpen && !nativeFilterOpen && !endDatePickerOpen && tripsPanel === null}
+        tooltipsEnabled={!lineSelectorOpen && !nativeFilterOpen && !endDatePickerOpen
+          && tripsPanel === null && dayPanel === null}
         onOpenTrips={setTripsPanel}
+        onOpenDay={setDayPanel}
       />
       {tripsPanel ? (
         <TripsPanel
           key={`${tripsPanel.lineId}:${tripsPanel.serviceDate}:${tripsPanel.hour}`}
           {...tripsPanel}
           onClose={closeTripsPanel}
+        />
+      ) : null}
+      {dayPanel ? (
+        <DayPanel
+          key={`${dayPanel.lineId}:${dayPanel.serviceDate}`}
+          {...dayPanel}
+          onClose={closeDayPanel}
         />
       ) : null}
     </section>

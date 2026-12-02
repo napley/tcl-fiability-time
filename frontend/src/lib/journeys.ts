@@ -88,6 +88,13 @@ export function measurementPlace(
   return measuredAt === endpoint ? atEndpoint : nearby;
 }
 
+/** « mardi 1 décembre » (titre des panneaux). */
+export function formatLongServiceDate(value: string): string {
+  const serviceDate = new Date(`${value.slice(0, 10)}T12:00:00`);
+  if (!Number.isFinite(serviceDate.getTime())) return value;
+  return new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(serviceDate);
+}
+
 /** Courses prévues (GTFS), ou vues dans le flux s'il n'y a pas d'horaire rapproché. */
 export function plannedTrips(stat: HourlyStat): number {
   const scheduled = Number(stat.scheduled_trip_count);

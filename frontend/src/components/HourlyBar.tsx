@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import {
   PARTIAL_ARRIVAL_COVERAGE,
   STATUS_COLORS,
-  STATUS_RANK,
+  worstStatus,
 } from '@/lib/delays';
 import { fetchTrips, plannedTrips } from '@/lib/journeys';
 import type { HourlyStat, TripJourney } from '@/types';
@@ -65,12 +65,7 @@ export default function HourlyBar({
   // (courses hors GTFS, ou sans horaire théorique rapproché).
   const tripVolume = Math.max(scheduledTripCount, tripCount);
   const width = maxTrips > 0 ? Math.max(2, (tripVolume / maxTrips) * 100) : 0;
-  const worstStatus = stats.reduce(
-    (worst, stat) => STATUS_RANK[stat.arrival_status_color] > STATUS_RANK[worst]
-      ? stat.arrival_status_color
-      : worst,
-    stats[0]?.arrival_status_color ?? 'vert',
-  );
+  const slotStatus = worstStatus(stats.map((stat) => stat.arrival_status_color));
   const arrivalEstimatedCount = stats.reduce(
     (total, stat) => total + Number(stat.arrival_estimated_trip_count),
     0,
@@ -237,7 +232,7 @@ export default function HourlyBar({
             }}
             style={{
               width: `${width}%`,
-              backgroundColor: STATUS_COLORS[worstStatus],
+              backgroundColor: STATUS_COLORS[slotStatus],
             }}
           >
             {new Intl.NumberFormat('fr-FR').format(tripVolume)}

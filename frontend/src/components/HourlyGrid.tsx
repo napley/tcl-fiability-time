@@ -2,12 +2,14 @@ import {
   DAY_ON_TIME_GREEN_MIN,
   DAY_ON_TIME_ORANGE_MIN,
   onTimeShareStatus,
+  PARTIAL_ARRIVAL_COVERAGE,
   STATUS_COLORS,
 } from '@/lib/delays';
 import type { HourlyStat } from '@/types';
 import CollectionGapBadge from './CollectionGapBadge';
 import HoverPopover from './HoverPopover';
 import HourlyBar from './HourlyBar';
+import type { DayPanelTarget } from './DayPanel';
 import type { TripsPanelTarget } from './TripsPanel';
 
 interface HourlyGridProps {
@@ -15,9 +17,10 @@ interface HourlyGridProps {
   loading: boolean;
   tooltipsEnabled: boolean;
   onOpenTrips?: (target: TripsPanelTarget) => void;
+  onOpenDay?: (target: DayPanelTarget) => void;
 }
 
-interface DailySummary {
+export interface DailySummary {
   statusColor: HourlyStat['arrival_status_color'];
   /** Part des arrivées estimées à l'heure (±5 min), hors heures touchées par une coupure. */
   onTimePercentage: number | null;
@@ -25,6 +28,11 @@ interface DailySummary {
   arrivalOnTimeTrips: number;
   /** Courses prévues (ou vues dans le flux s'il n'y en a pas au GTFS), hors heures de coupure. */
   plannedTrips: number;
+  /**
+   * Moins de la moitié des courses prévues ont une arrivée estimée : pourcentage fondé
+   * sur peu de données, pastille hachurée (même règle que les barres horaires).
+   */
+  isPartial: boolean;
   collectionGaps: HourlyStat['collection_gaps'];
 }
 
@@ -55,7 +63,9 @@ function formatCount(value: number): string {
 const GREEN_PERCENT = Math.round(DAY_ON_TIME_GREEN_MIN * 100);
 const ORANGE_PERCENT = Math.round(DAY_ON_TIME_ORANGE_MIN * 100);
 
-export default function HourlyGrid({ stats, loading, tooltipsEnabled, onOpenTrips }: HourlyGridProps) {
+export default function HourlyGrid({
+  stats, loading, tooltipsEnabled, onOpenTrips, onOpenDay,
+}: HourlyGridProps) {
   const dates = [...new Set(stats.map((stat) => stat.service_date))].sort((a, b) => b.localeCompare(a));
   const statsByDateAndHour = new Map<string, HourlyStat[]>();
 
@@ -107,6 +117,8 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled, onOpenTrip
       arrivalEstimatedTrips,
       arrivalOnTimeTrips,
       plannedTrips,
+      isPartial: arrivalEstimatedTrips > 0
+        && arrivalEstimatedTrips < plannedTrips * PARTIAL_ARRIVAL_COVERAGE,
       collectionGaps,
     });
   }
@@ -127,6 +139,13 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled, onOpenTrip
     ) : <span className="empty-cell" aria-label="Aucune donnée">—</span>;
   };
 
+  const openDay = (date: string) => {
+    const summary = dailySummaries.get(date);
+    if (!onOpenDay || !summary) return;
+    const dayStats = stats.filter((stat) => stat.service_date === date);
+    onOpenDay({ lineId: dayStats[0]?.line_id ?? '', serviceDate: date, stats: dayStats, summary });
+  };
+
   const renderDailySummary = (date: string) => {
     const summary = dailySummaries.get(date);
     if (!summary) return null;
@@ -139,9 +158,9 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled, onOpenTrip
       <>
         {/* Même popover que les badges : survol, clic, toucher ou clavier. */}
         <HoverPopover
-          triggerClassName="day-status"
+          triggerClassName={`day-status${summary.isPartial ? ' is-partial' : ''}`}
           triggerStyle={{ backgroundColor: STATUS_COLORS[summary.statusColor] }}
-          triggerLabel={`${dayDetail}, afficher le détail`}
+          triggerLabel={`${dayDetail}${summary.isPartial ? ' (peu de données)' : ''}, afficher le détail`}
           popoverClassName="day-status-popover"
           tooltipsEnabled={tooltipsEnabled}
           preventDefaultClick
@@ -161,6 +180,12 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled, onOpenTrip
             </span>
           ) : (
             <>
+              {summary.isPartial ? (
+                <span className="hour-tooltip-partial-note">
+                  Pourcentage fondé sur {Math.round((summary.arrivalEstimatedTrips / summary.plannedTrips) * 100)} %
+                  {' '}des courses prévues seulement : peu fiable.
+                </span>
+              ) : null}
               <div className="day-status-bar" aria-hidden="true">
                 <span
                   style={{
@@ -231,7 +256,16 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled, onOpenTrip
               {dates.map((date) => (
                 <th scope="col" key={date}>
                   <div className="day-heading">
-                    <time dateTime={date}>{formatServiceDate(date)}</time>
+                    {onOpenDay ? (
+                      <button
+                        type="button"
+                        className="day-open"
+                        onClick={() => openDay(date)}
+                        aria-label={`${formatServiceDate(date)}, afficher le détail de la journée`}
+                      >
+                        <time dateTime={date}>{formatServiceDate(date)}</time>
+                      </button>
+                    ) : <time dateTime={date}>{formatServiceDate(date)}</time>}
                     {renderDailySummary(date)}
                   </div>
                 </th>
@@ -258,6 +292,11 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled, onOpenTrip
               <time dateTime={date}>{formatServiceDate(date)}</time>
               <span className="mobile-day-summary">{renderDailySummary(date)}</span>
             </summary>
+            {onOpenDay ? (
+              <button type="button" className="day-open-mobile" onClick={() => openDay(date)}>
+                Détail de la journée
+              </button>
+            ) : null}
             <table className="mobile-hour-table">
               <tbody>
                 {Array.from({ length: 24 }, (_, hour) => (
