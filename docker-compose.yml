@@ -28,6 +28,7 @@ services:
       DB_USER: ${POSTGRES_USER:-tcluser}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-tclpass}
       DB_NAME: ${POSTGRES_DB:-tclfiability}
+      NEXT_ALLOWED_DEV_ORIGINS: ${NEXT_ALLOWED_DEV_ORIGINS:-}
     ports:
       - "3000:3000"
     volumes:

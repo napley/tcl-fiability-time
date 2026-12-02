@@ -399,6 +399,7 @@ Les scripts (`make pipeline`, `make collect`, `make gtfs-refresh`…) lisent dan
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | PostgreSQL (Compose et importeur) ; valeurs de développement, pas des secrets de production |
 | `DB_PORT` | Port PostgreSQL vu depuis l’hôte (défaut 5432) |
 | `DB_HOST` | Utilisé par le frontend dans Compose (`db`) ; ignoré par l’importeur sur l’hôte |
+| `NEXT_ALLOWED_DEV_ORIGINS` | Adresses autres que `localhost` par lesquelles on ouvre le frontend (ex. `192.168.1.10`), séparées par des virgules. Sans elle, Next 16 en mode développement refuse le rechargement à chaud (« Firefox ne peut établir de connexion avec le serveur à l’adresse ws://…/_next/hmr ») ; le site reste utilisable. Prise en compte au redémarrage du frontend |
 | `COLLECTION_PAUSE_UNTIL` | Dernière date (AAAA-MM-JJ) de l’ancienne pause 01:00–04:30 ; lue par tous les lancements |
 
 ## Tests et vérifications
