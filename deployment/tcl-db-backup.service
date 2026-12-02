@@ -1,0 +1,12 @@
+[Unit]
+Description=Sauvegarde quotidienne de la base PostgreSQL TCL
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@PROJECT_DIR@
+ExecStart=/usr/bin/make -C @PROJECT_DIR@ db-backup BACKUP_DIR=@DATA_DIR@/backups/postgres
+StandardOutput=journal
+StandardError=journal
+Nice=10
+IOSchedulingClass=idle

@@ -22,7 +22,7 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
 2. **Recalculer l’historique** : les journées importées avant le 01/12/2026 utilisent les anciens calculs (retards, journée 03:01 → 03:00). Vérifier la couverture du GTFS (`make gtfs-list`), puis relancer `make pipeline` sur **toute la plage** de dates d’un coup (les courses de 00:00 à 03:00 changent de date de service ; un ancien sous-dossier `processed_archives/` est relu sur place).
 3. **Suivre la couverture des retards** avec `make diagnose` sur les nouvelles journées (référence au 01/12/2026 : départ 69 % des courses, arrivée 67 % avec le repli à 20 min, durée 65 %). Hypothèses tranchées le 01/12/2026 : `T` = horaire théorique ; la disparition d’un passage ne date pas son passage réel.
    - l’identifiant `n` des alertes est-il stable d’un appel à l’autre (clé primaire de `service_alerts`) ? Les relevés `.alerts.json` archivés par la collecte depuis le 01/12/2026 permettent de le vérifier.
-4. **Recompresser les anciennes archives `.tar.gz` en `.tar.xz`** si la place manque (les nouvelles le sont depuis le 01/12/2026 : environ 50 Mo par jour au lieu de 257 Mo).
+4. **Recompresser les anciennes archives `.tar.gz` en `.tar.xz`** : `make recompress-archives` (ajouté le 02/12/2026, environ 8 min et 200 Mo gagnés par journée). Lancer d’abord avec `RECOMPRESS_ARGS="--dry-run"`, de préférence hors des heures d’agrégation.
 5. **Améliorations envisagées pour les coupures et données manquantes** :
    - ~~afficher les lignes sans aucune observation d’une journée~~ : fait le 02/12/2026 dans le pipeline journalier (départs GTFS prévus en gris) ;
    - signaler les captures anormalement pauvres (flux dégradé) pour ne pas les confondre avec des lignes sans données.

@@ -74,6 +74,7 @@ tcl-fiability-time/
 │   ├── gtfs_versions.py              # Versions du GTFS et période couverte (CLI list/refresh)
 │   ├── alerts_loader.py              # Alertes trafic
 │   ├── collection_gaps.py            # Détection et cause des coupures (CLI d'audit)
+│   ├── recompress_archives.py        # Conversion des archives .tar.gz en .tar.xz
 │   ├── diagnose_journeys.py          # Diagnostic du flux et des retards (make diagnose)
 │   ├── env_files.py                  # Lecture de .env et /etc/tcl-collect/credentials
 │   ├── snapshot_lock.py              # Verrou collecte ↔ agrégation
@@ -88,7 +89,8 @@ tcl-fiability-time/
 │       ├── lib/                      # delays.ts (seuils, couleurs), collectionGaps.ts, db.ts
 │       └── types.ts
 ├── deployment/                       # tcl-collect.service, tcl-aggregate.{service,timer},
-│                                     # install.sh, uninstall.sh
+│                                     # tcl-db-backup.{service,timer}, install.sh, uninstall.sh,
+│                                     # update.sh (make update), db_backup.sh (make db-backup)
 ├── tests/                            # unittest (données au format réel)
 └── data/                             # Données locales, ignorées par Git
 
@@ -96,6 +98,7 @@ $TCL_DATA_DIR/                        # Dossier unique des données collectées 
 ├── AAAAMMJJTHHMMSS.ffffffZ.json      # Captures, .error, .alerts.json du jour
 ├── AAAA-MM-JJ.tar.xz                 # Archives quotidiennes (captures, marqueurs, alertes)
 ├── gtfs/GTFS_TCL.ZIP, gtfs/versions/ # GTFS courant et versions archivées
+├── backups/postgres/                 # Sauvegardes quotidiennes de la base (14 dernières)
 └── daily_pipeline_state.json         # Dernière date importée par le rattrapage
 ```
 
@@ -158,11 +161,12 @@ Points d’attention :
 | `YYYYMMDDTHHMMSS.ffffffZ.json` | Réponse brute, horodatage UTC, écrite de façon atomique (fichier temporaire, `fsync`, renommage, `fsync` du dossier : un arrêt brutal ne laisse pas de fichier vide) |
 | `YYYYMMDDTHHMMSS.ffffffZ.error` | Marqueur d’appel raté (motif court) : erreur HTTP ou réseau, délai de 20 s, JSON invalide, réponse > 100 Mo |
 | `YYYYMMDDTHHMMSS.ffffffZ.alerts.json` | Relevé des alertes trafic, toutes les 15 min (`--alerts-interval`, 0 pour désactiver) ; un échec de relevé n’interrompt pas la collecte |
-| `YYYY-MM-DD.tar.xz` | Archive d’un jour UTC terminé (JSON et marqueurs), créée au premier cycle après minuit UTC, en xz niveau 7 : environ 50 Mo par jour au lieu de 257 Mo en gzip (3,7 Go bruts). Les anciennes archives `.tar.gz` restent lues et reconnues |
+| `YYYY-MM-DD.tar.xz` | Archive d’un jour UTC terminé (JSON et marqueurs), créée au premier cycle après minuit UTC, en xz niveau 7 : environ 50 Mo par jour au lieu de 257 Mo en gzip (3,7 Go bruts). Elle est vérifiée et écrite sur le disque (`fsync`) avant la suppression des captures. Les anciennes archives `.tar.gz` restent lues ; `make recompress-archives` les convertit (voir ci-dessous) |
 | `.snapshots.lock` | Verrou : l’archivage le prend en exclusif, l’agrégation journalière en partagé pendant sa lecture |
 
 - L’archivage tourne dans un thread séparé, vérifie l’archive octet par octet avant de supprimer les sources, et conserve les fichiers en cas d’échec.
 - Identifiants refusés (HTTP 401) : arrêt avec le code 78; systemd ne relance pas le service.
+- **Conversion des anciennes archives** : `make recompress-archives` (`scripts/recompress_archives.py`) convertit chaque `AAAA-MM-JJ.tar.gz` du dossier des données (sous-dossiers compris) en `.tar.xz` : membres recopiés dans le même ordre, vérification nom par nom (taille, SHA-256), `fsync`, renommage, puis suppression du `.tar.gz`. Mesuré sur le 23/11/2026 : 251 Mo → 49 Mo, environ 8 min par journée. Chaque conversion se fait sous le verrou exclusif du dossier (collecte et agrégation n’y voient jamais les deux formats d’une même journée) ; une journée qui a déjà son `.tar.xz` n’est pas touchée. `RECOMPRESS_ARGS="--dry-run"` liste sans rien modifier, `--keep-original` garde les `.tar.gz`.
 - En production, la collecte tourne **24 h/24** (le réseau circule la nuit). Avant le 01/12/2026, elle s’arrêtait de 01:00 à 04:30 (voir `COLLECTION_PAUSE_UNTIL`).
 
 ## Calculs
@@ -350,6 +354,7 @@ PostgreSQL 16 (`make up`, port `5432`, volume nommé). `postgres/init.sql` crée
 - L’importeur lancé sur l’hôte se connecte à `localhost:5432` avec `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (environnement ou `.env`). Il ignore `DB_HOST` du `.env` (valeur `db` réservée à Compose) ; un `DB_HOST` exporté dans le shell est respecté.
 - PostgreSQL et le frontend ont `restart: unless-stopped` : ils repartent seuls après un redémarrage du serveur ou de Docker (sinon l’agrégation de 09h00 échoue avec « Connection refused »), sauf s’ils ont été arrêtés volontairement. Docker doit lui-même démarrer au boot (`sudo systemctl enable docker`) ; sous Podman, il faut `sudo systemctl enable podman-restart`.
 - `make down` arrête les conteneurs sans supprimer le volume ; n’utilisez `down -v` que pour effacer les données.
+- **Sauvegarde** : `make db-backup` (`deployment/db_backup.sh`) écrit un `pg_dump -Fc` vérifié (`pg_restore --list`) dans `TCL_DATA_DIR/backups/postgres/` (`BACKUP_DIR` pour un autre dossier) et garde les 14 plus récents (`BACKUP_KEEP`). Sur le serveur, le timer `tcl-db-backup.timer` la lance chaque jour à 09h30, après l’agrégation. Restauration, agrégation et recalcul arrêtés : `make db-restore BACKUP_FILE=…/tclfiability-AAAAMMJJ-HHMMSS.dump CONFIRM=oui` (remplace toute la base). La base se recalcule depuis les archives : ces sauvegardes évitent des heures de recalcul, mais seule une copie du dossier des données (archives, GTFS) protège ce qui est irremplaçable.
 
 ## Frontend
 
@@ -383,6 +388,7 @@ Deux traitements systemd (Ubuntu Server) :
 | `tcl-collect.service` | Collecte 24 h/24 ; relance après 10 s en cas d’échec, sauf identifiants refusés (code 78) |
 | `tcl-aggregate.service` | `aggregate_tcl_passages.py --daily-import --catch-up` (oneshot, `Nice=10`, E/S en priorité basse) |
 | `tcl-aggregate.timer` | Chaque jour à **09h00** (heure du serveur, à régler sur Europe/Paris), `Persistent=true` |
+| `tcl-db-backup.service` / `.timer` | `make db-backup` chaque jour à **09h30** (`Persistent=true`), vers `TCL_DATA_DIR/backups/postgres/` |
 
 À 09h00, la veille est close (dernière arrivée GTFS + 2 h 10). Si le serveur était éteint, le timer se déclenche au démarrage et le rattrapage traite toutes les dates manquées.
 
@@ -405,7 +411,17 @@ sudo bash deployment/install.sh   # TCL_DATA_DIR=/chemin pour choisir le dossier
 make update
 ```
 
-Dans l’ordre : `git pull --ff-only` (refusé s’il y a des modifications locales ou un historique divergent), dépendances Python (`make install`), dépendances npm avec le frontend arrêté (`make frontend-install`), reconstruction et redémarrage des conteneurs (`up --build -d`, données PostgreSQL conservées), puis, si les services sont installés, `sudo bash deployment/install.sh`. Cette dernière étape réécrit les unités systemd et **redémarre la collecte**, qui ne prendrait sinon pas le nouveau code (une capture peut manquer). L’agrégation quotidienne, lancée par son timer, utilise le nouveau code dès son prochain passage, et les migrations de schéma s’appliquent au premier import. Un recalcul en cours (`systemd-run`) garde l’ancien code jusqu’à sa fin.
+`deployment/update.sh` fait `git pull --ff-only` (refusé s’il y a des modifications locales ou un historique divergent), puis **seulement ce que les fichiers modifiés exigent** :
+
+| Fichiers modifiés | Action |
+|---|---|
+| `requirements.txt` (ou `.venv` absent) | `make install` |
+| `frontend/package.json`, `package-lock.json`, `Dockerfile` | frontend arrêté, `make frontend-install`, `up --build -d` |
+| `docker-compose.yml`, `frontend/next.config.mjs` | `up -d` puis redémarrage du frontend |
+| autres fichiers du frontend (`.tsx`, `.css`…) | rien : Next.js (mode développement, dossier monté) les recharge à chaud |
+| `scripts/`, `deployment/`, `requirements.txt` | `sudo bash deployment/install.sh` : unités réinstallées, **collecte redémarrée** (une capture peut manquer) |
+
+`FORCE=1 make update` refait tout. Sans nouveau commit, seul `up -d` est lancé (redémarre les conteneurs arrêtés, recrée ceux dont la configuration ou le `.env` a changé). L’agrégation quotidienne prend le nouveau code à son prochain passage et les migrations s’appliquent au premier import ; un recalcul en cours (`systemd-run`) garde l’ancien code jusqu’à sa fin.
 
 ```bash
 journalctl -u tcl-collect.service -f         # logs de la collecte

@@ -1,0 +1,10 @@
+[Unit]
+Description=Sauvegarde de la base TCL à 09h30 (après l'agrégation de 09h00)
+
+[Timer]
+OnCalendar=*-*-* 09:30:00
+Persistent=true
+Unit=tcl-db-backup.service
+
+[Install]
+WantedBy=timers.target

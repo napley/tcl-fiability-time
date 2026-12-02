@@ -94,7 +94,8 @@ fi
 # --- Unités systemd
 echo ""
 echo "--- Installation des unités systemd ---"
-for unit in tcl-collect.service tcl-aggregate.service tcl-aggregate.timer; do
+for unit in tcl-collect.service tcl-aggregate.service tcl-aggregate.timer \
+            tcl-db-backup.service tcl-db-backup.timer; do
     sed -e "s|@PROJECT_DIR@|$PROJECT_DIR|g" \
         -e "s|@DATA_DIR@|$DATA_DIR|g" \
         -e "s|@PYTHON@|$PYTHON|g" \
@@ -104,11 +105,12 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now tcl-collect.service
 sudo systemctl restart tcl-collect.service
 sudo systemctl enable --now tcl-aggregate.timer
+sudo systemctl enable --now tcl-db-backup.timer
 
 echo ""
 echo "=== État ==="
 sudo systemctl status tcl-collect.service --no-pager || true
-systemctl list-timers --no-pager tcl-aggregate.timer || true
+systemctl list-timers --no-pager tcl-aggregate.timer tcl-db-backup.timer || true
 
 cat <<EOF
 
