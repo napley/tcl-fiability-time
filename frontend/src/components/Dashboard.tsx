@@ -4,10 +4,26 @@ import { useEffect, useState } from 'react';
 import HourlyGrid from './HourlyGrid';
 import EndDatePicker from './EndDatePicker';
 import LineSelector from './LineSelector';
-import { STATUS_COLORS, STATUS_LABELS, type DelayStatus } from '@/lib/delays';
+import {
+  DAY_ON_TIME_GREEN_MIN,
+  DAY_ON_TIME_ORANGE_MIN,
+  STATUS_COLORS,
+  STATUS_LABELS,
+  type DelayStatus,
+} from '@/lib/delays';
 import type { HourlyStat, LineOption } from '@/types';
 
 const LEGEND_ORDER: DelayStatus[] = ['bleu', 'vert', 'orange', 'rouge', 'indisponible'];
+/** Libellés courts de la légende ; le libellé complet (STATUS_LABELS) s'affiche au survol. */
+const LEGEND_SHORT_LABELS: Record<DelayStatus, string> = {
+  bleu: 'Avance > 5 min',
+  vert: '± 5 min',
+  orange: '+5 à +15 min',
+  rouge: 'Retard > 15 min',
+  indisponible: 'Non estimé',
+};
+const GREEN_PERCENT = Math.round(DAY_ON_TIME_GREEN_MIN * 100);
+const ORANGE_PERCENT = Math.round(DAY_ON_TIME_ORANGE_MIN * 100);
 
 interface LinesResponse {
   lines?: LineOption[];
@@ -275,24 +291,63 @@ export default function Dashboard() {
         <p className="status-message">Aucune ligne disponible. Importez d’abord des statistiques dans PostgreSQL.</p>
       ) : null}
 
-      <div className="legend" aria-label="Légende des couleurs">
-        {LEGEND_ORDER.map((status) => (
-          <span className="legend-item" key={status}>
-            <span className="legend-swatch" style={{ backgroundColor: STATUS_COLORS[status] }} />
-            {STATUS_LABELS[status]}
-          </span>
-        ))}
-        <span className="legend-item">
-          <span className="legend-swatch is-partial" style={{ backgroundColor: STATUS_COLORS.vert }} />
-          Hachures : moins de la moitié des courses prévues ont une arrivée estimée (couleur peu fiable)
-        </span>
-        <span className="legend-item">
-          Pastille du jour : courses arrivées à l’heure (±5 min) ≥ 90 % vert, 75–90 % orange, &lt; 75 % rouge
-        </span>
-        <span className="legend-item">Dans le popover, la durée totale est colorée selon son écart au GTFS.</span>
-        <span className="legend-item">Largeur de la barre = courses par heure (prévues, ou vues dans le flux si plus nombreuses)</span>
-        <span>{alertCount} créneau(x) avec alerte</span>
-      </div>
+      <section className="legend" aria-label="Légende">
+        <div className="legend-group">
+          <h2 className="legend-title">Créneaux · retard médian à l’arrivée</h2>
+          <ul className="legend-items">
+            {LEGEND_ORDER.map((status) => (
+              <li className="legend-item" key={status} title={STATUS_LABELS[status]}>
+                <span className="legend-swatch" style={{ backgroundColor: STATUS_COLORS[status] }} />
+                {LEGEND_SHORT_LABELS[status]}
+              </li>
+            ))}
+            <li
+              className="legend-item"
+              title="Moins de la moitié des courses prévues ont une arrivée estimée : couleur peu fiable"
+            >
+              <span className="legend-swatch is-partial" style={{ backgroundColor: STATUS_COLORS.vert }} />
+              Peu de données
+            </li>
+          </ul>
+        </div>
+        <div className="legend-group">
+          <h2 className="legend-title">Journée · courses arrivées à l’heure</h2>
+          <ul className="legend-items">
+            <li className="legend-item">
+              <span className="legend-dot" style={{ backgroundColor: STATUS_COLORS.vert }} />
+              ≥ {GREEN_PERCENT} %
+            </li>
+            <li className="legend-item">
+              <span className="legend-dot" style={{ backgroundColor: STATUS_COLORS.orange }} />
+              {ORANGE_PERCENT}–{GREEN_PERCENT} %
+            </li>
+            <li className="legend-item">
+              <span className="legend-dot" style={{ backgroundColor: STATUS_COLORS.rouge }} />
+              &lt; {ORANGE_PERCENT} %
+            </li>
+          </ul>
+        </div>
+        <div className="legend-group">
+          <h2 className="legend-title">Repères</h2>
+          <ul className="legend-items">
+            <li className="legend-item">
+              <span className="legend-icon" aria-hidden="true">{'\u23F8\uFE0F'}</span>
+              Collecte interrompue
+            </li>
+            <li className="legend-item">
+              <span className="legend-icon" aria-hidden="true">{'\u26A0\uFE0F'}</span>
+              Alerte trafic ({alertCount} créneau{alertCount > 1 ? 'x' : ''})
+            </li>
+            <li
+              className="legend-item"
+              title="Courses prévues, ou vues dans le flux si elles sont plus nombreuses"
+            >
+              <span className="legend-width" aria-hidden="true"><span /></span>
+              Largeur = nombre de courses
+            </li>
+          </ul>
+        </div>
+      </section>
 
       <HourlyGrid
         stats={visibleStats}

@@ -490,22 +490,82 @@ h1 {
 }
 
 .legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px 24px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.legend-group {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+
+.legend-title {
+  margin: 0;
+  color: #334155;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.legend-items {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
-  margin: 0 0 16px;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  color: #475569;
+  font-size: 0.78rem;
+  white-space: nowrap;
 }
 
 .legend-swatch {
-  width: 12px;
-  height: 12px;
+  width: 22px;
+  height: 10px;
   border-radius: 3px;
+}
+
+.legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.legend-icon {
+  font-size: 0.85rem;
+  line-height: 1;
+}
+
+/* Barres de deux largeurs : la largeur représente le nombre de courses. */
+.legend-width {
+  display: inline-flex;
+  align-items: center;
+  width: 22px;
+  height: 10px;
+  border-radius: 3px;
+  background: #cbd5e1;
+}
+
+.legend-width span {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: #94a3b8;
 }
 
 /* Couleur fondée sur moins de la moitié des courses : hachures (pas seulement la teinte). */
