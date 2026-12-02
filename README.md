@@ -327,6 +327,7 @@ PostgreSQL 16 (`make up`, port `5432`, volume nommé). `postgres/init.sql` crée
 | `collection_gaps` | `gap_start_at, gap_end_at` | Coupures (UTC), durée et `cause` |
 
 - L’importeur lancé sur l’hôte se connecte à `localhost:5432` avec `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (environnement ou `.env`). Il ignore `DB_HOST` du `.env` (valeur `db` réservée à Compose) ; un `DB_HOST` exporté dans le shell est respecté.
+- PostgreSQL et le frontend ont `restart: unless-stopped` : ils repartent seuls après un redémarrage du serveur ou de Docker (sinon l’agrégation de 09h00 échoue avec « Connection refused »), sauf s’ils ont été arrêtés volontairement. Docker doit lui-même démarrer au boot (`sudo systemctl enable docker`) ; sous Podman, il faut `sudo systemctl enable podman-restart`.
 - `make down` arrête les conteneurs sans supprimer le volume ; n’utilisez `down -v` que pour effacer les données.
 
 ## Frontend
