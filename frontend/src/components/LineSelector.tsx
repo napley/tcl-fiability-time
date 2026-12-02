@@ -11,32 +11,43 @@ interface LineSelectorProps {
   disabled?: boolean;
 }
 
+// Ordre d'affichage : réseau lourd d'abord, puis bus, lignes spéciales, et en dernier les
+// lignes sans temps réel les plus nombreuses (cars, scolaires : près de 600 lignes JD).
 const LINE_GROUPS = [
-  { id: 'bus', label: 'Bus' },
-  { id: 'c-lines', label: 'Lignes C' },
-  { id: 'tb-lines', label: 'Lignes TB' },
-  { id: 'tramway', label: 'Tramway' },
   { id: 'metro', label: 'Métro' },
   { id: 'funicular', label: 'Funiculaire' },
+  { id: 'tramway', label: 'Tramway' },
+  { id: 'rhonexpress', label: 'Rhônexpress' },
+  { id: 'c-lines', label: 'Lignes C (Chrono)' },
+  { id: 'tb-lines', label: 'Trolleybus TB' },
+  { id: 'bus', label: 'Bus' },
+  { id: 'full-moon', label: 'Pleine Lune (nuit)' },
+  { id: 'shuttles', label: 'Navettes' },
   { id: 'replacement-bus', label: 'Bus relais' },
-  { id: 'full-moon', label: 'Pleine lune' },
+  { id: 'coaches', label: 'Cars (codes d’exploitation)' },
+  { id: 'school', label: 'Lignes scolaires' },
   { id: 'other', label: 'Autres lignes' },
 ] as const;
 
 type LineGroupId = (typeof LINE_GROUPS)[number]['id'];
 
+/** Famille d'une ligne d'après son code (codes relevés dans le GTFS TCL de décembre 2026). */
 function getLineGroupId(lineId: string): LineGroupId {
   const normalizedLineId = lineId.trim().toUpperCase();
 
-  if (/^C\d+$/.test(normalizedLineId)) return 'c-lines';
-  if (/^TB\d+$/.test(normalizedLineId)) return 'tb-lines';
-  if (/^T[1-7]$/.test(normalizedLineId)) return 'tramway';
   if (/^[A-D]$/.test(normalizedLineId)) return 'metro';
   if (/^F\d+$/.test(normalizedLineId)) return 'funicular';
+  if (/^T[1-9]$/.test(normalizedLineId) || normalizedLineId === 'TS') return 'tramway';
+  if (normalizedLineId === 'RX') return 'rhonexpress';
+  if (/^C\d+(EX)?$/.test(normalizedLineId)) return 'c-lines';
+  if (/^TB\d+$/.test(normalizedLineId)) return 'tb-lines';
+  if (/^PL\d+$/.test(normalizedLineId)) return 'full-moon';
+  if (/^(N\d+|NAVI\d+)$/.test(normalizedLineId)) return 'shuttles';
   if (/^BR/.test(normalizedLineId)) return 'replacement-bus';
-  if (/^PL/.test(normalizedLineId)) return 'full-moon';
-  if (/^T\d+$/.test(normalizedLineId)) return 'bus';
-  if (/^\d/.test(normalizedLineId)) return 'bus';
+  if (/^JD\d+$/.test(normalizedLineId)) return 'school';
+  if (/^\d{4,}$/.test(normalizedLineId)) return 'coaches';
+  // 2, 52EX, 104A, 106., T36, A32…
+  if (/^(\d{1,3}|[AT]\d{2,3})[A-Z.]*$/.test(normalizedLineId)) return 'bus';
 
   return 'other';
 }
