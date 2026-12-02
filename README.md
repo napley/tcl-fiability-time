@@ -370,7 +370,7 @@ Les requêtes PostgreSQL du frontend expirent après 15 s et la connexion après
 
 Les badges de coupure (⏸️) et d’alerte (⚠️) utilisent le sélecteur de variante emoji (`U+FE0F`) pour s’afficher de la même façon quelle que soit la police.
 
-Le sélecteur de lignes les range par famille, dans cet ordre : métro, funiculaire, tramway, Rhônexpress, lignes C, trolleybus TB, bus, Pleine Lune, navettes, bus relais, cars (codes d’exploitation à 4 chiffres), lignes scolaires (JD, près de 600), autres ; tri numérique dans chaque famille (`getLineGroupId`, `LineSelector.tsx`).
+Le sélecteur de lignes les range par famille, dans cet ordre : métro, funiculaire, tramway, Rhônexpress, lignes C, trolleybus TB, bus, Pleine Lune, navettes, navette fluviale (NAVI1), bus relais, cars (codes d’exploitation à 4 chiffres), lignes scolaires (JD, près de 600), autres ; tri numérique dans chaque famille (`getLineGroupId`, `LineSelector.tsx`).
 
 Composants principaux : `Dashboard`, `LineSelector`, `EndDatePicker`, `HourlyGrid`, `HourlyBar`, `AlertBadge`, `CollectionGapBadge` (`frontend/src/components/`). Seuils et couleurs des retards : `frontend/src/lib/delays.ts` (seule définition côté frontend, aussi utilisée par `/api/stats`) ; libellés des causes de coupure : `frontend/src/lib/collectionGaps.ts`.
 

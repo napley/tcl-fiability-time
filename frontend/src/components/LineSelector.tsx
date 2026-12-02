@@ -23,6 +23,7 @@ const LINE_GROUPS = [
   { id: 'bus', label: 'Bus' },
   { id: 'full-moon', label: 'Pleine Lune (nuit)' },
   { id: 'shuttles', label: 'Navettes' },
+  { id: 'river-shuttle', label: 'Navette fluviale' },
   { id: 'replacement-bus', label: 'Bus relais' },
   { id: 'coaches', label: 'Cars (codes d’exploitation)' },
   { id: 'school', label: 'Lignes scolaires' },
@@ -42,7 +43,8 @@ function getLineGroupId(lineId: string): LineGroupId {
   if (/^C\d+(EX)?$/.test(normalizedLineId)) return 'c-lines';
   if (/^TB\d+$/.test(normalizedLineId)) return 'tb-lines';
   if (/^PL\d+$/.test(normalizedLineId)) return 'full-moon';
-  if (/^(N\d+|NAVI\d+)$/.test(normalizedLineId)) return 'shuttles';
+  if (/^NAVI\d+$/.test(normalizedLineId)) return 'river-shuttle';
+  if (/^N\d+$/.test(normalizedLineId)) return 'shuttles';
   if (/^BR/.test(normalizedLineId)) return 'replacement-bus';
   if (/^JD\d+$/.test(normalizedLineId)) return 'school';
   if (/^\d{4,}$/.test(normalizedLineId)) return 'coaches';
