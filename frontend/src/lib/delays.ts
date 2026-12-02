@@ -27,7 +27,7 @@ export const STATUS_COLORS: Record<DelayStatus, string> = {
 };
 
 /**
- * En dessous de cette part de courses (vues dans le flux) avec une arrivée estimée, la
+ * En dessous de cette part de courses prévues avec une arrivée estimée, la
  * couleur d'un créneau repose sur peu de données : la barre est hachurée.
  */
 export const PARTIAL_ARRIVAL_COVERAGE = 0.5;

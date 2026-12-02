@@ -1,6 +1,6 @@
-import { collectionGapCauseLabel } from '@/lib/collectionGaps';
 import { delayStatus, STATUS_COLORS } from '@/lib/delays';
 import type { HourlyStat } from '@/types';
+import CollectionGapBadge from './CollectionGapBadge';
 import HourlyBar from './HourlyBar';
 
 interface HourlyGridProps {
@@ -47,20 +47,6 @@ function tripVolume(hourStats: HourlyStat[]): number {
   const scheduled = hourStats.reduce((total, stat) => total + Number(stat.scheduled_trip_count), 0);
   const observed = hourStats.reduce((total, stat) => total + Number(stat.trip_count), 0);
   return Math.max(scheduled, observed);
-}
-
-function formatCaptureTime(value: string): string {
-  const captureTime = new Date(value);
-  if (!Number.isFinite(captureTime.getTime())) {
-    return value;
-  }
-
-  return new Intl.DateTimeFormat('fr-FR', {
-    timeZone: 'Europe/Paris',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(captureTime);
 }
 
 export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGridProps) {
@@ -151,11 +137,13 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
             : `${summary.onTimePercentage}%`} des courses arrivées à l’heure (±5 min)
         </span>
         {summary.collectionGaps.length > 0 ? (
-          <span className="day-collection-gap" role="note">
-            ⚠ Collecte interrompue : {summary.collectionGaps.map((gap) =>
-              `${formatCaptureTime(gap.gap_start_at)}–${formatCaptureTime(gap.gap_end_at)}`
-                + ` (${collectionGapCauseLabel(gap).toLowerCase()})`,
-            ).join(', ')}
+          // Même bouton « pause » que dans la grille, avec le détail des coupures au survol.
+          // preventDefault : sur mobile, le clic ne replie pas la journée (<summary>).
+          <span className="day-collection-gap" onClick={(event) => event.preventDefault()}>
+            <CollectionGapBadge
+              stats={stats.filter((stat) => stat.service_date === date)}
+              tooltipsEnabled={tooltipsEnabled}
+            />
           </span>
         ) : null}
       </>

@@ -284,7 +284,7 @@ export default function Dashboard() {
         ))}
         <span className="legend-item">
           <span className="legend-swatch is-partial" style={{ backgroundColor: STATUS_COLORS.vert }} />
-          Hachures : moins de la moitié des courses ont une arrivée estimée (couleur peu fiable)
+          Hachures : moins de la moitié des courses prévues ont une arrivée estimée (couleur peu fiable)
         </span>
         <span className="legend-item">Dans le popover, la durée totale est colorée selon son écart au GTFS.</span>
         <span className="legend-item">Largeur de la barre = courses par heure (prévues, ou vues dans le flux si plus nombreuses)</span>

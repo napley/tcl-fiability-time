@@ -56,6 +56,16 @@ function journeyDataStatus(journey: TripJourney): string {
   return 'Sans temps réel';
 }
 
+/** Courses prévues (GTFS), ou vues dans le flux s'il n'y a pas d'horaire rapproché. */
+function plannedTrips(stat: HourlyStat): number {
+  const scheduled = Number(stat.scheduled_trip_count);
+  return scheduled > 0 ? scheduled : Number(stat.trip_count);
+}
+
+function formatCount(value: number): string {
+  return new Intl.NumberFormat('fr-FR').format(value);
+}
+
 function measurementPlace(measuredAt: string | null, endpoint: string | null, atEndpoint: string, nearby: string): string | null {
   if (measuredAt === null) return null;
   return measuredAt === endpoint ? atEndpoint : nearby;
@@ -118,11 +128,17 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
     (total, stat) => total + Number(stat.arrival_estimated_trip_count),
     0,
   );
+  // Courses entièrement estimées (départ et arrivée, donc durée) sur les courses prévues.
+  const plannedCount = stats.reduce((total, stat) => total + plannedTrips(stat), 0);
+  const fullyEstimatedCount = stats.reduce(
+    (total, stat) => total + Number(stat.estimated_trip_count),
+    0,
+  );
   // Couleur fondée sur peu d'arrivées estimées : affichée, mais hachurée.
   const partialColor = arrivalEstimatedCount > 0
-    && arrivalEstimatedCount < tripCount * PARTIAL_ARRIVAL_COVERAGE;
+    && arrivalEstimatedCount < plannedCount * PARTIAL_ARRIVAL_COVERAGE;
   const partialColorNote = `Couleur fondée sur ${arrivalEstimatedCount} arrivée(s) estimée(s) `
-    + `sur ${tripCount} course(s) vue(s) dans le flux.`;
+    + `sur ${plannedCount} course(s) prévue(s).`;
   const tooltipVisible = tooltipOpen && tooltipsEnabled;
 
   useEffect(() => {
@@ -265,7 +281,7 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
             type="button"
             className={`bar-fill trip-count${partialColor ? ' is-partial' : ''}`}
             aria-label={hasObservations
-              ? `${scheduledTripCount} départ(s) planifié(s), ${tripCount} course(s) vue(s) dans le flux, `
+              ? `${fullyEstimatedCount} course(s) entièrement estimée(s) sur ${plannedCount} prévue(s), `
                 + `${partialColor ? `${partialColorNote} ` : ''}afficher les détails du créneau`
               : `${scheduledTripCount} départ(s) planifié(s), afficher les détails du créneau`}
             aria-describedby={tooltipVisible ? tooltipId : undefined}
@@ -309,10 +325,8 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
             <strong>{String(stats[0].hour_slot).padStart(2, '0')}:00</strong>
           </div>
           <span className="hour-tooltip-total">{hasObservations
-            ? scheduledTripCount > 0
-              ? `${new Intl.NumberFormat('fr-FR').format(scheduledTripCount)} prévues · ${new Intl.NumberFormat('fr-FR').format(tripCount)} vues dans le flux`
-              : `${new Intl.NumberFormat('fr-FR').format(tripCount)} courses vues dans le flux`
-            : `${new Intl.NumberFormat('fr-FR').format(scheduledTripCount)} départ(s) planifié(s)`}
+            ? `${formatCount(fullyEstimatedCount)} / ${formatCount(plannedCount)} courses entièrement estimées`
+            : `${formatCount(scheduledTripCount)} départ(s) planifié(s)`}
           </span>
         </div>
         {partialColor ? (
@@ -328,11 +342,11 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
                   </svg>
                   <strong>{stat.direction_id}</strong>
                 </span>
-                <span className="hour-tooltip-direction-count">{stat.trip_count > 0
-                  ? Number(stat.scheduled_trip_count) > 0
-                    ? `${new Intl.NumberFormat('fr-FR').format(Number(stat.scheduled_trip_count))} prévues · ${new Intl.NumberFormat('fr-FR').format(Number(stat.trip_count))} vues dans le flux`
-                    : `${new Intl.NumberFormat('fr-FR').format(Number(stat.trip_count))} courses vues dans le flux`
-                  : `${new Intl.NumberFormat('fr-FR').format(Number(stat.scheduled_trip_count))} prévues`}
+                <span
+                  className="hour-tooltip-direction-count"
+                  title="Courses dont le départ et l’arrivée sont estimés, sur les courses prévues"
+                >
+                  {`${formatCount(Number(stat.estimated_trip_count))} / ${formatCount(plannedTrips(stat))} entièrement estimées`}
                 </span>
               </div>
               {stat.trip_count > 0 ? (
@@ -345,11 +359,11 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
                   </div>
                   <div className="hour-tooltip-metric">
                     <span>Arrivées estimées</span>
-                    <strong>{stat.arrival_estimated_trip_count} / {stat.trip_count}</strong>
+                    <strong>{stat.arrival_estimated_trip_count} / {plannedTrips(stat)}</strong>
                   </div>
                   <div className="hour-tooltip-metric">
-                    <span>Durées complètes estimées</span>
-                    <strong>{stat.estimated_trip_count} / {stat.trip_count}</strong>
+                    <span>Vues dans le flux</span>
+                    <strong>{stat.trip_count} / {plannedTrips(stat)}</strong>
                   </div>
                 </div>
               ) : (

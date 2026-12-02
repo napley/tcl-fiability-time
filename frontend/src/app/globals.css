@@ -586,9 +586,8 @@ h1 {
 }
 
 .day-collection-gap {
-  color: #9a3412;
-  font-size: 0.62rem;
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
 }
 
 .hourly-table th:first-child,

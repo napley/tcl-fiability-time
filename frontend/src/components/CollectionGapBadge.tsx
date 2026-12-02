@@ -159,7 +159,7 @@ export default function CollectionGapBadge({ stats, tooltipsEnabled }: Collectio
         onBlur={scheduleClose}
         onClick={openTooltip}
       >
-        ⏸ {gapCount}
+        {'\u23F8\uFE0F'} {gapCount}
       </button>
       {tooltipVisible && typeof document !== 'undefined' ? createPortal(
         <div

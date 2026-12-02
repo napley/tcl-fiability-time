@@ -163,7 +163,7 @@ export default function AlertBadge({ stats, tooltipsEnabled }: AlertBadgeProps) 
         onBlur={scheduleClose}
         onClick={openTooltip}
       >
-        ⚠ {alertCount}
+        {'\u26A0\uFE0F'} {alertCount}
       </button>
       {tooltipVisible && typeof document !== 'undefined' ? createPortal(
         <div
