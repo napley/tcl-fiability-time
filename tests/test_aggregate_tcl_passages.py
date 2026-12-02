@@ -198,6 +198,34 @@ class SnapshotIterationTests(unittest.TestCase):
 
         self.assertEqual([passages[0]["id"] for _, _, _, passages in snapshots], ["kept"])
 
+    def test_empty_or_truncated_captures_are_skipped_with_a_warning(self):
+        # 02/12/2026 : capture de 07:52 UTC vide après un arrêt brutal du serveur.
+        passage = {"ligne": "115", "coursetheorique": "115_115B-001A_x0040__00701012", "id": 39334,
+                   "heurepassage": "2026-12-02 08:55:00", "type": "E", "delaipassage": "3 min"}
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_dir = Path(temporary_directory)
+            (data_dir / "20261202T075021.100000Z.json").write_text(
+                json.dumps({"values": [passage]}), encoding="utf-8")
+            (data_dir / "20261202T075221.620986Z.json").write_bytes(b"")
+            with tarfile.open(data_dir / "2026-12-01.tar.xz", "w:xz") as archive:
+                for name, content in (
+                    ("20261201T230000.000000Z.json", b'{"values": [{"id": 1'),  # tronqué
+                    ("20261201T230200.000000Z.json", json.dumps({"values": [passage]}).encode()),
+                ):
+                    member = tarfile.TarInfo(name)
+                    member.size = len(content)
+                    archive.addfile(member, io.BytesIO(content))
+
+            warnings = io.StringIO()
+            with redirect_stderr(warnings):
+                snapshots = list(iter_snapshot_documents(data_dir))
+
+        self.assertEqual(
+            [snapshot_time.strftime("%H%M") for snapshot_time, *_ in snapshots], ["2302", "0750"]
+        )
+        self.assertIn("20261202T075221.620986Z.json", warnings.getvalue())
+        self.assertIn("20261201T230000.000000Z.json", warnings.getvalue())
+
     def test_capture_window_covers_the_day_before_and_two_days_after(self):
         self.assertEqual(
             capture_window_for_service_dates(date(2026, 11, 20), date(2026, 11, 21)),

@@ -83,9 +83,22 @@ def _archive_matches(archive_path: Path, snapshots: list[Path]) -> bool:
 
 
 def _write_atomically(destination: Path, content: bytes) -> Path:
+    """Fichier temporaire, fsync, renommage, fsync du dossier.
+
+    Sans fsync, un arrêt brutal du serveur juste après le renommage peut laisser un
+    fichier vide (le renommage est écrit avant le contenu) : constaté le 02/12/2026.
+    """
     temporary = destination.with_name(f".{destination.name}.tmp")
-    temporary.write_bytes(content)
+    with temporary.open("wb") as handle:
+        handle.write(content)
+        handle.flush()
+        os.fsync(handle.fileno())
     os.replace(temporary, destination)
+    directory = os.open(destination.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
     return destination
 
 

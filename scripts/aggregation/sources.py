@@ -282,25 +282,31 @@ def iter_snapshot_documents(
 
         while heap:
             snapshot_time, _, source_type, source_path, member = heapq.heappop(heap)
-            if source_type == "json":
-                try:
+            member_name = None if source_type == "json" else member.name
+            label = str(source_path) if member_name is None else f"{source_path}:{member_name}"
+            data = None
+            try:
+                if source_type == "json":
                     with source_path.open("r", encoding="utf-8") as source:
                         data = json.load(source)
-                except (json.JSONDecodeError, OSError) as error:
-                    raise ValueError(f"Impossible de lire l'instantané {source_path}: {error}") from error
+                else:
+                    snapshot_file = archive_streams[source_path].extractfile(member)
+                    if snapshot_file is not None:
+                        with snapshot_file:
+                            data = json.loads(snapshot_file.read().decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError, OSError) as error:
+                data = None
+                reason = str(error)
             else:
-                archive = archive_streams[source_path]
-                snapshot_file = archive.extractfile(member)
-                if snapshot_file is None:
-                    raise ValueError(f"Impossible de lire {member.name} dans {source_path}")
-                with snapshot_file:
-                    data = json.loads(snapshot_file.read().decode("utf-8"))
-
-            if not isinstance(data, dict) or not isinstance(data.get("values"), list):
-                raise ValueError(f"Format d'instantané invalide : {source_path}")
-            passages = [passage for passage in data["values"] if isinstance(passage, dict)]
-            member_name = None if source_type == "json" else member.name
-            yield snapshot_time, source_path, member_name, passages
+                reason = "format inattendu"
+            if isinstance(data, dict) and isinstance(data.get("values"), list):
+                passages = [passage for passage in data["values"] if isinstance(passage, dict)]
+                yield snapshot_time, source_path, member_name, passages
+            else:
+                # Capture vide ou tronquée (arrêt brutal du serveur juste après son
+                # écriture) : ignorée, comme si elle manquait, plutôt que d'arrêter tout
+                # le traitement. Le trou éventuel apparaît comme une coupure.
+                print(f"⚠ Capture illisible ignorée ({label}) : {reason}", file=sys.stderr)
 
             if source_type == "archive":
                 queue_next_member(source_path)
@@ -387,10 +393,15 @@ def iter_snapshots(
                     snapshot_file = archive.extractfile(member)
                     if snapshot_file is None:
                         raise ValueError(f"Impossible de lire {member.name} dans {archive_path}")
-                    with io.TextIOWrapper(snapshot_file, encoding="utf-8") as source:
-                        data = json.load(source)
+                    try:
+                        with io.TextIOWrapper(snapshot_file, encoding="utf-8") as source:
+                            data = json.load(source)
+                    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+                        print(f"  ⚠ Capture illisible ignorée ({archive_path}:{member.name}) : {error}")
+                        continue
                     if not isinstance(data, dict) or not isinstance(data.get("values"), list):
-                        raise ValueError(f"Format d'instantané invalide : {archive_path}:{member.name}")
+                        print(f"  ⚠ Capture illisible ignorée ({archive_path}:{member.name}) : format inattendu")
+                        continue
                     for passage in data["values"]:
                         if not isinstance(passage, dict):
                             continue
