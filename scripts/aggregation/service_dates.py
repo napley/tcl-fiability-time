@@ -106,8 +106,8 @@ def trip_schedule_for(gtfs: dict | None, trip_id: str, line_id: str) -> dict | N
         route_name = gtfs.get("routes", {}).get(route_id, {}).get("route_short_name", "")
         if route_name != line_id:
             continue
-        direction_schedules = suffixes.get(suffix, {})
-        candidates.extend(direction_schedules.values())
+        for direction_schedules in suffixes.get(suffix, {}).values():
+            candidates.extend(direction_schedules)
 
     unique_schedules = {
         (

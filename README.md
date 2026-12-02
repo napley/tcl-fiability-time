@@ -160,7 +160,7 @@ La date de service d’une course est la **date civile de son départ prévu** (
 Pour chaque passage (`coursetheorique` + `ligne`) :
 
 1. `trip_id` exact, après décodage des caractères échappés du flux (`_x0040_` → `@`, `_x00A3_` → `£`) ;
-2. sinon suffixe (dernier segment, ex. `00401002`) **unique** parmi les routes GTFS dont le nom court est la ligne ;
+2. sinon suffixe (dernier segment, ex. `00401002`) s’il désigne **un seul horaire** parmi toutes les courses des routes GTFS dont le nom court est la ligne. Le suffixe numérote une course dans chaque service : `510_T7-050AT_00201010` (absente du GTFS) partage `00201010` avec des dizaines de courses T7 (`510_T7-050AN_00201010`, `510_T7-6506M_00201010`…), elle reste donc sans correspondance. Jusqu’au 02/12/2026, l’index ne gardait qu’une course par suffixe et par sens : ces passages étaient rattachés à une course arbitraire (07:53 associé à une course de 21:26, donc à la veille), d’où des retards faux et l’erreur « Une observation du … est arrivée après que ce service date a été importé » ;
 3. sinon pas de correspondance : la course est classée à l’heure de sa première observation, sans durée ni retard (`--require-gtfs` interdit ce repli en mode export; le mode journalier exige le GTFS).
 
 ### Classement par heure de départ théorique
