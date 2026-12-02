@@ -268,26 +268,22 @@ export default function HourlyBar({
         {partialColor ? (
           <span className="hour-tooltip-partial-note">{partialColorNote} Couleur peu fiable.</span>
         ) : null}
-        <SlotSummary stats={stats} />
         {hasJourneyDetails ? (
           <div className="hour-tooltip-journeys">
-            <div className="hour-tooltip-journeys-heading">
-              <strong className="hour-tooltip-section-title">Courses du créneau</strong>
-              {onOpenTrips ? <span className="hour-tooltip-click-hint">Clic sur la barre : panneau</span> : null}
-            </div>
+            {/* Un groupe par sens : son récapitulatif en en-tête, puis ses courses. Pendant
+                le chargement, le récapitulatif seul. */}
+            {journeys.length > 0
+              ? <TripTable journeys={journeys} stats={stats} />
+              : <SlotSummary stats={stats} />}
+            {currentJourneyState?.loading ? <span>Chargement des courses…</span> : null}
+            {currentJourneyState?.error ? <span>{currentJourneyState.error}</span> : null}
             {hasObservations ? (
               <span className="hour-tooltip-duration-note">
                 Écarts en minutes, d’après les dernières annonces temps réel de TCL (estimations,
-                pas des mesures). État au survol de la pastille ; cliquez une course pour son détail.
+                pas des mesures). Cliquez une course pour son détail
+                {onOpenTrips ? ', la barre pour ouvrir le panneau' : ''}.
               </span>
             ) : null}
-            {currentJourneyState?.loading ? <span>Chargement des courses…</span> : null}
-            {currentJourneyState?.error ? <span>{currentJourneyState.error}</span> : null}
-            {currentJourneyState && !currentJourneyState.loading && !currentJourneyState.error
-              && currentJourneyState.journeys?.length === 0 ? (
-                <span>Aucun détail de course disponible pour ce créneau.</span>
-              ) : null}
-            {journeys.length > 0 ? <TripTable journeys={journeys} /> : null}
           </div>
         ) : (
           <div className="hour-tooltip-journeys">

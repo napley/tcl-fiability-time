@@ -1505,13 +1505,6 @@ h1 {
   white-space: nowrap;
 }
 
-.hour-tooltip-journeys-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
 .trips-panel-close {
   padding: 4px 10px;
   border: 1px solid #cbd5e1;
@@ -1544,13 +1537,16 @@ h1 {
 }
 
 .trip-table-direction {
-  display: flex;
-  align-items: center;
-  gap: 4px;
   margin: 0 0 4px;
   color: #172033;
-  font-size: 0.78rem;
-  font-weight: 700;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.trip-table-empty {
+  margin: 2px 0 0 8px;
+  color: #94a3b8;
+  font-size: 0.72rem;
 }
 
 /* État des données : pastille pleine, demi-pastilles, cercle vide, point. */
@@ -1739,11 +1735,9 @@ h1 {
   display: grid;
   gap: 4px;
   margin: 8px 0;
-  padding: 0;
-  list-style: none;
 }
 
-.slot-summary li {
+.slot-summary-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
@@ -1780,11 +1774,6 @@ h1 {
   color: #c2410c;
   font-weight: 700;
   white-space: nowrap;
-}
-
-.hour-tooltip-click-hint {
-  color: #94a3b8;
-  font-size: 0.68rem;
 }
 
 .bar-fill.trip-count {

@@ -4,7 +4,6 @@ import { formatLongServiceDate } from '@/lib/journeys';
 import type { HourlyStat } from '@/types';
 import HourTrips from './HourTrips';
 import SidePanel from './SidePanel';
-import SlotSummary from './SlotSummary';
 import { TripStateLegend } from './TripTable';
 
 export interface TripsPanelTarget {
@@ -35,13 +34,13 @@ export default function TripsPanel({ lineId, serviceDate, hour, stats, onClose }
       summary={`${fullyEstimated} / ${planned} courses entièrement estimées`}
       onClose={onClose}
     >
-      {stats.length > 0 ? <SlotSummary stats={stats} /> : null}
       <TripStateLegend />
       <HourTrips
         lineId={lineId}
         serviceDate={serviceDate}
         hour={hour}
         directionId={stats.length === 1 ? stats[0].direction_id : undefined}
+        stats={stats}
       />
     </SidePanel>
   );

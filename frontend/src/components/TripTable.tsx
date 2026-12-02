@@ -10,7 +10,8 @@ import {
   sortJourneys,
   type JourneyDataKind,
 } from '@/lib/journeys';
-import type { TripJourney } from '@/types';
+import type { HourlyStat, TripJourney } from '@/types';
+import { DirectionSummary } from './SlotSummary';
 import TripDetail from './TripDetail';
 
 /**
@@ -46,6 +47,8 @@ export function TripStateLegend() {
 
 interface TripTableProps {
   journeys: TripJourney[];
+  /** Statistiques du créneau : chaque groupe a pour en-tête le récapitulatif de son sens. */
+  stats?: HourlyStat[];
 }
 
 /**
@@ -53,9 +56,12 @@ interface TripTableProps {
  * départ et arrivée prévus avec leur écart, écart de durée, état des données. Une ligne
  * s'ouvre sur le détail complet (TripDetail).
  */
-export default function TripTable({ journeys }: TripTableProps) {
+export default function TripTable({ journeys, stats = [] }: TripTableProps) {
   const [openTrip, setOpenTrip] = useState<string | null>(null);
+  const statsByDirection = new Map(stats.map((stat) => [stat.direction_id, stat]));
   const byDirection = new Map<string, TripJourney[]>();
+  // Sens des statistiques d'abord (même ordre que la grille), puis ceux des seules courses.
+  for (const stat of stats) byDirection.set(stat.direction_id, []);
   for (const journey of sortJourneys(journeys)) {
     byDirection.set(journey.direction_id, [...(byDirection.get(journey.direction_id) ?? []), journey]);
   }
@@ -65,11 +71,11 @@ export default function TripTable({ journeys }: TripTableProps) {
       {[...byDirection.entries()].map(([direction, directionJourneys]) => (
         <section className="trip-table-group" key={direction}>
           <h3 className="trip-table-direction">
-            <svg className="hour-tooltip-direction-icon" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M3 10h13m-5-5 5 5-5 5" />
-            </svg>
-            {direction}
+            <DirectionSummary name={direction} stat={statsByDirection.get(direction)} />
           </h3>
+          {directionJourneys.length === 0 ? (
+            <p className="trip-table-empty">Aucune course de ce sens.</p>
+          ) : (
           <table className="trip-table" aria-label={`Courses vers ${direction}`}>
           <thead>
             <tr>
@@ -137,6 +143,7 @@ export default function TripTable({ journeys }: TripTableProps) {
             })}
           </tbody>
           </table>
+          )}
         </section>
       ))}
     </div>

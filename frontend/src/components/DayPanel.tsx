@@ -7,7 +7,6 @@ import type { HourlyStat } from '@/types';
 import type { DailySummary } from './HourlyGrid';
 import HourTrips from './HourTrips';
 import SidePanel from './SidePanel';
-import SlotSummary from './SlotSummary';
 import { TripStateLegend } from './TripTable';
 
 export interface DayPanelTarget {
@@ -142,13 +141,13 @@ export default function DayPanel({ lineId, serviceDate, stats, summary, onClose 
                 {isOpen ? (
                   <tr className="day-table-detail">
                     <td colSpan={5}>
-                      <SlotSummary stats={row.stats} />
                       <HourTrips
                         key={`${serviceDate}:${row.hour}`}
                         lineId={lineId}
                         serviceDate={serviceDate}
                         hour={row.hour}
                         directionId={row.stats.length === 1 ? row.stats[0].direction_id : undefined}
+                        stats={row.stats}
                       />
                     </td>
                   </tr>
