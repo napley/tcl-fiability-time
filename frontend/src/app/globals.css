@@ -626,9 +626,10 @@ h1 {
 /* Date, pastille du jour et bouton ⏸️ sur une même ligne. */
 .day-heading {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
 .day-status {
@@ -649,7 +650,68 @@ h1 {
 }
 
 .day-status-popover {
-  max-width: 280px;
+  width: min(300px, calc(100vw - 24px));
+}
+
+.day-status-popover .hour-tooltip-heading {
+  align-items: center;
+}
+
+.day-status-popover .hour-tooltip-heading .day-status-percent {
+  color: #172033;
+  font-size: 1.35rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.day-status-bar {
+  height: 6px;
+  margin: 10px 0 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e8edf3;
+}
+
+.day-status-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.day-status-scale {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 10px 0 0;
+  padding: 0;
+  color: #64748b;
+  font-size: 0.7rem;
+  list-style: none;
+}
+
+.day-status-scale li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.day-status-scale li.is-current {
+  color: #172033;
+  font-weight: 700;
+}
+
+.day-status-scale li span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.day-status-note {
+  display: block;
+  margin-top: 6px;
+  color: #94a3b8;
+  font-size: 0.66rem;
 }
 
 .day-collection-gap {
@@ -1417,10 +1479,12 @@ h1 {
     list-style-position: inside;
   }
 
+  /* Pastille du jour et bouton ⏸️ sur la même ligne que la date. */
   .mobile-day-summary {
-    display: grid;
-    justify-items: end;
-    gap: 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
     color: #475569;
     font-size: 0.7rem;
     font-weight: 500;

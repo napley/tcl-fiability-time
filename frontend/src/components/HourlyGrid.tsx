@@ -20,6 +20,9 @@ interface DailySummary {
   /** Part des arrivées estimées à l'heure (±5 min), hors heures touchées par une coupure. */
   onTimePercentage: number | null;
   arrivalEstimatedTrips: number;
+  arrivalOnTimeTrips: number;
+  /** Courses prévues (ou vues dans le flux s'il n'y en a pas au GTFS), hors heures de coupure. */
+  plannedTrips: number;
   collectionGaps: HourlyStat['collection_gaps'];
 }
 
@@ -41,6 +44,10 @@ function tripVolume(hourStats: HourlyStat[]): number {
   const scheduled = hourStats.reduce((total, stat) => total + Number(stat.scheduled_trip_count), 0);
   const observed = hourStats.reduce((total, stat) => total + Number(stat.trip_count), 0);
   return Math.max(scheduled, observed);
+}
+
+function formatCount(value: number): string {
+  return new Intl.NumberFormat('fr-FR').format(value);
 }
 
 const GREEN_PERCENT = Math.round(DAY_ON_TIME_GREEN_MIN * 100);
@@ -77,6 +84,9 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
     const arrivalOnTimeTrips = dailyStats.reduce(
       (total, stat) => total + Number(stat.arrival_on_time_trip_count), 0,
     );
+    const plannedTrips = dailyStats.reduce(
+      (total, stat) => total + (Number(stat.scheduled_trip_count) || Number(stat.trip_count)), 0,
+    );
     const collectionGaps = [...new Map(
       stats
         .filter((stat) => stat.service_date === date)
@@ -93,6 +103,8 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
         ? Math.round((arrivalOnTimeTrips / arrivalEstimatedTrips) * 100)
         : null,
       arrivalEstimatedTrips,
+      arrivalOnTimeTrips,
+      plannedTrips,
       collectionGaps,
     });
   }
@@ -134,20 +146,55 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
           <div className="hour-tooltip-heading">
             <div>
               <span className="hour-tooltip-kicker">Ponctualité du jour</span>
-              <strong>
-                {summary.onTimePercentage === null
-                  ? 'Aucune arrivée estimée'
-                  : `${summary.onTimePercentage} % des courses à l’heure`}
-              </strong>
+              <strong>{formatServiceDate(date)}</strong>
             </div>
-          </div>
-          {summary.onTimePercentage !== null ? (
-            <span className="hour-tooltip-duration-note">
-              Arrivée estimée à ±5 min de l’horaire, sur {summary.arrivalEstimatedTrips} arrivées
-              estimées, hors heures de coupure. Pastille : ≥ {GREEN_PERCENT} % vert,
-              {' '}{ORANGE_PERCENT}–{GREEN_PERCENT} % orange, &lt; {ORANGE_PERCENT} % rouge.
+            <span className="day-status-percent">
+              {summary.onTimePercentage === null ? '—' : `${summary.onTimePercentage} %`}
             </span>
-          ) : null}
+          </div>
+          {summary.onTimePercentage === null ? (
+            <span className="hour-tooltip-no-observations">
+              Aucune arrivée estimée ce jour-là (hors heures de coupure).
+            </span>
+          ) : (
+            <>
+              <div className="day-status-bar" aria-hidden="true">
+                <span
+                  style={{
+                    width: `${summary.onTimePercentage}%`,
+                    backgroundColor: STATUS_COLORS[summary.statusColor],
+                  }}
+                />
+              </div>
+              <div className="hour-tooltip-metrics">
+                <div className="hour-tooltip-metric">
+                  <span>À l’heure (±5 min)</span>
+                  <strong>
+                    {formatCount(summary.arrivalOnTimeTrips)} / {formatCount(summary.arrivalEstimatedTrips)}
+                  </strong>
+                </div>
+                <div className="hour-tooltip-metric">
+                  <span>Arrivées estimées</span>
+                  <strong>
+                    {formatCount(summary.arrivalEstimatedTrips)} / {formatCount(summary.plannedTrips)} prévues
+                  </strong>
+                </div>
+              </div>
+            </>
+          )}
+          <ul className="day-status-scale" aria-label="Seuils de la pastille">
+            {([
+              ['vert', `≥ ${GREEN_PERCENT} %`],
+              ['orange', `${ORANGE_PERCENT}–${GREEN_PERCENT} %`],
+              ['rouge', `< ${ORANGE_PERCENT} %`],
+            ] as const).map(([status, label]) => (
+              <li key={status} className={status === summary.statusColor ? 'is-current' : undefined}>
+                <span style={{ backgroundColor: STATUS_COLORS[status] }} />
+                {label}
+              </li>
+            ))}
+          </ul>
+          <span className="day-status-note">Heures de coupure de collecte exclues.</span>
         </HoverPopover>
         {summary.collectionGaps.length > 0 ? (
           // Même bouton « pause » que dans la grille, avec le détail des coupures au survol.
