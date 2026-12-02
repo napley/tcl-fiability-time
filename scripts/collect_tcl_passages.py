@@ -82,6 +82,15 @@ def _archive_matches(archive_path: Path, snapshots: list[Path]) -> bool:
     return True
 
 
+def fsync_path(path: Path) -> None:
+    """Force l'écriture d'un fichier ou d'un dossier sur le disque."""
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def _write_atomically(destination: Path, content: bytes) -> Path:
     """Fichier temporaire, fsync, renommage, fsync du dossier.
 
@@ -94,11 +103,7 @@ def _write_atomically(destination: Path, content: bytes) -> Path:
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(temporary, destination)
-    directory = os.open(destination.parent, os.O_RDONLY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+    fsync_path(destination.parent)
     return destination
 
 
@@ -184,7 +189,11 @@ def _archive_completed_days_unlocked(output_dir: Path, today: date) -> list[Path
 
                 if not _archive_matches(temp_path, snapshots):
                     raise tarfile.TarError(f"Vérification de l’archive échouée : {temp_path}")
+                # Archive sur le disque avant de supprimer les captures : un arrêt brutal
+                # ne doit pas laisser une archive vide et plus de captures.
+                fsync_path(temp_path)
                 temp_path.replace(archive_path)
+                fsync_path(output_dir)
                 created_archives.append(archive_path)
             finally:
                 if temp_path is not None:
