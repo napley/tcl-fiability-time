@@ -52,6 +52,7 @@ def aggregate_by_hour(
     gtfs: dict | None = None,
     raw_passages_count: int | None = None,
     already_deduplicated: bool = False,
+    complete_service_dates: Iterable[str] | None = None,
 ) -> tuple[list[dict], dict, list[dict]]:
     """
     Agrège les passages par (ligne, direction, heure de départ théorique).
@@ -217,6 +218,13 @@ def aggregate_by_hour(
     scheduled_counts = defaultdict(int)
     scheduled_journeys = {}
     if gtfs:
+        # Courses prévues, affichées en « prévu » si elles n'ont pas été vues :
+        # - dates complètes (pipeline journalier, une date close à la fois) : toutes les
+        #   lignes, y compris celles dont aucune course n'a été vue ce jour-là (ligne de
+        #   nuit pendant l'ancienne pause de collecte, ligne sans temps réel…) ;
+        # - sinon (export) : seulement les lignes observées à cette date, car une date en
+        #   bordure de la période lue n'a que quelques observations et serait remplacée.
+        complete_dates = set(complete_service_dates or ())
         scoped_dates_by_line = defaultdict(set)
         for service_date, line_id in source_scopes:
             scoped_dates_by_line[line_id].add(service_date)
@@ -224,9 +232,11 @@ def aggregate_by_hour(
         for trip_id, schedule in gtfs.get("trip_schedules", {}).items():
             route = gtfs.get("routes", {}).get(schedule.get("route_id"), {})
             line_id = str(route.get("route_short_name", "")).strip()
-            service_dates = scoped_dates_by_line.get(line_id)
             service_id = schedule.get("service_id")
-            if not service_dates or not service_id:
+            if not line_id or not service_id or (line_filter and line_id != line_filter):
+                continue
+            service_dates = complete_dates | scoped_dates_by_line.get(line_id, set())
+            if not service_dates:
                 continue
             departure_time_sec = schedule.get("departure_time_sec")
             if not isinstance(departure_time_sec, int) or departure_time_sec < 0:
@@ -247,6 +257,8 @@ def aggregate_by_hour(
                 if service_id not in active_services_by_date[calendar_date_key]:
                     continue
                 scheduled_counts[(service_date, line_id, direction, hour_slot)] += 1
+                # La ligne entre dans le périmètre remplacé, même sans observation.
+                source_scopes.add((service_date, line_id))
                 scheduled_journeys[(service_date, line_id, trip_id)] = {
                     "service_date": service_date,
                     "line_id": line_id,

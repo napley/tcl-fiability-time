@@ -323,7 +323,7 @@ PostgreSQL 16 (`make up`, port `5432`, volume nommé). `postgres/init.sql` crée
 | Table | Clé | Contenu |
 |---|---|---|
 | `hourly_line_stats` | `service_date, line_id, direction_id, hour_slot` | Statistiques horaires |
-| `trip_journeys` | `… hour_slot, trip_id` | Une fiche par départ GTFS prévu, enrichie si observé |
+| `trip_journeys` | `… hour_slot, trip_id` | Une fiche par départ GTFS prévu, enrichie si observé. Le pipeline journalier écrit **toutes** les courses prévues de la date, y compris celles des lignes dont aucune course n’a été vue ce jour-là (nuits Pleine Lune pendant l’ancienne pause de collecte, lignes sans temps réel) ; le mode export ne le fait que pour les lignes observées, une date en bordure de période n’ayant que quelques observations |
 | `service_alerts` | `alert_id` (champ `n` de l’API) | Alertes avec période, lignes, sévérité |
 | `collection_gaps` | `gap_start_at, gap_end_at` | Coupures (UTC), durée et `cause` |
 

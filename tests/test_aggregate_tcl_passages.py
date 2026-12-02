@@ -911,6 +911,62 @@ class TripJourneyAggregationTests(unittest.TestCase):
         self.assertEqual(by_trip_id["unobserved-trip"]["departure_time_sec"], 16 * 3600 + 35 * 60)
         self.assertIsNone(by_trip_id["unobserved-trip"]["effective_duration_sec"])
 
+    def test_complete_service_date_lists_planned_trips_of_lines_never_seen(self):
+        # Nuit du 28 au 29/11/2026 : la ligne Pleine Lune roulait pendant l'ancienne
+        # pause de collecte (01:00–04:30) ; aucune de ses courses n'est dans le flux.
+        passages = [{
+            "ligne": "115", "direction": "Bellecour A. Poncet",
+            "coursetheorique": "115_115B-0016_x0040__00601018", "id": "39334",
+            "heurepassage": "2026-11-29 08:10:00", "type": "E", "delaipassage": "2 min",
+            "_snapshot_time": datetime(2026, 11, 29, 7, 5, tzinfo=timezone.utc),
+            "last_update_fme": "2026-11-29 08:05:00",
+        }]
+        # Le 29/11/2026 est un dimanche : services de la nuit du samedi au dimanche.
+        saturday = {
+            "service_id": "saturday", "monday": "0", "tuesday": "0", "wednesday": "0",
+            "thursday": "0", "friday": "0", "saturday": "0", "sunday": "1",
+            "start_date": "20261128", "end_date": "20261129",
+        }
+        gtfs = {
+            "trip_schedules": {
+                "115_115B-0016@_00601018": {
+                    "trip_id": "115_115B-0016@_00601018", "route_id": "115", "service_id": "saturday",
+                    "direction_id": "1", "first_stop_id": "39334", "last_stop_id": "50208",
+                    "departure_time_sec": 8 * 3600 + 5 * 60, "arrival_time_sec": 8 * 3600 + 50 * 60,
+                    "scheduled_duration_sec": 45 * 60,
+                },
+                "PL1_PL1A-001AS_00101001": {
+                    "trip_id": "PL1_PL1A-001AS_00101001", "route_id": "PL1", "service_id": "saturday",
+                    "direction_id": "0", "first_stop_id": "cite", "last_stop_id": "parilly",
+                    "departure_time_sec": 2 * 3600 + 15 * 60, "arrival_time_sec": 2 * 3600 + 55 * 60,
+                    "scheduled_duration_sec": 40 * 60,
+                },
+            },
+            "routes": {"115": {"route_short_name": "115"}, "PL1": {"route_short_name": "PL1"}},
+            "stops": {"50208": {"stop_name": "Bellecour A. Poncet"},
+                      "parilly": {"stop_name": "Parilly Univ. Hippodrome"}},
+            "calendar": [saturday],
+        }
+
+        stats, parsing_stats, journeys = aggregate_by_hour(
+            passages, gtfs=gtfs, complete_service_dates=["2026-11-29"]
+        )
+
+        planned = [journey for journey in journeys if journey["line_id"] == "PL1"]
+        self.assertEqual(len(planned), 1)
+        self.assertFalse(planned[0]["is_observed"])
+        self.assertEqual(planned[0]["hour_slot"], 2)
+        pl1_stats = [stat for stat in stats if stat["line_id"] == "PL1"]
+        self.assertEqual([(stat["hour_slot"], stat["scheduled_trip_count"], stat["trip_count"])
+                          for stat in pl1_stats], [(2, 1, 0)])
+        self.assertIn(
+            {"service_date": "2026-11-29", "line_id": "PL1"}, parsing_stats["replacement_scopes"]
+        )
+
+        # Export (date non déclarée complète) : seules les lignes observées.
+        _, _, export_journeys = aggregate_by_hour(passages, gtfs=gtfs)
+        self.assertEqual({journey["line_id"] for journey in export_journeys}, {"115"})
+
     def test_scheduled_departures_fill_empty_slots_only_on_active_service_dates(self):
         passages = [
             {

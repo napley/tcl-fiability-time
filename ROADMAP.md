@@ -24,7 +24,7 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
    - l’identifiant `n` des alertes est-il stable d’un appel à l’autre (clé primaire de `service_alerts`) ? Les relevés `.alerts.json` archivés par la collecte depuis le 01/12/2026 permettent de le vérifier.
 4. **Recompresser les anciennes archives `.tar.gz` en `.tar.xz`** si la place manque (les nouvelles le sont depuis le 01/12/2026 : environ 50 Mo par jour au lieu de 257 Mo).
 5. **Améliorations envisagées pour les coupures et données manquantes** :
-   - afficher les lignes sans aucune observation d’une journée (départs GTFS prévus en gris), pour qu’une journée muette ne disparaisse pas de la grille ;
+   - ~~afficher les lignes sans aucune observation d’une journée~~ : fait le 02/12/2026 dans le pipeline journalier (départs GTFS prévus en gris) ;
    - signaler les captures anormalement pauvres (flux dégradé) pour ne pas les confondre avec des lignes sans données.
 6. **Préparer la production** : frontend en `next start` plutôt qu’en mode développement, hébergement, secrets, authentification si nécessaire, éventuelle base PostgreSQL managée (Neon, Supabase).
 7. **Développer la V2** (ci-dessous).

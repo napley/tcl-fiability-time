@@ -104,6 +104,8 @@ def aggregate_and_import_by_service_date(
                 gtfs=gtfs,
                 raw_passages_count=bucket.raw_passages_count,
                 already_deduplicated=True,
+                # Date close : toutes les courses prévues, même des lignes jamais vues.
+                complete_service_dates=[service_date],
             )
             if not stats_list:
                 print(f"⚠ Aucune statistique exploitable pour le {service_date}; lot non importé")
