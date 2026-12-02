@@ -90,6 +90,8 @@ En V2, construire la séquence d’arrêts à partir des arrêts réellement des
 
 **Objectif** : afficher le thermomètre de la V2 sur une carte, au choix sur fond plan ou satellite.
 
+**Décision (02/12/2026) : pas de suivi en direct des véhicules.** De nombreuses applications le font déjà (application TCL, bus-tracker.fr…) ; l’apport du projet est l’historique de la ponctualité. La carte montre une **course passée** (son parcours et la dérive de chaque tronçon), jamais des véhicules en mouvement.
+
 - **Tracé, source principale : le GTFS enrichi de bus-tracker.fr** (`https://gtfs.bus-tracker.fr/tcl.zip`, utilisé par le projet [`kevinbioj/gtfsrt-tcl`](https://github.com/kevinbioj/gtfsrt-tcl)). Vérifié le 02/12/2026 : mêmes 170 312 courses et mêmes `trip_id` que le GTFS officiel, même période, plus un `shapes.txt` (un tracé par course, calculé sur OpenStreetMap). Le tracé se relie donc à la course par son `trip_id`, sans rattachement approximatif. Conditions : service tiers sans engagement de disponibilité → **l’archiver comme les versions officielles** (une copie par version) ; **attribution OpenStreetMap** obligatoire (ODbL) ; affichage seulement, jamais pour les mesures. Découper le tracé entre arrêts successifs pour colorer chaque tronçon par sa dérive.
 - **Repli** : si la version archivée ne couvre pas la date ou n’a pas la course, tracé du WFS Grand Lyon (`tcl_sytral.tcllignebus_2_0_0` et couches voisines, sans authentification, voir [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md), section 4). Ses `origine` / `destination` n’utilisent pas les identifiants d’arrêts du GTFS : choisir le tracé par `ligne` et `sens`, puis par proximité avec les arrêts de la course. À défaut, segments droits entre arrêts.
 - **Versions** : le WFS ne publie que la version en vigueur (`nom_version`) ; le GTFS enrichi suit les versions du GTFS officiel. Archiver les deux pour afficher une course passée sur le tracé de son époque.
@@ -97,6 +99,10 @@ En V2, construire la séquence d’arrêts à partir des arrêts réellement des
 - **Préalables à vérifier** : correspondance des codes `ligne` du WFS avec ceux du GTFS et du flux (`3085`, `BRMC`), signification de `type_trace` ; conditions d’usage des tuiles retenues.
 
 ## V4 — Passages mesurés par la position des véhicules
+
+**Rôle des positions : mesurer, pas afficher** (décision du 02/12/2026, voir V3). Elles servent à dater les passages aux arrêts dans les statistiques, jamais à un affichage en direct.
+
+**Ce qu’on peut en attendre** : le flux vient du même système de suivi que les estimations `E`. Il devrait combler les **fins de parcours** (positions publiées jusqu’au terminus alors que les prévisions s’arrêtent avant), les **tronçons déviés** (position GPS connue hors itinéraire de référence) et permettre de **détecter de façon sûre les annonces incohérentes** (identifiant d’une autre course du même véhicule). Il ne couvrira ni le métro et les funiculaires, ni les lignes absentes du flux, ni les véhicules non rattachés à une course. Aperçu sans coder : sur bus-tracker.fr, la part de bus en position « réelle » par ligne. Son historique ne conserve que des périodes d’activité véhicule × ligne (voir `doc/api-donnees-grand-lyon.md`, section 6) : aucune aide pour la ponctualité passée.
 
 **Objectif** : sur les lignes suivies par le flux SIRI Lite *Vehicle Monitoring* (voir [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md), section 5), **mesurer** les passages aux arrêts par la position des véhicules au lieu de s’appuyer sur les estimations `E`.
 

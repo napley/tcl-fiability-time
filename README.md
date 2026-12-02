@@ -9,7 +9,7 @@ Le projet collecte toutes les 2 minutes les prochains passages temps réel publi
 | Fichier | Contenu |
 |---|---|
 | [`ROADMAP.md`](ROADMAP.md) | État, prochaines étapes, V2 (détail par arrêt), V3 (carte), V4 (positions des véhicules) |
-| [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md) | Format réel des trois sources, du tracé des lignes, des annexes SIRI Lite / NeTEx et du GTFS enrichi de bus-tracker.fr, extraits, hypothèses ouvertes |
+| [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md) | Format réel des trois sources, du tracé des lignes, des annexes SIRI Lite / NeTEx et des données de bus-tracker.fr (GTFS enrichi, GTFS-RT, historique), extraits, hypothèses ouvertes |
 | [`doc/plan-v2.md`](doc/plan-v2.md) | Plan d’implémentation pas à pas de la V2 (détail d’une course arrêt par arrêt) |
 | [`AGENTS.md`](AGENTS.md) | Consignes pour les agents qui modifient le code |
 

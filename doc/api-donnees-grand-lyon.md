@@ -306,7 +306,7 @@ Perturbations au format SIRI, équivalent supposé de `tclalertetrafic_2` ; non 
 - `stop.xml` : 9 753 `Quay` avec coordonnées (`Centroid/Location`) et adresse, mêmes identifiants que les `stop_id` du GTFS et la couche `tclarret`.
 - **Aucune géométrie de parcours** : ni `LineString`, ni `ServiceLink`, ni `RouteLink` dans toute l'archive. Le NeTEx n'apporte pas de tracé ; le WFS (section 4) reste la seule source.
 
-## 6. GTFS enrichi de tracés — bus-tracker.fr (source tierce)
+## 6. bus-tracker.fr (source tierce) : GTFS enrichi, GTFS-RT, historique
 
 `https://gtfs.bus-tracker.fr/tcl.zip`, sans authentification, utilisé par le projet [`kevinbioj/gtfsrt-tcl`](https://github.com/kevinbioj/gtfsrt-tcl) (GTFS-RT TCL construit à partir des flux SIRI Lite). Examiné le 02/12/2026 (39,6 Mo) :
 
@@ -315,6 +315,10 @@ Perturbations au format SIRI, équivalent supposé de `tclalertetrafic_2` ; non 
 - pas d’historique : il suit la version courante du GTFS officiel.
 
 Source non officielle : à réserver à l’affichage des tracés (V3, voir `ROADMAP.md`), archivée localement, jamais pour les calculs.
+
+**Flux GTFS-RT public** (vérifié le 02/12/2026, sans authentification, protobuf) : `https://gtfs.bus-tracker.fr/gtfs-rt/tcl/` (complet, ~512 Ko), `…/vehicle-positions` (~75 Ko), `…/trip-updates` (~344 Ko). Produit par `gtfsrt-tcl` à partir des flux SIRI Lite, lu par l’application [`kevinbioj/bus-tracker-2`](https://github.com/kevinbioj/bus-tracker-2) (bus-tracker.fr, licence **GPL-3.0** : s’en inspirer sans reprendre de code, sinon le projet devrait passer sous la même licence). **Non retenu comme source** : il dérive des flux SIRI Lite que nous lisons déjà et une partie de ses positions est extrapolée. bus-tracker.fr distingue trois niveaux de position : **réelle** (GPS ou odomètre transmis par l’opérateur, Vehicle Monitoring), **estimée** (heures temps réel et tracé), **théorique** (horaire seul) — mêmes catégories que nos courses estimées et « Sans temps réel ».
+
+**Historique** (option « réseaux avec historique » du site ; schéma `apps/server/src/core/database/schema.ts`, migration `0022_register_activities.sql`) : seulement des **périodes d’activité véhicule × ligne** (table `line_activity` : véhicule, ligne, date de service, début, dernière observation ; une période est prolongée si le véhicule a été vu moins de 90 min avant). Ni positions, ni courses, ni horaires, ni retards : rien pour reconstituer une ponctualité passée (novembre 2026 compris). Base privée, visible seulement sur le site (ex. ligne C8 le 02/12/2026 : 14 véhicules, n° de parc et modèle, plages horaires).
 
 ## Écarts avec le code
 
