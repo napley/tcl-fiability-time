@@ -91,6 +91,25 @@ def aggregate_and_import_by_service_date(
             and not line_filter
         )
     started_at = time.perf_counter()
+    persisted_gap_pairs = 0
+
+    def persist_detected_gaps() -> None:
+        """Enregistre les coupures détectées depuis le dernier enregistrement.
+
+        Appelé après chaque date importée, puis en fin de lecture : un pipeline
+        interrompu ne perd pas les coupures déjà vues. Les marqueurs d'échec d'un
+        intervalle sont lus avant la capture qui le clôt (sources parcourues dans
+        l'ordre chronologique) : la cause est donc connue au moment de l'enregistrement.
+        """
+        nonlocal persisted_gap_pairs
+        if import_gaps is None or persisted_gap_pairs == len(gap_capture_pairs):
+            return
+        gaps = []
+        for previous, following in gap_capture_pairs[persisted_gap_pairs:]:
+            gaps.extend(detect_capture_gaps((previous, following), gap_threshold, failure_times or ()))
+        persisted_gap_pairs = len(gap_capture_pairs)
+        if gaps:
+            import_gaps(gaps)
 
     def flush_service_date(service_date: str) -> None:
         nonlocal imported_stats_count, imported_journeys_count
@@ -142,6 +161,7 @@ def aggregate_and_import_by_service_date(
             display_service_date_summary(
                 service_date, stats_list, trip_journeys, verbose=verbose
             )
+            persist_detected_gaps()
         finally:
             bucket.close()
             completed_dates.add(service_date)
@@ -212,14 +232,13 @@ def aggregate_and_import_by_service_date(
 
         for service_date in sorted(buckets):
             flush_service_date(service_date)
-        # Cause de chaque coupure : les marqueurs d'échec de la période sont
-        # maintenant tous connus (ils sont relevés pendant la lecture des sources).
+        # Toutes les coupures de la lecture (résultat), puis enregistrement de celles
+        # qui ne l'ont pas encore été avec une date importée.
         for previous, following in gap_capture_pairs:
             collection_gaps.extend(
                 detect_capture_gaps((previous, following), gap_threshold, failure_times or ())
             )
-        if import_gaps is not None:
-            import_gaps(collection_gaps)
+        persist_detected_gaps()
     except Exception:
         for bucket in buckets.values():
             bucket.close()

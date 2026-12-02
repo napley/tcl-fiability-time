@@ -413,6 +413,58 @@ class SnapshotIterationTests(unittest.TestCase):
 
         self.assertEqual(len(imported), 1)
 
+    def test_capture_gaps_are_persisted_with_each_imported_date_before_a_later_failure(self):
+        gtfs = {
+            "trip_schedules": {
+                "night-trip": {
+                    "route_id": "route-31", "departure_time_sec": 23 * 3600, "arrival_time_sec": 24 * 3600,
+                    "scheduled_duration_sec": 3600, "first_stop_id": "start", "last_stop_id": "end",
+                },
+                "day-trip": {
+                    "route_id": "route-31", "departure_time_sec": 8 * 3600, "arrival_time_sec": 9 * 3600,
+                    "scheduled_duration_sec": 3600, "first_stop_id": "start", "last_stop_id": "end",
+                },
+            },
+            "routes": {"route-31": {"route_short_name": "31"}},
+            "stops": {}, "calendar": [], "calendar_dates": [],
+        }
+
+        def passage(trip_id, time, source_update):
+            return {
+                "ligne": "31", "direction": "Irigny", "coursetheorique": trip_id, "id": "start",
+                "heurepassage": time, "delaipassage": "2 min", "type": "E", "last_update_fme": source_update,
+            }
+
+        snapshots = [
+            (datetime(2026, 11, 20, 21, 55, tzinfo=timezone.utc), "first",
+             [passage("night-trip", "2026-11-20 23:02:00", "2026-11-20 22:55:00")]),
+            # Coupure de 8 min (serveur arrêté), puis reprise.
+            (datetime(2026, 11, 20, 22, 3, tzinfo=timezone.utc), "resumed",
+             [passage("night-trip", "2026-11-20 23:04:00", "2026-11-20 23:03:00")]),
+            (datetime(2026, 11, 21, 2, 0, tzinfo=timezone.utc), "day-service",
+             [passage("day-trip", "2026-11-21 08:05:00", "2026-11-21 03:00:00")]),
+        ]
+        persisted = []
+
+        def import_batch(stats, *_):
+            if stats[0]["service_date"] == "2026-11-21":
+                raise RuntimeError("PostgreSQL import failed")
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            with self.assertRaises(RuntimeError):
+                aggregate_and_import_by_service_date(
+                    snapshots, gtfs, Path(temporary_directory), import_batch,
+                    close_buffer=timedelta(minutes=10),
+                    gap_threshold=timedelta(minutes=5),
+                    import_gaps=persisted.extend,
+                )
+
+        # Le 20/11 a été importé : ses coupures sont enregistrées malgré l'échec du 21/11.
+        self.assertIn(
+            (datetime(2026, 11, 20, 21, 55, tzinfo=timezone.utc), datetime(2026, 11, 20, 22, 3, tzinfo=timezone.utc)),
+            [(gap["gap_start_at"], gap["gap_end_at"]) for gap in persisted],
+        )
+
     def test_daily_import_reports_and_persists_capture_gaps_after_all_batches(self):
         imported_gaps = []
         snapshots = [

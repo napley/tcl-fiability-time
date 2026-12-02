@@ -310,7 +310,7 @@ Une coupure est un intervalle de plus de 5 min (`--snapshot-gap-threshold-minute
 
 - Une même panne peut être découpée (serveur arrêté puis API en échec au redémarrage) ; un morceau de moins de 5 min est rattaché à son voisin.
 - La pause planifiée 01:00–04:30 (Paris) est ignorée jusqu’à la date `COLLECTION_PAUSE_UNTIL` (bascule en 24 h/24), puis tout trou de nuit est une coupure. Sans cette variable, la pause est supposée chaque nuit.
-- La lecture d’une période part de la dernière capture antérieure (archives traitées comprises) : une panne commencée avant la période est bien enregistrée. Une coupure nouvellement détectée remplace en base celles qui la chevauchent.
+- La lecture d’une période part de la dernière capture antérieure (archives traitées comprises) : une panne commencée avant la période est bien enregistrée. Une coupure nouvellement détectée remplace en base celles qui la chevauchent. Le pipeline journalier enregistre les coupures **au fil des dates importées** (les dernières en fin de lecture) : un traitement interrompu garde les coupures déjà vues.
 - **Une ligne sans passage alors que les captures existent n’est pas une coupure** : ses créneaux apparaissent en gris « prévu », sans badge.
 - Audit des sources (y compris `processed_archives/`, dates en heure de Paris) : `make detect-gaps DETECT_GAPS_ARGS="--date-from 2026-11-28 --date-to 2026-11-28"`, avec `--register-in-database` pour synchroniser PostgreSQL.
 
