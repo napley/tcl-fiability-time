@@ -335,13 +335,13 @@ PostgreSQL 16 (`make up`, port `5432`, volume nommé). `postgres/init.sql` crée
 Application Next.js (App Router, TypeScript) dans Compose, en mode développement (`npm run dev`, rechargement à chaud). Elle se connecte à PostgreSQL via `DB_HOST=db`. Toutes les commandes npm passent par le conteneur : `make frontend-dev` lance le service, tandis que `make frontend-check` effectue lint, vérification TypeScript et build dans des conteneurs ponctuels. Utilisez `make frontend-install` après une modification des dépendances npm. L’image repose sur Node 26 (`node:26-alpine`). eslint reste en version 9, malgré l’avertissement « deprecated » de npm : les plugins inclus dans `eslint-config-next` 16.4 (`eslint-plugin-import`, `eslint-plugin-react`, `eslint-plugin-jsx-a11y`) ne prennent pas en charge eslint 10. TypeScript reste en 5.x, `typescript-eslint` exigeant une version inférieure à 6.1.
 
 - **Grille « pyramide horaire »** : une colonne par jour, 24 créneaux de 00:00 à 23:00 ; largeur des barres proportionnelle au volume du créneau (départs prévus, ou courses observées si elles sont plus nombreuses), en gris « prévu » sans observation ; couleur = écart estimé à l’arrivée.
-- **En-tête de jour** : couleur globale, part des heures dans la cible ±5 min (hors coupures), créneaux renseignés, coupures avec leur cause.
+- **En-tête de jour** : couleur globale, part des **courses** dont l’arrivée estimée est à ±5 min de l’horaire, parmi les arrivées estimées (hors heures de coupure ; le nombre d’arrivées estimées s’affiche au survol), coupures avec leur cause. Ce n’était auparavant qu’une part d’heures, où une heure ne comptait que si tous ses sens avaient un retard médian dans la cible : un sens sans arrivée estimée (ligne 115 vers Bellecour, sans temps réel sur les derniers arrêts) faisait tomber la journée à 0 %.
 - **Popover** : chaque départ prévu, observé ou non, avec horaires prévus et estimés, durée, écart, et l’endroit des estimations (au terminus même ou à un arrêt voisin).
 
 | Route | Rôle |
 |---|---|
 | `GET /api/lines` | Lignes disponibles |
-| `GET /api/stats?line=T4[&date=…\|&from=…&to=…]` | Statistiques horaires, alertes et coupures (cause comprise) qui chevauchent les créneaux ; sans date : 15 dernières dates |
+| `GET /api/stats?line=T4[&date=…\|&from=…&to=…]` | Statistiques horaires (dont arrivées estimées et arrivées à l’heure par créneau et sens), alertes et coupures (cause comprise) qui chevauchent les créneaux ; sans date : 15 dernières dates |
 | `GET /api/trips?line=T4&date=YYYY-MM-DD&hour=8[&direction=…]` | Courses d’un créneau, chargées au survol |
 
 Les requêtes PostgreSQL du frontend expirent après 15 s et la connexion après 5 s (`frontend/src/lib/db.ts`) : une requête bloquée, par exemple par un verrou pendant un import, renvoie une erreur 500 au lieu d’attendre sans fin. Les routes écrivent ces erreurs avec `console.error`, lisibles avec `make logs-frontend`.

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { pool } from '@/lib/db';
-import { delayStatus } from '@/lib/delays';
+import { delayStatus, ON_TIME_MAX_SEC } from '@/lib/delays';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -72,6 +72,7 @@ export async function GET(request: Request) {
          duration_metrics.median_end_delay_sec,
          duration_metrics.estimated_trip_count,
          duration_metrics.arrival_estimated_trip_count,
+         duration_metrics.arrival_on_time_trip_count,
          stats.has_alert,
          stats.alert_label,
          COALESCE(alert_matches.alerts, '[]'::json) AS alerts,
@@ -89,7 +90,9 @@ export async function GET(request: Request) {
            percentile_cont(0.5) WITHIN GROUP (ORDER BY journeys.end_delay_sec)
              FILTER (WHERE journeys.end_delay_sec IS NOT NULL) AS median_end_delay_sec,
            count(journeys.duration_delta_sec)::int AS estimated_trip_count,
-           count(journeys.end_delay_sec)::int AS arrival_estimated_trip_count
+           count(journeys.end_delay_sec)::int AS arrival_estimated_trip_count,
+           -- Arrivées estimées à l'heure : même seuil que la grille (ON_TIME_MAX_SEC).
+           count(*) FILTER (WHERE abs(journeys.end_delay_sec) <= $5)::int AS arrival_on_time_trip_count
          FROM trip_journeys AS journeys
          WHERE journeys.service_date = stats.service_date
            AND journeys.line_id = stats.line_id
@@ -127,7 +130,7 @@ export async function GET(request: Request) {
        ) AS collection_gap_matches ON TRUE
        WHERE stats.line_id = $1
        ORDER BY stats.service_date DESC, stats.hour_slot, stats.direction_id`,
-      [lineId, startDate, endDate, RECENT_DAYS],
+      [lineId, startDate, endDate, RECENT_DAYS, ON_TIME_MAX_SEC],
     );
 
     return NextResponse.json(result.rows.map((row) => ({

@@ -1,5 +1,5 @@
 import { collectionGapCauseLabel } from '@/lib/collectionGaps';
-import { delayStatus, ON_TIME_MAX_SEC, STATUS_COLORS } from '@/lib/delays';
+import { delayStatus, STATUS_COLORS } from '@/lib/delays';
 import type { HourlyStat } from '@/types';
 import HourlyBar from './HourlyBar';
 
@@ -11,8 +11,9 @@ interface HourlyGridProps {
 
 interface DailySummary {
   statusColor: HourlyStat['arrival_status_color'];
-  withinTargetPercentage: number | null;
-  observedHours: number;
+  /** Part des arrivées estimées à l'heure (±5 min), hors heures touchées par une coupure. */
+  onTimePercentage: number | null;
+  arrivalEstimatedTrips: number;
   collectionGaps: HourlyStat['collection_gaps'];
 }
 
@@ -89,11 +90,15 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
         .map((stat) => stat.median_end_delay_sec)
         .filter((delay): delay is number => delay !== null && Number.isFinite(delay))))
       .filter((delay): delay is number => delay !== null);
-    const hoursWithinTarget = dailyHours.filter((hourStats) =>
-      hourStats.every((stat) =>
-        stat.median_end_delay_sec !== null && Math.abs(stat.median_end_delay_sec) <= ON_TIME_MAX_SEC,
-      ),
-    ).length;
+    // Part de courses, pas d'heures : un sens sans arrivée estimée (terminus sans
+    // temps réel) ne fait plus échouer toute l'heure.
+    const dailyStats = dailyHours.flat();
+    const arrivalEstimatedTrips = dailyStats.reduce(
+      (total, stat) => total + Number(stat.arrival_estimated_trip_count), 0,
+    );
+    const arrivalOnTimeTrips = dailyStats.reduce(
+      (total, stat) => total + Number(stat.arrival_on_time_trip_count), 0,
+    );
     const collectionGaps = [...new Map(
       stats
         .filter((stat) => stat.service_date === date)
@@ -103,10 +108,10 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
 
     dailySummaries.set(date, {
       statusColor: delayStatus(median(hourlyMedianArrivalDelays)),
-      withinTargetPercentage: dailyHours.length > 0
-        ? Math.round((hoursWithinTarget / dailyHours.length) * 100)
+      onTimePercentage: arrivalEstimatedTrips > 0
+        ? Math.round((arrivalOnTimeTrips / arrivalEstimatedTrips) * 100)
         : null,
-      observedHours: observedDailyHours.length,
+      arrivalEstimatedTrips,
       collectionGaps,
     });
   }
@@ -132,18 +137,18 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
 
     return (
       <>
-        <span className="day-summary">
+        <span
+          className="day-summary"
+          title={`Sur ${summary.arrivalEstimatedTrips} arrivées estimées (hors heures de coupure)`}
+        >
           <span
             className="day-status"
             style={{ backgroundColor: STATUS_COLORS[summary.statusColor] }}
             aria-label={`Journée ${summary.statusColor}`}
           />
-          {summary.withinTargetPercentage === null
+          {summary.onTimePercentage === null
             ? '—'
-            : `${summary.withinTargetPercentage}%`} des heures avec arrivées dans la cible ±5 min
-        </span>
-        <span className="day-coverage">
-          {summary.observedHours}/24 créneaux renseignés
+            : `${summary.onTimePercentage}%`} des courses arrivées à l’heure (±5 min)
         </span>
         {summary.collectionGaps.length > 0 ? (
           <span className="day-collection-gap" role="note">

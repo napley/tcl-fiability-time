@@ -34,6 +34,8 @@ export interface HourlyStat {
   median_end_delay_sec: number | null;
   estimated_trip_count: number;
   arrival_estimated_trip_count: number;
+  /** Courses dont l'arrivée estimée est à ±ON_TIME_MAX_SEC de l'horaire. */
+  arrival_on_time_trip_count: number;
   arrival_status_color: DelayStatus;
   has_alert: boolean;
   alert_label: string;
