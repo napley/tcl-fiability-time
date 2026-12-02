@@ -36,6 +36,20 @@ function getDifferenceClass(seconds: number | null): string {
 }
 
 /** Où le retard a été estimé : au terminus même ou à un arrêt voisin (voir README, « Calculs »). */
+/**
+ * Ce qu'on sait d'une course. « Vue dans le flux » ne suffit pas : une course peut n'y
+ * figurer qu'avec l'horaire théorique (type T), sans aucune donnée temps réel.
+ */
+function journeyDataStatus(journey: TripJourney): string {
+  if (!journey.is_observed) return 'Non collectée';
+  const hasStart = journey.start_delay_sec !== null;
+  const hasEnd = journey.end_delay_sec !== null;
+  if (hasStart && hasEnd) return 'Départ et arrivée estimés';
+  if (hasStart) return 'Départ estimé seulement';
+  if (hasEnd) return 'Arrivée estimée seulement';
+  return 'Sans temps réel';
+}
+
 function measurementPlace(measuredAt: string | null, endpoint: string | null, atEndpoint: string, nearby: string): string | null {
   if (measuredAt === null) return null;
   return measuredAt === endpoint ? atEndpoint : nearby;
@@ -236,7 +250,7 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
             type="button"
             className="bar-fill trip-count"
             aria-label={hasObservations
-              ? `${scheduledTripCount} départ(s) planifié(s), ${tripCount} course(s) observée(s), afficher les détails du créneau`
+              ? `${scheduledTripCount} départ(s) planifié(s), ${tripCount} course(s) vue(s) dans le flux, afficher les détails du créneau`
               : `${scheduledTripCount} départ(s) planifié(s), afficher les détails du créneau`}
             aria-describedby={tooltipVisible ? tooltipId : undefined}
             aria-expanded={tooltipVisible}
@@ -280,8 +294,8 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
           </div>
           <span className="hour-tooltip-total">{hasObservations
             ? scheduledTripCount > 0
-              ? `${new Intl.NumberFormat('fr-FR').format(scheduledTripCount)} prévues · ${new Intl.NumberFormat('fr-FR').format(tripCount)} observées`
-              : `${new Intl.NumberFormat('fr-FR').format(tripCount)} courses observées`
+              ? `${new Intl.NumberFormat('fr-FR').format(scheduledTripCount)} prévues · ${new Intl.NumberFormat('fr-FR').format(tripCount)} vues dans le flux`
+              : `${new Intl.NumberFormat('fr-FR').format(tripCount)} courses vues dans le flux`
             : `${new Intl.NumberFormat('fr-FR').format(scheduledTripCount)} départ(s) planifié(s)`}
           </span>
         </div>
@@ -297,8 +311,8 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
                 </span>
                 <span className="hour-tooltip-direction-count">{stat.trip_count > 0
                   ? Number(stat.scheduled_trip_count) > 0
-                    ? `${new Intl.NumberFormat('fr-FR').format(Number(stat.scheduled_trip_count))} prévues · ${new Intl.NumberFormat('fr-FR').format(Number(stat.trip_count))} observées`
-                    : `${new Intl.NumberFormat('fr-FR').format(Number(stat.trip_count))} courses observées`
+                    ? `${new Intl.NumberFormat('fr-FR').format(Number(stat.scheduled_trip_count))} prévues · ${new Intl.NumberFormat('fr-FR').format(Number(stat.trip_count))} vues dans le flux`
+                    : `${new Intl.NumberFormat('fr-FR').format(Number(stat.trip_count))} courses vues dans le flux`
                   : `${new Intl.NumberFormat('fr-FR').format(Number(stat.scheduled_trip_count))} prévues`}
                 </span>
               </div>
@@ -320,17 +334,17 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
                   </div>
                 </div>
               ) : (
-                <span className="hour-tooltip-no-observations">Aucune observation collectée pour ce créneau.</span>
+                <span className="hour-tooltip-no-observations">Aucune course de ce créneau dans le flux collecté.</span>
               )}
             </section>
           ))}
         </div>
         {hasJourneyDetails ? (
           <div className="hour-tooltip-journeys">
-            <strong className="hour-tooltip-section-title">Départs planifiés et observations</strong>
+            <strong className="hour-tooltip-section-title">Départs planifiés et données temps réel</strong>
             {hasObservations ? (
               <span className="hour-tooltip-duration-note">
-                Heures estimées d’après les dernières annonces temps réel de TCL au premier arrêt et au terminus, ou à l’arrêt le plus proche qui en a une ; ce ne sont pas des mesures.
+                Heures estimées d’après les dernières annonces temps réel de TCL au premier arrêt et au terminus, ou à l’arrêt le plus proche qui en a une (jusqu’à 20 min avant le terminus pour l’arrivée) ; ce ne sont pas des mesures.
               </span>
             ) : null}
             {currentJourneyState?.loading ? <span>Chargement des courses…</span> : null}
@@ -343,10 +357,10 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
               <div className="hour-tooltip-journey" key={`${journey.direction_id}:${journey.trip_id}`}>
                 <div className="hour-tooltip-journey-heading">
                   <strong>{journey.vehicle_label}</strong>
-                  <span>{journey.is_observed ? 'Observée' : 'Aucune observation'}</span>
+                  <span>{journeyDataStatus(journey)}</span>
                 </div>
                 {!journey.is_observed ? (
-                  <span className="hour-tooltip-no-observations">Aucune observation collectée pour cette course.</span>
+                  <span className="hour-tooltip-no-observations">Course absente du flux temps réel collecté.</span>
                 ) : null}
                 <div className="hour-tooltip-journey-direction">
                   <span>Sens</span>
@@ -375,8 +389,10 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
                       measurementPlace(journey.start_delay_stop_id, journey.start_stop_id,
                         'Départ estimé au premier arrêt', 'Départ estimé à un arrêt proche du départ'),
                       measurementPlace(journey.end_delay_stop_id, journey.end_stop_id,
-                        'arrivée estimée au terminus', 'arrivée estimée peu avant le terminus'),
-                    ].filter(Boolean).join(' · ') || 'Aucune estimation temps réel près des terminus'}
+                        'arrivée estimée au terminus', journey.end_delay_lead_sec !== null
+                          ? `arrivée estimée ${Math.round(journey.end_delay_lead_sec / 60)} min avant le terminus`
+                          : 'arrivée estimée peu avant le terminus'),
+                    ].filter(Boolean).join(' · ') || 'Dans le flux avec l’horaire théorique seulement : aucune estimation temps réel près des terminus'}
                   </span>
                 ) : null}
                 <div className="hour-tooltip-journey-metrics">

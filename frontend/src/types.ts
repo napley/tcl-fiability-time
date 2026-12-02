@@ -63,5 +63,7 @@ export interface TripJourney {
   start_delay_stop_id: string | null;
   /** Arrêt où le retard à l'arrivée a été estimé (terminus ou arrêt précédent proche). */
   end_delay_stop_id: string | null;
+  /** Durée prévue entre l'arrêt où l'arrivée a été estimée et le terminus (repli jusqu'à 20 min). */
+  end_delay_lead_sec: number | null;
   is_observed: boolean;
 }

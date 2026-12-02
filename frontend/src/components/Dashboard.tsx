@@ -283,7 +283,7 @@ export default function Dashboard() {
           </span>
         ))}
         <span className="legend-item">Dans le popover, la durée totale est colorée selon son écart au GTFS.</span>
-        <span className="legend-item">Largeur de la barre = courses par heure (prévues, ou observées si plus nombreuses)</span>
+        <span className="legend-item">Largeur de la barre = courses par heure (prévues, ou vues dans le flux si plus nombreuses)</span>
         <span>{alertCount} créneau(x) avec alerte</span>
       </div>
 
