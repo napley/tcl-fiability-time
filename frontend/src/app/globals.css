@@ -508,6 +508,28 @@ h1 {
   border-radius: 3px;
 }
 
+/* Couleur fondée sur moins de la moitié des courses : hachures (pas seulement la teinte). */
+.bar-fill.is-partial,
+.legend-swatch.is-partial {
+  background-image: repeating-linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.55) 0 3px,
+    transparent 3px 7px
+  );
+}
+
+.bar-fill.is-partial {
+  text-shadow: 0 0 2px rgba(15, 23, 42, 0.75);
+}
+
+.hour-tooltip-partial-note {
+  display: block;
+  margin: 0 0 8px;
+  color: #9a3412;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
 .hourly-grid-desktop {
   border: 1px solid #e2e8f0;
   border-radius: 10px;

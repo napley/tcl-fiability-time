@@ -26,6 +26,12 @@ export const STATUS_COLORS: Record<DelayStatus, string> = {
   indisponible: '#94a3b8',
 };
 
+/**
+ * En dessous de cette part de courses (vues dans le flux) avec une arrivée estimée, la
+ * couleur d'un créneau repose sur peu de données : la barre est hachurée.
+ */
+export const PARTIAL_ARRIVAL_COVERAGE = 0.5;
+
 /** Ordre de gravité, pour retenir le pire statut d'un créneau. */
 export const STATUS_RANK: Record<DelayStatus, number> = {
   indisponible: -1,

@@ -2,7 +2,13 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { delayStatus, STATUS_COLORS, STATUS_RANK, STATUS_TEXT_CLASS } from '@/lib/delays';
+import {
+  delayStatus,
+  PARTIAL_ARRIVAL_COVERAGE,
+  STATUS_COLORS,
+  STATUS_RANK,
+  STATUS_TEXT_CLASS,
+} from '@/lib/delays';
 import type { HourlyStat, TripJourney } from '@/types';
 import AlertBadge from './AlertBadge';
 import CollectionGapBadge from './CollectionGapBadge';
@@ -108,6 +114,15 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
       : worst,
     stats[0]?.arrival_status_color ?? 'vert',
   );
+  const arrivalEstimatedCount = stats.reduce(
+    (total, stat) => total + Number(stat.arrival_estimated_trip_count),
+    0,
+  );
+  // Couleur fondée sur peu d'arrivées estimées : affichée, mais hachurée.
+  const partialColor = arrivalEstimatedCount > 0
+    && arrivalEstimatedCount < tripCount * PARTIAL_ARRIVAL_COVERAGE;
+  const partialColorNote = `Couleur fondée sur ${arrivalEstimatedCount} arrivée(s) estimée(s) `
+    + `sur ${tripCount} course(s) vue(s) dans le flux.`;
   const tooltipVisible = tooltipOpen && tooltipsEnabled;
 
   useEffect(() => {
@@ -248,9 +263,10 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
           <button
             ref={triggerRef}
             type="button"
-            className="bar-fill trip-count"
+            className={`bar-fill trip-count${partialColor ? ' is-partial' : ''}`}
             aria-label={hasObservations
-              ? `${scheduledTripCount} départ(s) planifié(s), ${tripCount} course(s) vue(s) dans le flux, afficher les détails du créneau`
+              ? `${scheduledTripCount} départ(s) planifié(s), ${tripCount} course(s) vue(s) dans le flux, `
+                + `${partialColor ? `${partialColorNote} ` : ''}afficher les détails du créneau`
               : `${scheduledTripCount} départ(s) planifié(s), afficher les détails du créneau`}
             aria-describedby={tooltipVisible ? tooltipId : undefined}
             aria-expanded={tooltipVisible}
@@ -299,6 +315,9 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
             : `${new Intl.NumberFormat('fr-FR').format(scheduledTripCount)} départ(s) planifié(s)`}
           </span>
         </div>
+        {partialColor ? (
+          <span className="hour-tooltip-partial-note">{partialColorNote} Couleur peu fiable.</span>
+        ) : null}
         <div className="hour-tooltip-directions">
           {stats.map((stat) => (
             <section className="hour-tooltip-direction-card" key={stat.direction_id}>
