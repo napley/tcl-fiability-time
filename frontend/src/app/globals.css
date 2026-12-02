@@ -837,9 +837,7 @@ h1 {
 .hour-tooltip::-webkit-scrollbar-thumb:hover {
   background: #cbd5e1;
 }
-
 .hour-tooltip-heading,
-.hour-tooltip-direction,
 .hour-tooltip-metrics {
   display: flex;
   align-items: baseline;
@@ -871,17 +869,6 @@ h1 {
   background: #fff7ed;
   color: #9a3412;
   font-size: 0.72rem;
-}
-
-.hour-tooltip-directions {
-  display: grid;
-  gap: 9px;
-  padding-top: 9px;
-}
-
-.hour-tooltip-direction {
-  font-size: 0.76rem;
-  font-weight: 600;
 }
 
 .hour-tooltip-metrics {
@@ -1002,9 +989,7 @@ h1 {
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
-
-.hour-tooltip-total,
-.hour-tooltip-direction-count {
+.hour-tooltip-total {
   padding: 5px 8px;
   border-radius: 999px;
   background: #eff6ff;
@@ -1012,34 +997,6 @@ h1 {
   font-size: 0.68rem !important;
   font-weight: 600;
   text-align: center;
-}
-
-.hour-tooltip-directions {
-  gap: 6px;
-  padding-top: 8px;
-}
-
-.hour-tooltip-direction-card {
-  min-width: 0;
-  padding: 8px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #f8fafc;
-}
-
-.hour-tooltip-direction {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.hour-tooltip-direction-name {
-  display: flex;
-  align-items: flex-start;
-  flex: 1 1 auto;
-  gap: 6px;
-  min-width: 0;
 }
 
 .hour-tooltip-direction-icon {
@@ -1053,22 +1010,6 @@ h1 {
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 1.8;
-}
-
-.hour-tooltip-direction-name > strong {
-  min-width: 0;
-  color: #1e293b;
-  font-size: 0.8rem;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.hour-tooltip-direction-count {
-  flex: 0 0 auto;
-  padding: 3px 7px;
-  background: #fff;
-  color: #475569 !important;
-  font-size: 0.64rem !important;
 }
 
 .hour-tooltip-metrics,
@@ -1568,7 +1509,6 @@ h1 {
   gap: 8px;
 }
 
-.hour-tooltip-open-panel,
 .trips-panel-close {
   padding: 4px 10px;
   border: 1px solid #cbd5e1;
@@ -1581,8 +1521,6 @@ h1 {
   cursor: pointer;
 }
 
-.hour-tooltip-open-panel:hover,
-.hour-tooltip-open-panel:focus-visible,
 .trips-panel-close:hover,
 .trips-panel-close:focus-visible {
   border-color: #1e3a8a;
@@ -1791,4 +1729,61 @@ h1 {
 
 .trips-panel .trip-table {
   font-size: 0.8rem;
+}
+
+/* --- Récapitulatif d'un créneau, une ligne par sens (popover et panneau) --- */
+.slot-summary {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slot-summary li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid #e8edf3;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 0.74rem;
+}
+
+.slot-summary-direction {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slot-summary-delay {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.slot-summary-count {
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.slot-summary-suspect {
+  color: #c2410c;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.hour-tooltip-click-hint {
+  color: #94a3b8;
+  font-size: 0.68rem;
+}
+
+.bar-fill.trip-count {
+  cursor: pointer;
 }

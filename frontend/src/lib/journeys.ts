@@ -4,7 +4,7 @@
  * latéral (TripsPanel).
  */
 import { delayStatus, STATUS_TEXT_CLASS } from '@/lib/delays';
-import type { TripJourney } from '@/types';
+import type { HourlyStat, TripJourney } from '@/types';
 
 export function formatDuration(seconds: number | null): string {
   return seconds === null
@@ -86,6 +86,12 @@ export function measurementPlace(
 ): string | null {
   if (measuredAt === null) return null;
   return measuredAt === endpoint ? atEndpoint : nearby;
+}
+
+/** Courses prévues (GTFS), ou vues dans le flux s'il n'y a pas d'horaire rapproché. */
+export function plannedTrips(stat: HourlyStat): number {
+  const scheduled = Number(stat.scheduled_trip_count);
+  return scheduled > 0 ? scheduled : Number(stat.trip_count);
 }
 
 /** Ordre d'affichage : départ prévu, puis sens, puis libellé. */

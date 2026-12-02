@@ -7,10 +7,11 @@ import {
   STATUS_COLORS,
   STATUS_RANK,
 } from '@/lib/delays';
-import { fetchTrips, formatDurationDelta, getDifferenceClass } from '@/lib/journeys';
+import { fetchTrips, plannedTrips } from '@/lib/journeys';
 import type { HourlyStat, TripJourney } from '@/types';
 import AlertBadge from './AlertBadge';
 import CollectionGapBadge from './CollectionGapBadge';
+import SlotSummary from './SlotSummary';
 import TripTable from './TripTable';
 import type { TripsPanelTarget } from './TripsPanel';
 
@@ -23,12 +24,6 @@ interface HourlyBarProps {
   tooltipsEnabled: boolean;
   /** Ouvre le panneau latéral des courses du créneau (état tenu par Dashboard). */
   onOpenTrips?: (target: TripsPanelTarget) => void;
-}
-
-/** Courses prévues (GTFS), ou vues dans le flux s'il n'y a pas d'horaire rapproché. */
-function plannedTrips(stat: HourlyStat): number {
-  const scheduled = Number(stat.scheduled_trip_count);
-  return scheduled > 0 ? scheduled : Number(stat.trip_count);
 }
 
 function formatCount(value: number): string {
@@ -216,17 +211,27 @@ export default function HourlyBar({
             ref={triggerRef}
             type="button"
             className={`bar-fill trip-count${partialColor ? ' is-partial' : ''}`}
-            aria-label={hasObservations
+            aria-label={(hasObservations
               ? `${fullyEstimatedCount} course(s) entièrement estimée(s) sur ${plannedCount} prévue(s), `
-                + `${partialColor ? `${partialColorNote} ` : ''}afficher les détails du créneau`
-              : `${scheduledTripCount} départ(s) planifié(s), afficher les détails du créneau`}
+                + `${partialColor ? `${partialColorNote} ` : ''}`
+              : `${scheduledTripCount} départ(s) planifié(s), `)
+              + (onOpenTrips ? 'ouvrir le panneau des courses' : 'afficher les détails du créneau')}
             aria-describedby={tooltipVisible ? tooltipId : undefined}
             aria-expanded={tooltipVisible}
             onMouseEnter={openTooltip}
             onMouseLeave={scheduleClose}
             onFocus={openTooltip}
             onBlur={scheduleClose}
-            onClick={openTooltip}
+            onClick={() => {
+              // Survol : aperçu (popover) ; clic, toucher ou Entrée : panneau des courses.
+              if (onOpenTrips && hasJourneyDetails) {
+                cancelClose();
+                setTooltipOpen(false);
+                onOpenTrips({ lineId, serviceDate, hour, stats });
+              } else {
+                openTooltip();
+              }
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Escape') setTooltipOpen(false);
             }}
@@ -268,68 +273,12 @@ export default function HourlyBar({
         {partialColor ? (
           <span className="hour-tooltip-partial-note">{partialColorNote} Couleur peu fiable.</span>
         ) : null}
-        <div className="hour-tooltip-directions">
-          {stats.map((stat) => (
-            <section className="hour-tooltip-direction-card" key={stat.direction_id}>
-              <div className="hour-tooltip-direction">
-                <span className="hour-tooltip-direction-name">
-                  <svg className="hour-tooltip-direction-icon" viewBox="0 0 20 20" aria-hidden="true">
-                    <path d="M3 10h13m-5-5 5 5-5 5" />
-                  </svg>
-                  <strong>{stat.direction_id}</strong>
-                </span>
-                <span
-                  className="hour-tooltip-direction-count"
-                  title="Courses dont le départ et l’arrivée sont estimés, sur les courses prévues"
-                >
-                  {`${formatCount(Number(stat.estimated_trip_count))} / ${formatCount(plannedTrips(stat))} entièrement estimées`}
-                </span>
-              </div>
-              {stat.trip_count > 0 ? (
-                <div className="hour-tooltip-metrics">
-                  <div className="hour-tooltip-metric">
-                    <span>Écart médian estimé à l’arrivée</span>
-                    <strong className={`hour-tooltip-delta${getDifferenceClass(stat.median_end_delay_sec)}`}>
-                      {formatDurationDelta(stat.median_end_delay_sec)}
-                    </strong>
-                  </div>
-                  <div className="hour-tooltip-metric">
-                    <span>Arrivées estimées</span>
-                    <strong>{stat.arrival_estimated_trip_count} / {plannedTrips(stat)}</strong>
-                  </div>
-                  <div className="hour-tooltip-metric">
-                    <span>Vues dans le flux</span>
-                    <strong>{stat.trip_count} / {plannedTrips(stat)}</strong>
-                  </div>
-                  {Number(stat.suspect_trip_count) > 0 ? (
-                    <div className="hour-tooltip-metric is-suspect">
-                      <span>Annonces incohérentes</span>
-                      <strong>{stat.suspect_trip_count} (hors calculs)</strong>
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <span className="hour-tooltip-no-observations">Aucune course de ce créneau dans le flux collecté.</span>
-              )}
-            </section>
-          ))}
-        </div>
+        <SlotSummary stats={stats} />
         {hasJourneyDetails ? (
           <div className="hour-tooltip-journeys">
             <div className="hour-tooltip-journeys-heading">
               <strong className="hour-tooltip-section-title">Courses du créneau</strong>
-              {onOpenTrips ? (
-                <button
-                  type="button"
-                  className="hour-tooltip-open-panel"
-                  onClick={() => {
-                    setTooltipOpen(false);
-                    onOpenTrips({ lineId, serviceDate, hour, stats });
-                  }}
-                >
-                  Ouvrir dans un panneau
-                </button>
-              ) : null}
+              {onOpenTrips ? <span className="hour-tooltip-click-hint">Clic sur la barre : panneau</span> : null}
             </div>
             {hasObservations ? (
               <span className="hour-tooltip-duration-note">

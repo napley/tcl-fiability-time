@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { fetchTrips, JOURNEY_DATA_LABELS, type JourneyDataKind } from '@/lib/journeys';
 import type { HourlyStat, TripJourney } from '@/types';
+import SlotSummary from './SlotSummary';
 import TripTable, { TripStateIcon } from './TripTable';
 
 export interface TripsPanelTarget {
@@ -89,6 +90,7 @@ export default function TripsPanel({ lineId, serviceDate, hour, stats, onClose }
             Fermer
           </button>
         </header>
+        {stats.length > 0 ? <SlotSummary stats={stats} /> : null}
         <ul className="trips-panel-legend" aria-label="État des données">
           {LEGEND_KINDS.map((kind) => (
             <li key={kind}>
