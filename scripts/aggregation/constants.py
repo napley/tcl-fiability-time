@@ -19,5 +19,11 @@ ENDPOINT_STOP_WINDOW = timedelta(minutes=10)
 # couverture des arrivées 63,8 % → 66,8 %. Le terminus Bellecour de la 115, par
 # exemple, n'a que l'horaire théorique sur ses 16 dernières minutes.
 ARRIVAL_FALLBACK_WINDOW = timedelta(minutes=20)
+# Avance au-delà de laquelle une estimation est jugée incohérente. Le 01/12/2026, aucun
+# départ estimé entre 10 et 20 min d'avance, mais 71 au-delà (0,65 %) : le flux publie
+# parfois une course sous l'identifiant d'une autre course du même véhicule
+# (31_31B-024AT_00702008, prévue à 17:38, annoncée à 16:07, l'heure de …_00702002).
+# La course garde ses heures publiées, marquée is_suspect, et sort des statistiques.
+IMPLAUSIBLE_EARLY_SEC = -20 * 60
 ENDPOINT_ESTIMATE_MAX_LEAD = timedelta(minutes=10)
 ENDPOINT_ESTIMATE_MAX_LAG = timedelta(minutes=10)

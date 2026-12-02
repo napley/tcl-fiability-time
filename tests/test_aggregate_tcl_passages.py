@@ -957,6 +957,58 @@ class TripJourneyAggregationTests(unittest.TestCase):
         self.assertEqual(journeys[0]["departure_time_sec"], 0)
         self.assertEqual(journeys[0]["service_date"], "2026-11-28")
 
+    def test_suspect_journeys_are_excluded_from_slot_statistics(self):
+        def estimate(trip_id, stop_id, announced, observed):
+            observed_at = datetime.strptime(f"2026-12-01 {observed}", "%Y-%m-%d %H:%M")
+            return {
+                "ligne": "31", "direction": "Gare de Vaise-G.Collomb", "coursetheorique": trip_id,
+                "id": stop_id, "heurepassage": f"2026-12-01 {announced}:00", "type": "E",
+                "delaipassage": "1 min",
+                "_snapshot_time": (observed_at - timedelta(hours=1)).replace(tzinfo=timezone.utc),
+                "last_update_fme": observed_at.strftime("%Y-%m-%d %H:%M:00"),
+            }
+
+        passages = [
+            # Course normale de 17:30 : +2 min au départ, +4 min à l'arrivée.
+            estimate("31_31B-024AT_00301023", "528", "17:32", "17:31"),
+            estimate("31_31B-024AT_00301023", "1953", "17:53", "17:52"),
+            # Course de 17:38 annoncée à 16:07 (identifiant d'une autre course).
+            estimate("31_31B-024AT_00702008", "528", "16:07", "16:06"),
+            estimate("31_31B-024AT_00702008", "1953", "16:25", "16:24"),
+        ]
+        gtfs = {
+            "trip_schedules": {
+                trip_id: {
+                    "trip_id": trip_id, "route_id": "31", "service_id": "31B-024AT-31B",
+                    "direction_id": "1", "first_stop_id": "528", "last_stop_id": "1953",
+                    "departure_time_sec": departure, "arrival_time_sec": departure + 19 * 60,
+                    "scheduled_duration_sec": 19 * 60,
+                }
+                for trip_id, departure in (
+                    ("31_31B-024AT_00301023", 17 * 3600 + 30 * 60),
+                    ("31_31B-024AT_00702008", 17 * 3600 + 38 * 60),
+                )
+            },
+            "routes": {"31": {"route_short_name": "31"}},
+            "stops": {"1953": {"stop_name": "Gare de Vaise-G.Collomb"}},
+            "calendar": [{
+                "service_id": "31B-024AT-31B", "monday": "1", "tuesday": "1", "wednesday": "1",
+                "thursday": "1", "friday": "1", "saturday": "0", "sunday": "0",
+                "start_date": "20261130", "end_date": "20261224",
+            }],
+        }
+
+        stats, _, journeys = aggregate_by_hour(passages, gtfs=gtfs)
+
+        by_trip = {journey["trip_id"]: journey for journey in journeys}
+        self.assertTrue(by_trip["31_31B-024AT_00702008"]["is_suspect"])
+        self.assertEqual(by_trip["31_31B-024AT_00702008"]["start_delay_sec"], -91 * 60)
+        self.assertFalse(by_trip["31_31B-024AT_00301023"]["is_suspect"])
+        slot = next(stat for stat in stats if stat["hour_slot"] == 17)
+        self.assertEqual(slot["estimated_trip_count"], 1)
+        self.assertEqual(slot["median_duration_delta_sec"], 2 * 60)
+        self.assertEqual(slot["median_delay_sec"], 2 * 60)
+
     def test_scheduled_journeys_include_observed_and_unobserved_departures(self):
         passages = [
             {
@@ -1785,6 +1837,21 @@ class EndpointEstimateTests(unittest.TestCase):
 
         self.assertIsNone(journey["end_delay_sec"])
         self.assertIsNone(journey["end_delay_lead_sec"])
+
+    def test_implausible_advance_is_kept_but_flagged(self):
+        # Cas réel du 01/12/2026 (31_31B-024AT_00702008, prévue 17:38, annoncée 16:07) :
+        # transposé sur la course de test, 91 min d'avance au départ et à l'arrivée.
+        journey = self._journey(
+            self._estimate("start", "06:29", "06:28"),
+            self._estimate("end", "07:09", "07:08"),
+        )
+
+        self.assertEqual(journey["start_delay_sec"], -91 * 60)
+        self.assertTrue(journey["is_suspect"])
+
+    def test_small_advance_is_not_suspect(self):
+        journey = self._journey(self._estimate("end", "08:36", "08:35"))
+        self.assertFalse(journey["is_suspect"])
 
     def test_early_arrival_is_measured(self):
         journey = self._journey(self._estimate("end", "08:36", "08:35"))

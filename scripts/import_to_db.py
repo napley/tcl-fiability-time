@@ -104,6 +104,11 @@ TRIP_JOURNEY_DELAY_LEAD_MIGRATION = """
     ALTER TABLE trip_journeys
     ADD COLUMN IF NOT EXISTS end_delay_lead_sec INTEGER CHECK (end_delay_lead_sec >= 0)
 """
+# Annonce incohérente (avance de plus de 20 min) : fiche conservée, hors statistiques.
+TRIP_JOURNEY_SUSPECT_MIGRATION = """
+    ALTER TABLE trip_journeys
+    ADD COLUMN IF NOT EXISTS is_suspect BOOLEAN NOT NULL DEFAULT FALSE
+"""
 STATUS_COLOR_MIGRATION = """
     ALTER TABLE hourly_line_stats
     DROP CONSTRAINT IF EXISTS hourly_line_stats_status_color_check,
@@ -201,6 +206,8 @@ def pending_schema_migrations(state_rows) -> list[str]:
         pending.append(TRIP_JOURNEY_DELAY_STOPS_MIGRATION)
     if "trip_journeys.end_delay_lead_sec" not in columns:
         pending.append(TRIP_JOURNEY_DELAY_LEAD_MIGRATION)
+    if "trip_journeys.is_suspect" not in columns:
+        pending.append(TRIP_JOURNEY_SUSPECT_MIGRATION)
     if TRIP_JOURNEY_INDEX_NAME not in indexes:
         pending.append(TRIP_JOURNEY_INDEX)
     if not has_table("collection_gaps"):
@@ -234,8 +241,8 @@ TRIP_JOURNEY_UPSERT = """
         service_date, line_id, direction_id, hour_slot, trip_id, vehicle_label,
         start_stop_id, end_stop_id, scheduled_duration_sec, effective_duration_sec,
         duration_delta_sec, start_delay_sec, end_delay_sec, is_observed, departure_time_sec,
-        start_delay_stop_id, end_delay_stop_id, end_delay_lead_sec
-    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        start_delay_stop_id, end_delay_stop_id, end_delay_lead_sec, is_suspect
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     ON CONFLICT (service_date, line_id, direction_id, hour_slot, trip_id) DO UPDATE SET
         vehicle_label = EXCLUDED.vehicle_label,
         start_stop_id = EXCLUDED.start_stop_id,
@@ -249,7 +256,8 @@ TRIP_JOURNEY_UPSERT = """
         departure_time_sec = EXCLUDED.departure_time_sec,
         start_delay_stop_id = EXCLUDED.start_delay_stop_id,
         end_delay_stop_id = EXCLUDED.end_delay_stop_id,
-        end_delay_lead_sec = EXCLUDED.end_delay_lead_sec
+        end_delay_lead_sec = EXCLUDED.end_delay_lead_sec,
+        is_suspect = EXCLUDED.is_suspect
 """
 
 
@@ -482,6 +490,9 @@ def _validate_trip_journeys(records):
         is_observed = record.get("is_observed", True)
         if not isinstance(is_observed, bool):
             raise ValueError(f"{location}.is_observed must be a boolean")
+        is_suspect = record.get("is_suspect", False)
+        if not isinstance(is_suspect, bool):
+            raise ValueError(f"{location}.is_suspect must be a boolean")
         departure_time_sec = _optional_integer(record, "departure_time_sec", location, 0)
         end_delay_lead_sec = _optional_integer(record, "end_delay_lead_sec", location, 0)
         if end_delay_lead_sec is not None and end_delay_sec is None:
@@ -515,6 +526,7 @@ def _validate_trip_journeys(records):
             departure_time_sec,
             *delay_stop_ids,
             end_delay_lead_sec,
+            is_suspect,
         ))
 
     return normalized
@@ -692,6 +704,22 @@ def import_collection_gaps(records, config, threshold=timedelta(minutes=5)):
     except (psycopg.Error, OSError) as error:
         raise RuntimeError(f"PostgreSQL collection-gap import failed: {error}") from error
 
+def migrate_schema(config) -> list[str]:
+    """Applique seulement les migrations manquantes (make db-migrate, make update)."""
+    try:
+        import psycopg
+    except ImportError as error:
+        raise RuntimeError(
+            "PostgreSQL driver missing; install dependencies with "
+            "`python3 -m pip install -r requirements.txt`"
+        ) from error
+    try:
+        with psycopg.connect(**config) as connection:
+            return ensure_schema(connection)
+    except (psycopg.Error, OSError) as error:
+        raise RuntimeError(f"PostgreSQL migration failed: {error}") from error
+
+
 def main():
     parser = argparse.ArgumentParser(description="Import aggregated JSON data into PostgreSQL")
     parser.add_argument(
@@ -714,7 +742,21 @@ def main():
         action="store_false",
         help="Keep rows not present in the JSON, even for complete aggregation exports",
     )
+    parser.add_argument(
+        "--migrate-only",
+        action="store_true",
+        help="Apply missing schema migrations and exit (no import)",
+    )
     args = parser.parse_args()
+
+    if args.migrate_only:
+        try:
+            applied = migrate_schema(database_config())
+        except RuntimeError as error:
+            print(f"Migration failed: {error}", file=sys.stderr)
+            return 1
+        print(f"Schéma à jour : {len(applied)} migration(s) appliquée(s).")
+        return 0
 
     try:
         with args.file.open("r", encoding="utf-8") as f:

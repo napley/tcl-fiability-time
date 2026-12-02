@@ -73,6 +73,7 @@ export async function GET(request: Request) {
          duration_metrics.estimated_trip_count,
          duration_metrics.arrival_estimated_trip_count,
          duration_metrics.arrival_on_time_trip_count,
+         duration_metrics.suspect_trip_count,
          stats.has_alert,
          stats.alert_label,
          COALESCE(alert_matches.alerts, '[]'::json) AS alerts,
@@ -84,15 +85,23 @@ export async function GET(request: Request) {
          SELECT stats.service_date::timestamp + (stats.hour_slot * INTERVAL '1 hour') AS hour_start
        ) AS slot
        LEFT JOIN LATERAL (
+         -- Les annonces incohérentes (is_suspect : avance de plus de 20 min) restent
+         -- visibles dans le détail des courses mais n'entrent dans aucune statistique.
          SELECT
            percentile_cont(0.5) WITHIN GROUP (ORDER BY journeys.duration_delta_sec)
-             FILTER (WHERE journeys.duration_delta_sec IS NOT NULL) AS median_duration_delta_sec,
+             FILTER (WHERE journeys.duration_delta_sec IS NOT NULL AND NOT journeys.is_suspect)
+             AS median_duration_delta_sec,
            percentile_cont(0.5) WITHIN GROUP (ORDER BY journeys.end_delay_sec)
-             FILTER (WHERE journeys.end_delay_sec IS NOT NULL) AS median_end_delay_sec,
-           count(journeys.duration_delta_sec)::int AS estimated_trip_count,
-           count(journeys.end_delay_sec)::int AS arrival_estimated_trip_count,
+             FILTER (WHERE journeys.end_delay_sec IS NOT NULL AND NOT journeys.is_suspect)
+             AS median_end_delay_sec,
+           count(journeys.duration_delta_sec) FILTER (WHERE NOT journeys.is_suspect)::int
+             AS estimated_trip_count,
+           count(journeys.end_delay_sec) FILTER (WHERE NOT journeys.is_suspect)::int
+             AS arrival_estimated_trip_count,
+           count(*) FILTER (WHERE journeys.is_suspect)::int AS suspect_trip_count,
            -- Arrivées estimées à l'heure : même seuil que la grille (ON_TIME_MAX_SEC).
-           count(*) FILTER (WHERE abs(journeys.end_delay_sec) <= $5)::int AS arrival_on_time_trip_count
+           count(*) FILTER (WHERE abs(journeys.end_delay_sec) <= $5 AND NOT journeys.is_suspect)::int
+             AS arrival_on_time_trip_count
          FROM trip_journeys AS journeys
          WHERE journeys.service_date = stats.service_date
            AND journeys.line_id = stats.line_id

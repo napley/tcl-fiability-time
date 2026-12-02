@@ -582,6 +582,18 @@ h1 {
   text-shadow: 0 0 2px rgba(15, 23, 42, 0.75);
 }
 
+.hour-tooltip-suspect-note {
+  display: block;
+  margin: 4px 0;
+  color: #9a3412;
+  font-size: 0.68rem;
+  line-height: 1.35;
+}
+
+.hour-tooltip-metric.is-suspect > strong {
+  color: #9a3412;
+}
+
 .hour-tooltip-partial-note {
   display: block;
   margin: 0 0 8px;

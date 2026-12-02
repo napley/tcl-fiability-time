@@ -48,6 +48,7 @@ function getDifferenceClass(seconds: number | null): string {
  */
 function journeyDataStatus(journey: TripJourney): string {
   if (!journey.is_observed) return 'Non collectée';
+  if (journey.is_suspect) return 'Annonce incohérente';
   const hasStart = journey.start_delay_sec !== null;
   const hasEnd = journey.end_delay_sec !== null;
   if (hasStart && hasEnd) return 'Départ et arrivée estimés';
@@ -365,6 +366,12 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
                     <span>Vues dans le flux</span>
                     <strong>{stat.trip_count} / {plannedTrips(stat)}</strong>
                   </div>
+                  {Number(stat.suspect_trip_count) > 0 ? (
+                    <div className="hour-tooltip-metric is-suspect">
+                      <span>Annonces incohérentes</span>
+                      <strong>{stat.suspect_trip_count} (hors calculs)</strong>
+                    </div>
+                  ) : null}
                 </div>
               ) : (
                 <span className="hour-tooltip-no-observations">Aucune course de ce créneau dans le flux collecté.</span>
@@ -394,6 +401,13 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
                 </div>
                 {!journey.is_observed ? (
                   <span className="hour-tooltip-no-observations">Course absente du flux temps réel collecté.</span>
+                ) : null}
+                {journey.is_suspect ? (
+                  <span className="hour-tooltip-suspect-note">
+                    Heures publiées par TCL conservées telles quelles, mais avance de plus de 20 min
+                    impossible : sans doute l’identifiant d’une autre course du même véhicule. Course
+                    exclue des couleurs et des pourcentages.
+                  </span>
                 ) : null}
                 <div className="hour-tooltip-journey-direction">
                   <span>Sens</span>

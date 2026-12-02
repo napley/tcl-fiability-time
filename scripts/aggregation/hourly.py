@@ -277,6 +277,7 @@ def aggregate_by_hour(
                     "start_delay_stop_id": None,
                     "end_delay_stop_id": None,
                     "end_delay_lead_sec": None,
+                    "is_suspect": False,
                     "is_observed": False,
                 }
 
@@ -345,6 +346,7 @@ def aggregate_by_hour(
             "start_delay_stop_id",
             "end_delay_stop_id",
             "end_delay_lead_sec",
+            "is_suspect",
         ):
             scheduled_journey[field] = journey[field]
         scheduled_journey["is_observed"] = True
@@ -359,6 +361,8 @@ def aggregate_by_hour(
     duration_deltas_by_stat = defaultdict(list)
     start_delays_by_stat = defaultdict(list)
     for journey in trip_journeys:
+        if journey.get("is_suspect"):
+            continue  # annonce incohérente : conservée dans la fiche, hors statistiques
         key = (
             journey["service_date"],
             journey["line_id"],

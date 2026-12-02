@@ -45,6 +45,13 @@ if touches '^requirements\.txt$' || [ ! -x .venv/bin/python ]; then
     "$MAKE" install
 fi
 
+if touches '^(scripts/import_to_db\.py|postgres/)'; then
+    # Avant le frontend : il lit les nouvelles colonnes dès le rechargement à chaud.
+    echo "→ Base : migrations du schéma"
+    $COMPOSE up -d db
+    "$MAKE" db-migrate
+fi
+
 if touches '^frontend/(package\.json|package-lock\.json|Dockerfile)$'; then
     echo "→ Frontend : dépendances npm et image (arrêt de quelques dizaines de secondes)"
     $COMPOSE stop frontend

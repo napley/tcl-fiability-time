@@ -36,6 +36,8 @@ export interface HourlyStat {
   arrival_estimated_trip_count: number;
   /** Courses dont l'arrivée estimée est à ±ON_TIME_MAX_SEC de l'horaire. */
   arrival_on_time_trip_count: number;
+  /** Courses à l'annonce incohérente (avance de plus de 20 min), exclues des statistiques. */
+  suspect_trip_count: number;
   arrival_status_color: DelayStatus;
   has_alert: boolean;
   alert_label: string;
@@ -65,5 +67,7 @@ export interface TripJourney {
   end_delay_stop_id: string | null;
   /** Durée prévue entre l'arrêt où l'arrivée a été estimée et le terminus (repli jusqu'à 20 min). */
   end_delay_lead_sec: number | null;
+  /** Annonce incohérente : heures publiées conservées, course exclue des statistiques. */
+  is_suspect: boolean;
   is_observed: boolean;
 }

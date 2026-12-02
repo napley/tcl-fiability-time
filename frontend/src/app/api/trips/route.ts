@@ -63,6 +63,7 @@ export async function GET(request: Request) {
          start_delay_stop_id,
          end_delay_stop_id,
          end_delay_lead_sec,
+         is_suspect,
          is_observed
        FROM trip_journeys
        WHERE line_id = $1

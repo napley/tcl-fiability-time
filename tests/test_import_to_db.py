@@ -28,6 +28,7 @@ COMPLETE_SCHEMA_STATE = [
     ("column", "trip_journeys.start_delay_stop_id"),
     ("column", "trip_journeys.end_delay_stop_id"),
     ("column", "trip_journeys.end_delay_lead_sec"),
+    ("column", "trip_journeys.is_suspect"),
     ("column", "collection_gaps.gap_start_at"),
     ("column", "collection_gaps.cause"),
     ("index", "idx_trip_journeys_lookup"),
@@ -340,13 +341,23 @@ class ImportValidationTests(unittest.TestCase):
         journey = document["trip_journeys"][0]
         journey["end_delay_lead_sec"] = 16 * 60
         _, _, journeys = validate_data(document)
-        self.assertEqual(journeys[0][-1], 16 * 60)
+        self.assertEqual(journeys[0][-2], 16 * 60)
+        self.assertIs(journeys[0][-1], False)  # is_suspect par défaut
 
         journey["end_delay_sec"] = None
         journey["effective_duration_sec"] = None
         journey["duration_delta_sec"] = None
 
         with self.assertRaisesRegex(ValueError, "end_delay_lead_sec"):
+            validate_data(document)
+
+    def test_suspect_flag_must_be_boolean(self):
+        document = sample_document()
+        document["trip_journeys"][0]["is_suspect"] = True
+        self.assertIs(validate_data(document)[2][0][-1], True)
+
+        document["trip_journeys"][0]["is_suspect"] = "oui"
+        with self.assertRaisesRegex(ValueError, "is_suspect must be a boolean"):
             validate_data(document)
 
     def test_rejects_duplicate_trip_journey_keys(self):

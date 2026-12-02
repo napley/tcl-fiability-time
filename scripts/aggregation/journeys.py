@@ -23,6 +23,7 @@ from datetime import datetime, time as datetime_time
 from scripts.aggregation.constants import (
     ARRIVAL_FALLBACK_WINDOW,
     ENDPOINT_ESTIMATE_MAX_LAG,
+    IMPLAUSIBLE_EARLY_SEC,
     ENDPOINT_ESTIMATE_MAX_LEAD,
     ENDPOINT_STOP_WINDOW,
 )
@@ -174,6 +175,7 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
             "start_delay_stop_id": None,
             "end_delay_stop_id": None,
             "end_delay_lead_sec": None,
+            "is_suspect": False,
             "is_observed": True,
             "_start": None,
             "_end": None,
@@ -211,6 +213,11 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
         if end is not None:
             journey["end_delay_sec"], journey["end_delay_stop_id"] = end[2], end[3]
             journey["end_delay_lead_sec"] = end[4]
+        # Avance impossible : annonce sous l'identifiant d'une autre course (voir constants).
+        journey["is_suspect"] = any(
+            delay is not None and delay < IMPLAUSIBLE_EARLY_SEC
+            for delay in (journey["start_delay_sec"], journey["end_delay_sec"])
+        )
         if journey["scheduled_duration_sec"] is not None:
             start_delay = journey["start_delay_sec"]
             end_delay = journey["end_delay_sec"]

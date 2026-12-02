@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS trip_journeys (
     end_delay_stop_id TEXT,
     -- Durée prévue entre l'arrêt d'estimation de l'arrivée et le terminus
     end_delay_lead_sec INTEGER CHECK (end_delay_lead_sec >= 0),
+    -- Annonce incohérente (avance de plus de 20 min) : conservée, hors statistiques
+    is_suspect BOOLEAN NOT NULL DEFAULT FALSE,
     PRIMARY KEY (service_date, line_id, direction_id, hour_slot, trip_id),
     CHECK (effective_duration_sec IS NULL OR scheduled_duration_sec IS NOT NULL),
     CHECK (
