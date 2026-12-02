@@ -8,8 +8,9 @@ annoncé) :
 - au départ : au premier arrêt, ou à défaut au premier arrêt qui en a une dans les
   `ENDPOINT_STOP_WINDOW` premières minutes prévues du trajet ;
 - à l'arrivée : au terminus, ou à défaut au dernier arrêt qui en a une dans les
-  `ENDPOINT_STOP_WINDOW` dernières minutes prévues (le terminus n'a une estimation
-  que pour environ une course sur huit).
+  `ARRIVAL_FALLBACK_WINDOW` dernières minutes prévues (le terminus n'a une estimation
+  que pour environ une course sur huit). L'arrêt le plus proche du terminus l'emporte ;
+  `end_delay_lead_sec` donne sa durée prévue jusqu'au terminus.
 
 Retard = heure estimée − horaire GTFS de l'arrêt de mesure. La disparition d'un
 passage du flux n'est pas utilisée : le flux le retire quelques minutes après
@@ -20,6 +21,7 @@ from collections.abc import Iterable
 from datetime import datetime, time as datetime_time
 
 from scripts.aggregation.constants import (
+    ARRIVAL_FALLBACK_WINDOW,
     ENDPOINT_ESTIMATE_MAX_LAG,
     ENDPOINT_ESTIMATE_MAX_LEAD,
     ENDPOINT_STOP_WINDOW,
@@ -104,7 +106,8 @@ def endpoint_estimate(
     )
     end_delay = (
         round(passage_seconds - arrivals[position])
-        if arrivals[-1] - arrivals[position] <= window and position > 0
+        if arrivals[-1] - arrivals[position] <= ARRIVAL_FALLBACK_WINDOW.total_seconds()
+        and position > 0
         else None
     )
     if start_delay is None and end_delay is None:
@@ -170,6 +173,7 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
             "end_delay_sec": None,
             "start_delay_stop_id": None,
             "end_delay_stop_id": None,
+            "end_delay_lead_sec": None,
             "is_observed": True,
             "_start": None,
             "_end": None,
@@ -193,7 +197,9 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
                 journey["_start"] = candidate
         # Arrivée : l'arrêt le plus proche du terminus, puis l'estimation la plus récente.
         if end_delay is not None:
-            candidate = (position, observed_at, end_delay, stop_id)
+            arrivals = stops_cache[scheduled_trip_id][1]
+            lead = arrivals[-1] - arrivals[position]
+            candidate = (position, observed_at, end_delay, stop_id, lead)
             if journey["_end"] is None or candidate[:2] > journey["_end"][:2]:
                 journey["_end"] = candidate
 
@@ -204,6 +210,7 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
             journey["start_delay_sec"], journey["start_delay_stop_id"] = start[2], start[3]
         if end is not None:
             journey["end_delay_sec"], journey["end_delay_stop_id"] = end[2], end[3]
+            journey["end_delay_lead_sec"] = end[4]
         if journey["scheduled_duration_sec"] is not None:
             start_delay = journey["start_delay_sec"]
             end_delay = journey["end_delay_sec"]

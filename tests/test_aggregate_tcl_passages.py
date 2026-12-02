@@ -1577,6 +1577,7 @@ class EndpointEstimateTests(unittest.TestCase):
         )
 
         self.assertEqual((journey["end_delay_sec"], journey["end_delay_stop_id"]), (6 * 60, "end"))
+        self.assertEqual(journey["end_delay_lead_sec"], 0)
         self.assertEqual((journey["start_delay_sec"], journey["start_delay_stop_id"]), (2 * 60, "start"))
         self.assertEqual(journey["duration_delta_sec"], 4 * 60)
 
@@ -1589,12 +1590,28 @@ class EndpointEstimateTests(unittest.TestCase):
         )
 
         self.assertEqual((journey["end_delay_sec"], journey["end_delay_stop_id"]), (3 * 60, "penultimate"))
+        # L'arrêt le plus proche du terminus l'emporte sur l'estimation à 20 min.
+        self.assertEqual(journey["end_delay_lead_sec"], 5 * 60)
 
-    def test_mid_trip_estimates_are_not_arrival_delays(self):
-        # 20 min avant le terminus : trop loin pour représenter l'arrivée.
-        journey = self._journey(self._estimate("middle", "08:24", "08:23"))
+    def test_arrival_falls_back_to_an_estimate_up_to_20_minutes_before_the_terminus(self):
+        # Comme la 115 vers Bellecour : derniers arrêts sans temps réel (T seulement).
+        journey = self._journey(
+            self._estimate("middle", "08:24", "08:23"),
+            self._estimate("penultimate", "08:35", "08:34", kind="T"),
+            self._estimate("end", "08:40", "08:38", kind="T"),
+        )
+
+        self.assertEqual(
+            (journey["end_delay_sec"], journey["end_delay_stop_id"], journey["end_delay_lead_sec"]),
+            (4 * 60, "middle", 20 * 60),
+        )
+
+    def test_estimates_more_than_20_minutes_before_the_terminus_are_not_arrival_delays(self):
+        # 35 min avant le terminus : trop loin pour représenter l'arrivée.
+        journey = self._journey(self._estimate("second", "08:07", "08:06"))
 
         self.assertIsNone(journey["end_delay_sec"])
+        self.assertIsNone(journey["end_delay_lead_sec"])
 
     def test_early_arrival_is_measured(self):
         journey = self._journey(self._estimate("end", "08:36", "08:35"))

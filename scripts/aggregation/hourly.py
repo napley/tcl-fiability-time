@@ -264,6 +264,7 @@ def aggregate_by_hour(
                     "end_delay_sec": None,
                     "start_delay_stop_id": None,
                     "end_delay_stop_id": None,
+                    "end_delay_lead_sec": None,
                     "is_observed": False,
                 }
 
@@ -331,6 +332,7 @@ def aggregate_by_hour(
             "end_delay_sec",
             "start_delay_stop_id",
             "end_delay_stop_id",
+            "end_delay_lead_sec",
         ):
             scheduled_journey[field] = journey[field]
         scheduled_journey["is_observed"] = True

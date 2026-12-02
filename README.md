@@ -174,10 +174,11 @@ Le flux ne fournit ni GPS ni événement de passage. Pour chaque course, on reti
 | Mesure | Arrêt utilisé | Formule |
 |---|---|---|
 | `start_delay_sec` | premier arrêt, sinon premier arrêt avec une estimation dans les 10 premières minutes prévues du trajet | heure estimée − départ GTFS de l’arrêt |
-| `end_delay_sec` | terminus, sinon dernier arrêt avec une estimation dans les 10 dernières minutes prévues | heure estimée − arrivée GTFS de l’arrêt |
+| `end_delay_sec` | terminus, sinon dernier arrêt avec une estimation dans les 20 dernières minutes prévues (l’arrêt le plus proche du terminus l’emporte) | heure estimée − arrivée GTFS de l’arrêt |
 
-- L’estimation doit être fraîche (`last_update_fme` vieux de 10 min au plus) et observée entre 10 min avant et 10 min après le passage annoncé (`ENDPOINT_ESTIMATE_MAX_LEAD`, `ENDPOINT_ESTIMATE_MAX_LAG`, `ENDPOINT_STOP_WINDOW` dans `scripts/aggregation/constants.py`). Seule `heurepassage` compte : `Proche` ou `23h34` dans `delaipassage` n’empêchent pas le calcul.
-- `start_delay_stop_id` et `end_delay_stop_id` indiquent l’arrêt de mesure. Le terminus n’a une estimation que pour environ une course sur huit (18 % des arrivées mesurées au terminus le 01/12/2026) : la plupart des arrivées sont mesurées à l’avant-dernier arrêt ou peu avant.
+- L’estimation doit être fraîche (`last_update_fme` vieux de 10 min au plus) et observée entre 10 min avant et 10 min après le passage annoncé (`ENDPOINT_ESTIMATE_MAX_LEAD`, `ENDPOINT_ESTIMATE_MAX_LAG`, `ENDPOINT_STOP_WINDOW` pour le départ, `ARRIVAL_FALLBACK_WINDOW` pour l’arrivée, dans `scripts/aggregation/constants.py`). Seule `heurepassage` compte : `Proche` ou `23h34` dans `delaipassage` n’empêchent pas le calcul.
+- `start_delay_stop_id` et `end_delay_stop_id` indiquent l’arrêt de mesure, `end_delay_lead_sec` la durée prévue entre l’arrêt de mesure de l’arrivée et le terminus. Le terminus n’a une estimation que pour environ une course sur huit (17 % des arrivées mesurées au terminus le 01/12/2026) : la plupart des arrivées sont mesurées à l’avant-dernier arrêt ou peu avant.
+- **Repli jusqu’à 20 min pour l’arrivée** (02/12/2026) : certains sens n’ont que l’horaire théorique sur leurs derniers arrêts (115 vers Bellecour : 16 dernières minutes, 0 % d’arrivées estimées avec 10 min, 81 % avec 20 min). Sur les courses qui ont à la fois une estimation à 10 min au plus et une à 15–20 min du terminus, l’écart entre les deux retards est nul en médiane, de 1,2 min en valeur absolue, sous 3,4 min pour 90 % d’entre elles. Couverture des arrivées : 64 % → 67 %. Au-delà de 20 min, l’erreur augmente pour un gain faible (68 % à 30 min). Les sens sans aucune estimation (métros A, B, D, funiculaires) restent non estimés : `T` donnerait un retard nul par construction.
 - Les passages théoriques (`type` = `T`, égaux à l’horaire GTFS) ne servent jamais de mesure.
 - **Pourquoi pas la disparition du passage ?** Le flux retire un passage 2 à 7 minutes après son heure annoncée (médiane ≈ +2,4 min aux arrêts, +4,9 min au terminus), qu’il soit estimé ou théorique : la disparition date ce retrait, pas le passage du véhicule.
 
@@ -336,7 +337,7 @@ Application Next.js (App Router, TypeScript) dans Compose, en mode développemen
 
 - **Grille « pyramide horaire »** : une colonne par jour, 24 créneaux de 00:00 à 23:00 ; largeur des barres proportionnelle au volume du créneau (départs prévus, ou courses observées si elles sont plus nombreuses), en gris « prévu » sans observation ; couleur = écart estimé à l’arrivée.
 - **En-tête de jour** : couleur globale, part des **courses** dont l’arrivée estimée est à ±5 min de l’horaire, parmi les arrivées estimées (hors heures de coupure ; le nombre d’arrivées estimées s’affiche au survol), coupures avec leur cause. Ce n’était auparavant qu’une part d’heures, où une heure ne comptait que si tous ses sens avaient un retard médian dans la cible : un sens sans arrivée estimée (ligne 115 vers Bellecour, sans temps réel sur les derniers arrêts) faisait tomber la journée à 0 %.
-- **Popover** : chaque départ prévu, observé ou non, avec horaires prévus et estimés, durée, écart, et l’endroit des estimations (au terminus même ou à un arrêt voisin).
+- **Popover** : chaque départ prévu avec horaires prévus et estimés, durée, écart, l’endroit des estimations (au terminus même, ou « arrivée estimée N min avant le terminus ») et un statut de données : « Départ et arrivée estimés », « Départ estimé seulement », « Arrivée estimée seulement », « Sans temps réel » (course vue dans le flux avec l’horaire théorique seulement) ou « Non collectée » (absente du flux). Les compteurs distinguent courses prévues et courses vues dans le flux.
 
 | Route | Rôle |
 |---|---|
@@ -415,7 +416,7 @@ make diagnose DIAGNOSE_ARGS="--date-from 2026-12-02 --lines T1,C3,TB11 --csv dat
 
 1. **Types** : part des annonces `T` et `E` égales à l’horaire GTFS aux terminus (`T` doit rester à 100 %).
 2. **Délai de retrait du flux** au terminus (disparition − dernière annonce), qui explique pourquoi la disparition n’est pas utilisée.
-3. **Retards calculés comme dans l’agrégation** : part des courses avec un départ, une arrivée (dont au terminus même) et une durée, et répartition des retards. Référence au 01/12/2026 : départ 69 %, arrivée 64 % (médiane +1,9 min), durée 62 %.
+3. **Retards calculés comme dans l’agrégation** : part des courses avec un départ, une arrivée (dont au terminus même) et une durée, et répartition des retards. Référence au 01/12/2026 : départ 69 %, arrivée 67 % (médiane +1,9 min ; 64 % avant le repli à 20 min), durée 65 %.
 
 Les dates sont celles des captures (UTC). `--csv` écrit le détail par course.
 

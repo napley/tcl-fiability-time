@@ -27,6 +27,7 @@ COMPLETE_SCHEMA_STATE = [
     ("column", "trip_journeys.is_observed"),
     ("column", "trip_journeys.start_delay_stop_id"),
     ("column", "trip_journeys.end_delay_stop_id"),
+    ("column", "trip_journeys.end_delay_lead_sec"),
     ("column", "collection_gaps.gap_start_at"),
     ("column", "collection_gaps.cause"),
     ("index", "idx_trip_journeys_lookup"),
@@ -332,6 +333,20 @@ class ImportValidationTests(unittest.TestCase):
         document["trip_journeys"][0]["departure_time_sec"] = -1
 
         with self.assertRaisesRegex(ValueError, "departure_time_sec"):
+            validate_data(document)
+
+    def test_arrival_lead_is_stored_and_requires_an_arrival_delay(self):
+        document = sample_document()
+        journey = document["trip_journeys"][0]
+        journey["end_delay_lead_sec"] = 16 * 60
+        _, _, journeys = validate_data(document)
+        self.assertEqual(journeys[0][-1], 16 * 60)
+
+        journey["end_delay_sec"] = None
+        journey["effective_duration_sec"] = None
+        journey["duration_delta_sec"] = None
+
+        with self.assertRaisesRegex(ValueError, "end_delay_lead_sec"):
             validate_data(document)
 
     def test_rejects_duplicate_trip_journey_keys(self):

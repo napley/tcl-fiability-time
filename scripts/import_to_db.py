@@ -99,6 +99,11 @@ TRIP_JOURNEY_DELAY_STOPS_MIGRATION = """
     ADD COLUMN IF NOT EXISTS start_delay_stop_id TEXT,
     ADD COLUMN IF NOT EXISTS end_delay_stop_id TEXT
 """
+# Durée prévue entre l'arrêt où l'arrivée a été estimée et le terminus (repli jusqu'à 20 min).
+TRIP_JOURNEY_DELAY_LEAD_MIGRATION = """
+    ALTER TABLE trip_journeys
+    ADD COLUMN IF NOT EXISTS end_delay_lead_sec INTEGER CHECK (end_delay_lead_sec >= 0)
+"""
 STATUS_COLOR_MIGRATION = """
     ALTER TABLE hourly_line_stats
     DROP CONSTRAINT IF EXISTS hourly_line_stats_status_color_check,
@@ -194,6 +199,8 @@ def pending_schema_migrations(state_rows) -> list[str]:
         pending.append(TRIP_JOURNEY_OBSERVED_MIGRATION)
     if not {"trip_journeys.start_delay_stop_id", "trip_journeys.end_delay_stop_id"} <= columns:
         pending.append(TRIP_JOURNEY_DELAY_STOPS_MIGRATION)
+    if "trip_journeys.end_delay_lead_sec" not in columns:
+        pending.append(TRIP_JOURNEY_DELAY_LEAD_MIGRATION)
     if TRIP_JOURNEY_INDEX_NAME not in indexes:
         pending.append(TRIP_JOURNEY_INDEX)
     if not has_table("collection_gaps"):
@@ -227,8 +234,8 @@ TRIP_JOURNEY_UPSERT = """
         service_date, line_id, direction_id, hour_slot, trip_id, vehicle_label,
         start_stop_id, end_stop_id, scheduled_duration_sec, effective_duration_sec,
         duration_delta_sec, start_delay_sec, end_delay_sec, is_observed, departure_time_sec,
-        start_delay_stop_id, end_delay_stop_id
-    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        start_delay_stop_id, end_delay_stop_id, end_delay_lead_sec
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     ON CONFLICT (service_date, line_id, direction_id, hour_slot, trip_id) DO UPDATE SET
         vehicle_label = EXCLUDED.vehicle_label,
         start_stop_id = EXCLUDED.start_stop_id,
@@ -241,7 +248,8 @@ TRIP_JOURNEY_UPSERT = """
         is_observed = EXCLUDED.is_observed,
         departure_time_sec = EXCLUDED.departure_time_sec,
         start_delay_stop_id = EXCLUDED.start_delay_stop_id,
-        end_delay_stop_id = EXCLUDED.end_delay_stop_id
+        end_delay_stop_id = EXCLUDED.end_delay_stop_id,
+        end_delay_lead_sec = EXCLUDED.end_delay_lead_sec
 """
 
 
@@ -475,6 +483,9 @@ def _validate_trip_journeys(records):
         if not isinstance(is_observed, bool):
             raise ValueError(f"{location}.is_observed must be a boolean")
         departure_time_sec = _optional_integer(record, "departure_time_sec", location, 0)
+        end_delay_lead_sec = _optional_integer(record, "end_delay_lead_sec", location, 0)
+        if end_delay_lead_sec is not None and end_delay_sec is None:
+            raise ValueError(f"{location}.end_delay_lead_sec requires an arrival delay")
         if effective_duration_sec is None:
             if duration_delta_sec is not None:
                 raise ValueError(f"{location}.duration_delta_sec requires an effective duration")
@@ -503,6 +514,7 @@ def _validate_trip_journeys(records):
             is_observed,
             departure_time_sec,
             *delay_stop_ids,
+            end_delay_lead_sec,
         ))
 
     return normalized
