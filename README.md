@@ -8,7 +8,7 @@ Le projet collecte toutes les 2 minutes les prochains passages temps réel publi
 
 | Fichier | Contenu |
 |---|---|
-| [`ROADMAP.md`](ROADMAP.md) | État, prochaines étapes, conception de la V2 |
+| [`ROADMAP.md`](ROADMAP.md) | État, prochaines étapes, V2 (détail par arrêt), V3 (carte), V4 (positions des véhicules) |
 | [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md) | Format réel des trois sources, du tracé des lignes, des annexes SIRI Lite / NeTEx et du GTFS enrichi de bus-tracker.fr, extraits, hypothèses ouvertes |
 | [`doc/plan-v2.md`](doc/plan-v2.md) | Plan d’implémentation pas à pas de la V2 (détail d’une course arrêt par arrêt) |
 | [`AGENTS.md`](AGENTS.md) | Consignes pour les agents qui modifient le code |
@@ -35,54 +35,67 @@ Le projet collecte toutes les 2 minutes les prochains passages temps réel publi
 
 La V1 est implémentée :
 
-- collecte 24 h/24 et agrégation quotidienne en Python sur l’hôte (services systemd) ;
+- collecte 24 h/24 et agrégation quotidienne en Python sur l’hôte (services systemd), mise à jour en une commande (`make update`) ;
 - import PostgreSQL transactionnel par date de service, avec rattrapage des journées manquées ;
-- GTFS versionné : chaque date de service est calculée avec la version en vigueur ce jour-là ;
-- PostgreSQL 16 et frontend Next.js dans deux services Docker Compose ;
-- coupures de collecte détectées et classées par cause (serveur ou collecteur arrêté, API indisponible).
+- GTFS versionné : chaque date de service est calculée avec la version en vigueur ce jour-là, rapprochement des courses par `trip_id` exact ;
+- retards estimés au départ et à l’arrivée (repli jusqu’à 20 min avant le terminus), toutes les courses prévues affichées, vues ou non ;
+- coupures de collecte détectées et classées par cause (serveur ou collecteur arrêté, API indisponible) ;
+- PostgreSQL 16 et frontend Next.js dans deux services Docker Compose.
 
-**À faire ensuite** : déployer cette version sur le serveur, recalculer les journées importées avant le 01/12/2026 (ancien calcul du retard au départ), vérifier les hypothèses ouvertes (`type` E/T, stabilité de l’identifiant des alertes). Détails dans [`ROADMAP.md`](ROADMAP.md).
+**Limite connue** : le versionnement du GTFS a commencé le 01/12/2026 et aucune version ne décrit novembre 2026 (voir [GTFS et versions](#gtfs-et-versions)). Les journées de novembre ne sont pas recalculables ; les calculs fiables commencent au 01/12/2026. Suite du projet : [`ROADMAP.md`](ROADMAP.md).
 
 ## Arborescence
 
 ```
 tcl-fiability-time/
 ├── README.md, ROADMAP.md, AGENTS.md
-├── doc/api-donnees-grand-lyon.md     # Format réel des API
+├── doc/
+│   ├── api-donnees-grand-lyon.md     # Format réel des sources (API, WFS, SIRI Lite, NeTEx, GTFS)
+│   └── plan-v2.md                    # Plan d'implémentation de la V2
 ├── .env.example                      # Modèle de configuration (.env ignoré par Git)
 ├── Makefile                          # Toutes les commandes (make help)
 ├── requirements.txt                  # psycopg (import PostgreSQL)
+├── docker-compose.yml                # PostgreSQL et Next.js (restart: unless-stopped)
+├── postgres/init.sql                 # Schéma initial (migrations : scripts/import_to_db.py)
 ├── scripts/
-│   ├── collect_tcl_passages.py       # Collecte toutes les 2 min, archivage quotidien
-│   ├── aggregate_tcl_passages.py     # CLI de l'agrégation (export JSON ou --daily-import)
+│   ├── collect_tcl_passages.py       # Collecte toutes les 2 min, marqueurs .error, archivage quotidien
+│   ├── aggregate_tcl_passages.py     # CLI de l'agrégation (export JSON, --daily-import, --catch-up)
 │   ├── aggregation/                  # Logique d'agrégation
 │   │   ├── sources.py                # Lecture chronologique des JSON et archives (.tar.xz, .tar.gz)
 │   │   ├── observations.py           # Champs d'un passage : dates, attente, fraîcheur, type E/T
-│   │   ├── service_dates.py          # Rapprochement GTFS et dates de service
+│   │   ├── service_dates.py          # Rapprochement GTFS (trip_id exact) et dates de service
 │   │   ├── store.py                  # Dédoublonnage (mémoire ou SQLite temporaire)
-│   │   ├── journeys.py               # Retards estimés au départ et à l’arrivée, durée
-│   │   ├── hourly.py                 # Statistiques horaires, annotation des alertes
-│   │   ├── pipeline.py               # Pipeline journalier par date de service
+│   │   ├── journeys.py               # Retards estimés au départ et à l'arrivée, durée
+│   │   ├── hourly.py                 # Statistiques horaires, courses prévues, alertes
+│   │   ├── pipeline.py               # Pipeline journalier par date de service, coupures
 │   │   ├── reporting.py              # Affichage console
-│   │   └── constants.py              # Fuseau, début de journée, seuils de fraîcheur
-│   ├── gtfs_loader.py                # Lecture du GTFS
-│   ├── gtfs_versions.py              # Historique des versions du GTFS (CLI list/refresh)
+│   │   └── constants.py              # Fuseau, fraîcheur, fenêtres d'estimation des retards
+│   ├── gtfs_loader.py                # Lecture du GTFS (horaires de tous les arrêts)
+│   ├── gtfs_versions.py              # Versions du GTFS et période couverte (CLI list/refresh)
 │   ├── alerts_loader.py              # Alertes trafic
 │   ├── collection_gaps.py            # Détection et cause des coupures (CLI d'audit)
 │   ├── diagnose_journeys.py          # Diagnostic du flux et des retards (make diagnose)
+│   ├── env_files.py                  # Lecture de .env et /etc/tcl-collect/credentials
 │   ├── snapshot_lock.py              # Verrou collecte ↔ agrégation
-│   └── import_to_db.py               # Import JSON → PostgreSQL
-├── postgres/init.sql                 # Schéma initial
-├── docker-compose.yml                # PostgreSQL et Next.js
-├── frontend/                         # Next.js App Router (TypeScript)
-│   └── src/{app,components,lib}/     # Page, routes API, grille, utilitaires
-├── deployment/                       # Unités systemd, install.sh, uninstall.sh
-├── tests/                            # unittest
+│   └── import_to_db.py               # Import → PostgreSQL, migrations (ensure_schema)
+├── frontend/                         # Next.js App Router (TypeScript), Node 26
+│   ├── Dockerfile, next.config.mjs   # Image ; allowedDevOrigins (NEXT_ALLOWED_DEV_ORIGINS)
+│   └── src/
+│       ├── app/page.tsx, layout.tsx, globals.css
+│       ├── app/api/{lines,stats,trips}/route.ts  # Routes API
+│       ├── components/               # Dashboard, LineSelector, EndDatePicker, HourlyGrid, HourlyBar,
+│       │                             # AlertBadge, CollectionGapBadge
+│       ├── lib/                      # delays.ts (seuils, couleurs), collectionGaps.ts, db.ts
+│       └── types.ts
+├── deployment/                       # tcl-collect.service, tcl-aggregate.{service,timer},
+│                                     # install.sh, uninstall.sh
+├── tests/                            # unittest (données au format réel)
 └── data/                             # Données locales, ignorées par Git
-    ├── tcl-passages/                 # Instantanés JSON, marqueurs .error, archives du jour
+    ├── tcl-passages/                 # Instantanés, .error, .alerts.json, archives (TCL_DATA_DIR sur le serveur)
     ├── processed_archives/           # Ancien emplacement d'archives, toujours relu sur place
     ├── gtfs/GTFS_TCL.ZIP, gtfs/versions/
     ├── alerts_archive/               # Ancien archivage des alertes (plus écrit, ignoré à la lecture)
+    ├── aggregated_tcl_passages.json  # Export JSON (mode export)
     └── daily_pipeline_state.json     # Dernière date importée par le rattrapage
 ```
 
@@ -93,18 +106,19 @@ cp .env.example .env    # puis renseigner GRANDLYON_API_USERNAME / GRANDLYON_API
 make install            # .venv et dépendances Python
 make up                 # PostgreSQL + Next.js (http://localhost:3000)
 make collect            # collecte manuelle (Ctrl+C pour arrêter)
+make update             # mise à jour complète (code, dépendances, conteneurs, services)
 make pipeline           # agrégation et import par date de service
 make test               # tests Python
 make help               # toutes les cibles
 ```
 
-Le `Makefile` détecte automatiquement le moteur Compose disponible : il privilégie `podman compose`, puis utilise `docker compose` si Podman Compose n’est pas disponible. Si les deux sont installés, Podman est choisi. Pour forcer Docker (ou un autre fournisseur Compose), utilisez `make COMPOSE='docker compose' up`. Si aucun moteur n’est trouvé, les cibles Compose affichent une erreur explicite. Les arguments passent par `COLLECT_ARGS`, `AGGREGATE_ARGS`, `IMPORT_ARGS` et `DETECT_GAPS_ARGS`, par exemple `make pipeline AGGREGATE_ARGS="--service-date 2026-11-28"`.
+Le `Makefile` détecte automatiquement le moteur Compose disponible : il privilégie `podman compose`, puis utilise `docker compose` si Podman Compose n’est pas disponible. Si les deux sont installés, Podman est choisi. Pour forcer Docker (ou un autre fournisseur Compose), utilisez `make COMPOSE='docker compose' up`. Si aucun moteur n’est trouvé, les cibles Compose affichent une erreur explicite. Les arguments passent par `COLLECT_ARGS`, `AGGREGATE_ARGS`, `IMPORT_ARGS` et `DETECT_GAPS_ARGS`, par exemple `make pipeline AGGREGATE_ARGS="--service-date 2026-12-02"`.
 
 Les commandes frontend (`frontend-install`, `frontend-lint`, `frontend-typecheck` et `frontend-build`) s’exécutent dans des conteneurs Compose ponctuels; `frontend-dev` lance le service Next.js dans Compose. Node.js/npm n’ont donc pas besoin d’être installés sur l’hôte. `make install` ne prépare que l’environnement Python. Les vérifications frontend ne nécessitent pas que le serveur Next.js tourne déjà; le build utilise temporairement `.next-make-build`, séparé de `.next`, pour ne pas perturber le serveur de développement.
 
 ## Sources de données
 
-Les trois sources exigent une authentification HTTP Basic (`GRANDLYON_API_USERNAME`, `GRANDLYON_API_PASSWORD`). Leur format réel, avec extraits, est décrit dans [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md).
+Les trois sources utilisées exigent une authentification HTTP Basic (`GRANDLYON_API_USERNAME`, `GRANDLYON_API_PASSWORD`). Leur format réel, avec extraits, est décrit dans [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md), avec les sources étudiées mais pas encore utilisées : tracés WFS, SIRI Lite (dont les positions des véhicules), NeTEx, GTFS enrichi de tracés.
 
 | Source | Jeu de données | Usage |
 |---|---|---|
@@ -129,7 +143,7 @@ Une ligne du flux temps réel = un passage prévu d’une course à **un** arrê
 Points d’attention :
 
 - **`delaipassage` n’est pas un retard** : c’est `heurepassage` moins l’heure de génération du flux. Le retard se calcule toujours par rapport au GTFS.
-- **Aucun identifiant de véhicule** dans les sources : `vehicle_label` contient l’identifiant de course.
+- **Aucun identifiant de véhicule** dans les trois sources utilisées : `vehicle_label` contient l’identifiant de course. Le flux SIRI Lite *Vehicle Monitoring* en fournit un, mais il n’est pas encore collecté (V4).
 - **`type` = `T` est l’horaire théorique** : son heure annoncée est toujours égale à l’horaire GTFS (vérifié le 01/12/2026 sur 618 000 relevés). Au terminus, 87 % des courses n’ont que des passages `T`.
 - Le flux ne donne pas d’événement de passage : les retards sont des **estimations** de TCL (voir [Calculs](#calculs)), pas des mesures GPS.
 
@@ -139,7 +153,7 @@ Points d’attention :
 
 | Fichier | Contenu |
 |---|---|
-| `YYYYMMDDTHHMMSS.ffffffZ.json` | Réponse brute, horodatage UTC, écrite de façon atomique (fichier temporaire puis renommage) |
+| `YYYYMMDDTHHMMSS.ffffffZ.json` | Réponse brute, horodatage UTC, écrite de façon atomique (fichier temporaire, `fsync`, renommage, `fsync` du dossier : un arrêt brutal ne laisse pas de fichier vide) |
 | `YYYYMMDDTHHMMSS.ffffffZ.error` | Marqueur d’appel raté (motif court) : erreur HTTP ou réseau, délai de 20 s, JSON invalide, réponse > 100 Mo |
 | `YYYYMMDDTHHMMSS.ffffffZ.alerts.json` | Relevé des alertes trafic, toutes les 15 min (`--alerts-interval`, 0 pour désactiver) ; un échec de relevé n’interrompt pas la collecte |
 | `YYYY-MM-DD.tar.xz` | Archive d’un jour UTC terminé (JSON et marqueurs), créée au premier cycle après minuit UTC, en xz niveau 7 : environ 50 Mo par jour au lieu de 257 Mo en gzip (3,7 Go bruts). Les anciennes archives `.tar.gz` restent lues et reconnues |
@@ -153,7 +167,7 @@ Points d’attention :
 
 ### Journée de service
 
-La date de service d’une course est la **date civile de son départ prévu** (heure de Paris) : la journée D regroupe les départs de 00:00 à 23:59. Un horaire GTFS au-delà de 24:00 (course de nuit rattachée au calendrier de la veille, ex. `25:00`) tombe donc sur le jour suivant : un bus de nuit du samedi à 01:00 apparaît dans la colonne du dimanche. Le calendrier actif est vérifié sur le jour du calendrier GTFS de la course. D est **close** après l’arrivée de sa dernière course (souvent après minuit) plus une marge (2 h par défaut, `--service-date-close-buffer-hours`) et 10 min de fraîcheur, soit tôt le matin de D+1. Avant le 01/12/2026, la journée allait de 03:01 à 03:00 : les journées importées avant ce changement doivent être recalculées.
+La date de service d’une course est la **date civile de son départ prévu** (heure de Paris) : la journée D regroupe les départs de 00:00 à 23:59. Un horaire GTFS au-delà de 24:00 (course de nuit rattachée au calendrier de la veille, ex. `25:00`) tombe donc sur le jour suivant : un bus de nuit du samedi à 01:00 apparaît dans la colonne du dimanche. Le calendrier actif est vérifié sur le jour du calendrier GTFS de la course. D est **close** après l’arrivée de sa dernière course (souvent après minuit) plus une marge (2 h par défaut, `--service-date-close-buffer-hours`) et 10 min de fraîcheur, soit tôt le matin de D+1. Avant le 01/12/2026, la journée allait de 03:01 à 03:00 ; les journées de novembre ne peuvent pas être recalculées, faute de GTFS (voir [GTFS et versions](#gtfs-et-versions)).
 
 ### Rapprochement avec le GTFS
 
@@ -188,8 +202,8 @@ Ce sont des **estimations** temps réel de TCL faites au plus près du passage, 
 
 - `effective_duration_sec` = durée GTFS prévue + `end_delay_sec` − `start_delay_sec` ; `duration_delta_sec` = durée estimée − durée prévue.
 - Par créneau : `median_duration_delta_sec`, `estimated_trip_count`, et sur les retards au départ `median_delay_sec`, `p90_delay_sec`, `on_time_ratio` (à l’heure : ≤ 2 min; stockés, pas encore affichés).
-- `trip_count` = courses observées ; `scheduled_trip_count` = départs prévus par le calendrier GTFS ; `observation_count` = passages dédoublonnés (diagnostic).
-- Un départ prévu sans observation a une fiche `is_observed = false` ; un créneau uniquement prévu a `trip_count = 0` et s’affiche en gris « prévu ».
+- `trip_count` = courses vues dans le flux (au moins une annonce, même théorique) ; `scheduled_trip_count` = départs prévus par le calendrier GTFS ; `observation_count` = passages dédoublonnés (diagnostic).
+- Un départ prévu absent du flux a une fiche `is_observed = false` ; un créneau uniquement prévu a `trip_count = 0` et s’affiche en gris « prévu ».
 
 ### Couleurs
 
@@ -204,6 +218,7 @@ Mêmes seuils partout :
 | ⚪ Gris | non estimable | `#94a3b8` |
 
 - **Grille** (`arrival_status_color`, calculé par `/api/stats` avec `frontend/src/lib/delays.ts`) : médiane de `end_delay_sec`, l’écart estimé à l’arrivée.
+- **Pastille d’une journée** : part des courses arrivées à l’heure, avec ses propres seuils (voir [Frontend](#frontend)).
 - **Popover par course** : `duration_delta_sec`.
 - **Export JSON** (`status_color`) : médiane de `duration_delta_sec`.
 
@@ -217,8 +232,8 @@ Mêmes seuils partout :
 
 ```bash
 make pipeline                                                     # toutes les sources
-make pipeline AGGREGATE_ARGS="--service-date 2026-11-28"          # une date de service
-make pipeline AGGREGATE_ARGS="--service-date-from 2026-11-20 --service-date-to 2026-11-29"
+make pipeline AGGREGATE_ARGS="--service-date 2026-12-02"          # une date de service
+make pipeline AGGREGATE_ARGS="--service-date-from 2026-12-01 --service-date-to 2026-12-07"
 make pipeline AGGREGATE_ARGS="--catch-up"                         # dates closes non encore importées
 ```
 
@@ -229,6 +244,7 @@ make pipeline AGGREGATE_ARGS="--catch-up"                         # dates closes
 - Chaque date est calculée avec la **version du GTFS en vigueur** ce jour-là (voir [GTFS et versions](#gtfs-et-versions)).
 - Une observation qui arrive pour une date déjà importée arrête le traitement : augmenter `--service-date-close-buffer-hours` et relancer. Relancer une date déjà importée est sans risque.
 - `--date-from`/`--date-to` sont refusés dans ce mode (ils filtrent les captures, pas les journées).
+- Une capture illisible (vide ou tronquée, par exemple après un arrêt brutal du serveur avant le 02/12/2026) est signalée (« ⚠ Capture illisible ignorée ») et ignorée, comme si elle manquait ; elle n’arrête plus le traitement.
 - Journaux : progression toutes les 100 captures, résumé par date et ligne, détail des créneaux incomplets ou extrêmes (10 max par ligne); `--verbose` affiche tout.
 
 ### Mode export : `make aggregate` puis `make import`
@@ -279,7 +295,7 @@ Structure du JSON exporté (extrait) :
 
 `scripts/gtfs_loader.py` lit `trips.txt`, `stop_times.txt`, `routes.txt`, `stops.txt`, `calendar.txt` et `calendar_dates.txt` : pour chaque course, premier et dernier arrêt, horaires (au-delà de 24:00 pour la nuit), durée, jours de circulation. `load_gtfs()` vérifie la version publiée puis lit la dernière ; `load_gtfs_file()` lit une version précise.
 
-TCL publie de temps en temps un nouveau GTFS. `scripts/gtfs_versions.py` conserve chaque version distincte (empreinte SHA-256) dans `data/gtfs/versions/`, avec un `.json` : date de première observation (`first_seen`) et période couverte par le calendrier (`valid_from`/`valid_to`). `data/gtfs/GTFS_TCL.ZIP` est une copie de la dernière version.
+TCL publie régulièrement un nouveau GTFS (versions hebdomadaires). `scripts/gtfs_versions.py` conserve chaque version distincte (empreinte SHA-256) dans `data/gtfs/versions/`, avec un `.json` : date de première observation (`first_seen`) et période couverte par le calendrier (`valid_from`/`valid_to`). `data/gtfs/GTFS_TCL.ZIP` est une copie de la dernière version.
 
 - Avec des identifiants, chaque agrégation retélécharge le GTFS et l’archive s’il a changé ; un échec conserve la version locale. `make gtfs-refresh` le fait à la demande, `make gtfs-list` liste les versions.
 - Un `GTFS_TCL.ZIP` antérieur au versionnement est archivé à la première lecture (`first_seen` = date de modification).
@@ -324,7 +340,7 @@ PostgreSQL 16 (`make up`, port `5432`, volume nommé). `postgres/init.sql` crée
 | Table | Clé | Contenu |
 |---|---|---|
 | `hourly_line_stats` | `service_date, line_id, direction_id, hour_slot` | Statistiques horaires |
-| `trip_journeys` | `… hour_slot, trip_id` | Une fiche par départ GTFS prévu, enrichie si observé. Le pipeline journalier écrit **toutes** les courses prévues de la date, y compris celles des lignes dont aucune course n’a été vue ce jour-là (nuits Pleine Lune pendant l’ancienne pause de collecte, lignes sans temps réel) ; le mode export ne le fait que pour les lignes observées, une date en bordure de période n’ayant que quelques observations |
+| `trip_journeys` | `… hour_slot, trip_id` | Une fiche par départ GTFS prévu, enrichie si la course est vue dans le flux. Le pipeline journalier écrit **toutes** les courses prévues de la date, y compris celles des lignes dont aucune course n’a été vue ce jour-là (nuits Pleine Lune pendant l’ancienne pause de collecte, lignes sans temps réel) ; le mode export ne le fait que pour les lignes observées, une date en bordure de période n’ayant que quelques observations |
 | `service_alerts` | `alert_id` (champ `n` de l’API) | Alertes avec période, lignes, sévérité |
 | `collection_gaps` | `gap_start_at, gap_end_at` | Coupures (UTC), durée et `cause` |
 
@@ -336,9 +352,9 @@ PostgreSQL 16 (`make up`, port `5432`, volume nommé). `postgres/init.sql` crée
 
 Application Next.js (App Router, TypeScript) dans Compose, en mode développement (`npm run dev`, rechargement à chaud). Elle se connecte à PostgreSQL via `DB_HOST=db`. Toutes les commandes npm passent par le conteneur : `make frontend-dev` lance le service, tandis que `make frontend-check` effectue lint, vérification TypeScript et build dans des conteneurs ponctuels. Utilisez `make frontend-install` après une modification des dépendances npm. L’image repose sur Node 26 (`node:26-alpine`). eslint reste en version 9, malgré l’avertissement « deprecated » de npm : les plugins inclus dans `eslint-config-next` 16.4 (`eslint-plugin-import`, `eslint-plugin-react`, `eslint-plugin-jsx-a11y`) ne prennent pas en charge eslint 10. TypeScript reste en 5.x, `typescript-eslint` exigeant une version inférieure à 6.1.
 
-- **Grille « pyramide horaire »** : une colonne par jour, 24 créneaux de 00:00 à 23:00 ; largeur des barres proportionnelle au volume du créneau (départs prévus, ou courses observées si elles sont plus nombreuses), en gris « prévu » sans observation ; couleur = écart estimé à l’arrivée.
+- **Grille « pyramide horaire »** : une colonne par jour, 24 créneaux de 00:00 à 23:00 ; largeur des barres proportionnelle au volume du créneau (départs prévus, ou courses vues dans le flux si elles sont plus nombreuses), en gris « prévu » si aucune course n’a été vue ; couleur = écart estimé à l’arrivée.
 - **Couleur d’un créneau** : pire sens, chaque sens coloré par le retard médian de ses arrivées estimées (les courses sans arrivée estimée sont ignorées ; un sens sans aucune ne colore pas le créneau). Si moins de la moitié des courses prévues ont une arrivée estimée (`PARTIAL_ARRIVAL_COVERAGE`), la barre est **hachurée** et le popover l’indique : la couleur repose sur peu de données.
-- **En-tête de jour** : pastille colorée selon la part des courses arrivées à l’heure (≥ 90 % vert, 75–90 % orange, < 75 % rouge, `DAY_ON_TIME_GREEN_MIN` / `DAY_ON_TIME_ORANGE_MIN` dans `lib/delays.ts` ; avant le 02/12/2026, médiane des retards médians horaires, qui pouvait être verte avec 68 % de courses à l’heure), part des **courses** dont l’arrivée estimée est à ±5 min de l’horaire, parmi les arrivées estimées (hors heures de coupure ; le nombre d’arrivées estimées s’affiche au survol), bouton ⏸️ des coupures du jour (même bouton que dans la grille, détail et cause au survol). Ce n’était auparavant qu’une part d’heures, où une heure ne comptait que si tous ses sens avaient un retard médian dans la cible : un sens sans arrivée estimée (ligne 115 vers Bellecour, sans temps réel sur les derniers arrêts) faisait tomber la journée à 0 %.
+- **En-tête de jour** : pastille colorée selon la part des courses arrivées à l’heure (±5 min) parmi les arrivées estimées, hors heures de coupure : ≥ 90 % vert, 75–90 % orange, < 75 % rouge (`DAY_ON_TIME_GREEN_MIN`, `DAY_ON_TIME_ORANGE_MIN` dans `lib/delays.ts`) ; ce pourcentage, avec le nombre d’arrivées estimées au survol ; bouton ⏸️ des coupures du jour (même bouton que dans la grille, détail et cause au survol). Le calcul se fait course par course : un sens sans arrivée estimée (115 vers Bellecour, sans temps réel sur les derniers arrêts) n’entre pas dans le pourcentage.
 - **Popover** : chaque départ prévu avec horaires prévus et estimés, durée, écart, l’endroit des estimations (au terminus même, ou « arrivée estimée N min avant le terminus ») et un statut de données : « Départ et arrivée estimés », « Départ estimé seulement », « Arrivée estimée seulement », « Sans temps réel » (course vue dans le flux avec l’horaire théorique seulement) ou « Non collectée » (absente du flux). Compteurs du créneau et de chaque sens : courses **entièrement estimées** (départ et arrivée) sur courses prévues, puis arrivées estimées et courses vues dans le flux, sur ce même total (courses vues si aucune n’est prévue au GTFS).
 
 | Route | Rôle |
@@ -351,7 +367,7 @@ Les requêtes PostgreSQL du frontend expirent après 15 s et la connexion après
 
 Les badges de coupure (⏸️) et d’alerte (⚠️) utilisent le sélecteur de variante emoji (`U+FE0F`) pour s’afficher de la même façon quelle que soit la police.
 
-Composants principaux : `LineSelector`, `HourlyGrid`, `HourlyBar`, `AlertBadge`, `CollectionGapBadge` (`frontend/src/components/`). Seuils et couleurs des retards : `frontend/src/lib/delays.ts` (seule définition côté frontend, aussi utilisée par `/api/stats`) ; libellés des causes de coupure : `frontend/src/lib/collectionGaps.ts`.
+Composants principaux : `Dashboard`, `LineSelector`, `EndDatePicker`, `HourlyGrid`, `HourlyBar`, `AlertBadge`, `CollectionGapBadge` (`frontend/src/components/`). Seuils et couleurs des retards : `frontend/src/lib/delays.ts` (seule définition côté frontend, aussi utilisée par `/api/stats`) ; libellés des causes de coupure : `frontend/src/lib/collectionGaps.ts`.
 
 ## Déploiement sur le serveur
 
@@ -424,6 +440,6 @@ make diagnose DIAGNOSE_ARGS="--date-from 2026-12-02 --lines T1,C3,TB11 --csv dat
 
 Les dates sont celles des captures (UTC). `--csv` écrit le détail par course.
 
-Les tests couvrent la collecte (écriture atomique, marqueurs, archivage), la lecture et le dédoublonnage, le rapprochement GTFS, le retard au départ et les durées, les versions du GTFS, les coupures et leur cause, le rattrapage, les alertes et l’import. Leurs jeux de données reprennent le format réel des API.
+Les tests couvrent la collecte (écriture atomique, marqueurs, archivage), la lecture et le dédoublonnage, le rapprochement GTFS, les retards au départ et à l’arrivée et les durées, les courses prévues, les versions du GTFS et leur période, les coupures et leur cause, le rattrapage, les alertes, l’import et les migrations. Leurs jeux de données reprennent le format réel des API.
 
 Prérequis : Python 3.10+ (bibliothèque standard, plus `psycopg` pour l’import), et Podman Compose ou Docker Compose pour les commandes frontend et PostgreSQL. Node.js/npm ne sont requis ni sur l’hôte ni pour les tests frontend.
