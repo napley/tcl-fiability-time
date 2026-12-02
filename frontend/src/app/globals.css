@@ -623,27 +623,33 @@ h1 {
   font-size: 0.72rem;
 }
 
+/* Date, pastille du jour et bouton ⏸️ sur une même ligne. */
 .day-heading {
-  display: grid;
-  gap: 5px;
-}
-
-.day-summary {
-  display: inline-flex;
-  align-items: center;
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
-  color: #475569;
-  font-size: 0.64rem;
-  font-weight: 600;
 }
 
 .day-status {
+  position: relative;
   width: 11px;
   height: 11px;
   flex: 0 0 auto;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
-  cursor: help;
+  cursor: pointer;
+  appearance: none;
+}
+
+.day-status:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.day-status-popover {
+  max-width: 280px;
 }
 
 .day-collection-gap {
@@ -1419,10 +1425,6 @@ h1 {
     font-size: 0.7rem;
     font-weight: 500;
     text-align: right;
-  }
-
-  .mobile-day-summary .day-summary {
-    justify-content: flex-end;
   }
 
   .mobile-hour-table {

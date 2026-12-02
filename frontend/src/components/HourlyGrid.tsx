@@ -1,6 +1,12 @@
-import { onTimeShareStatus, STATUS_COLORS } from '@/lib/delays';
+import {
+  DAY_ON_TIME_GREEN_MIN,
+  DAY_ON_TIME_ORANGE_MIN,
+  onTimeShareStatus,
+  STATUS_COLORS,
+} from '@/lib/delays';
 import type { HourlyStat } from '@/types';
 import CollectionGapBadge from './CollectionGapBadge';
+import HoverPopover from './HoverPopover';
 import HourlyBar from './HourlyBar';
 
 interface HourlyGridProps {
@@ -36,6 +42,9 @@ function tripVolume(hourStats: HourlyStat[]): number {
   const observed = hourStats.reduce((total, stat) => total + Number(stat.trip_count), 0);
   return Math.max(scheduled, observed);
 }
+
+const GREEN_PERCENT = Math.round(DAY_ON_TIME_GREEN_MIN * 100);
+const ORANGE_PERCENT = Math.round(DAY_ON_TIME_ORANGE_MIN * 100);
 
 export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGridProps) {
   const dates = [...new Set(stats.map((stat) => stat.service_date))].sort((a, b) => b.localeCompare(a));
@@ -107,23 +116,39 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
     const summary = dailySummaries.get(date);
     if (!summary) return null;
 
-    // Détail au survol de la pastille (et lu par les lecteurs d'écran).
     const dayDetail = summary.onTimePercentage === null
       ? 'Aucune arrivée estimée ce jour-là'
-      : `${summary.onTimePercentage} % des courses arrivées à l’heure (±5 min), `
-        + `sur ${summary.arrivalEstimatedTrips} arrivées estimées (hors heures de coupure)`;
+      : `${summary.onTimePercentage} % des courses arrivées à l’heure (±5 min)`;
 
     return (
       <>
-        <span className="day-summary">
-          <span
-            className="day-status"
-            role="img"
-            style={{ backgroundColor: STATUS_COLORS[summary.statusColor] }}
-            title={dayDetail}
-            aria-label={dayDetail}
-          />
-        </span>
+        {/* Même popover que les badges : survol, clic, toucher ou clavier. */}
+        <HoverPopover
+          triggerClassName="day-status"
+          triggerStyle={{ backgroundColor: STATUS_COLORS[summary.statusColor] }}
+          triggerLabel={`${dayDetail}, afficher le détail`}
+          popoverClassName="day-status-popover"
+          tooltipsEnabled={tooltipsEnabled}
+          preventDefaultClick
+        >
+          <div className="hour-tooltip-heading">
+            <div>
+              <span className="hour-tooltip-kicker">Ponctualité du jour</span>
+              <strong>
+                {summary.onTimePercentage === null
+                  ? 'Aucune arrivée estimée'
+                  : `${summary.onTimePercentage} % des courses à l’heure`}
+              </strong>
+            </div>
+          </div>
+          {summary.onTimePercentage !== null ? (
+            <span className="hour-tooltip-duration-note">
+              Arrivée estimée à ±5 min de l’horaire, sur {summary.arrivalEstimatedTrips} arrivées
+              estimées, hors heures de coupure. Pastille : ≥ {GREEN_PERCENT} % vert,
+              {' '}{ORANGE_PERCENT}–{GREEN_PERCENT} % orange, &lt; {ORANGE_PERCENT} % rouge.
+            </span>
+          ) : null}
+        </HoverPopover>
         {summary.collectionGaps.length > 0 ? (
           // Même bouton « pause » que dans la grille, avec le détail des coupures au survol.
           // preventDefault : sur mobile, le clic ne replie pas la journée (<summary>).
