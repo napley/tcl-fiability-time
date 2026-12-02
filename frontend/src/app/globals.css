@@ -639,10 +639,11 @@ h1 {
 }
 
 .day-status {
-  width: 9px;
-  height: 9px;
+  width: 11px;
+  height: 11px;
   flex: 0 0 auto;
   border-radius: 50%;
+  cursor: help;
 }
 
 .day-collection-gap {

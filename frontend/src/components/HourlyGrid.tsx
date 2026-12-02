@@ -107,20 +107,22 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
     const summary = dailySummaries.get(date);
     if (!summary) return null;
 
+    // Détail au survol de la pastille (et lu par les lecteurs d'écran).
+    const dayDetail = summary.onTimePercentage === null
+      ? 'Aucune arrivée estimée ce jour-là'
+      : `${summary.onTimePercentage} % des courses arrivées à l’heure (±5 min), `
+        + `sur ${summary.arrivalEstimatedTrips} arrivées estimées (hors heures de coupure)`;
+
     return (
       <>
-        <span
-          className="day-summary"
-          title={`Sur ${summary.arrivalEstimatedTrips} arrivées estimées (hors heures de coupure)`}
-        >
+        <span className="day-summary">
           <span
             className="day-status"
+            role="img"
             style={{ backgroundColor: STATUS_COLORS[summary.statusColor] }}
-            aria-label={`Journée ${summary.statusColor}`}
+            title={dayDetail}
+            aria-label={dayDetail}
           />
-          {summary.onTimePercentage === null
-            ? '—'
-            : `${summary.onTimePercentage}%`} des courses arrivées à l’heure (±5 min)
         </span>
         {summary.collectionGaps.length > 0 ? (
           // Même bouton « pause » que dans la grille, avec le détail des coupures au survol.
