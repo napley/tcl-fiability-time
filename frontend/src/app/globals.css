@@ -1551,3 +1551,244 @@ h1 {
     font-size: 0.68rem;
   }
 }
+/* --- Tableau compact des courses d'un créneau (popover et panneau) --- */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.hour-tooltip-journeys-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hour-tooltip-open-panel,
+.trips-panel-close {
+  padding: 4px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #fff;
+  color: #1e3a8a;
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hour-tooltip-open-panel:hover,
+.hour-tooltip-open-panel:focus-visible,
+.trips-panel-close:hover,
+.trips-panel-close:focus-visible {
+  border-color: #1e3a8a;
+  background: #eff6ff;
+}
+
+.trip-table-groups {
+  display: grid;
+  gap: 10px;
+}
+
+.trip-table {
+  width: 100%;
+  table-layout: fixed; /* mêmes colonnes d'un sens à l'autre */
+  border-collapse: collapse;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-table-direction {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 4px;
+  color: #172033;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+/* État des données : pastille pleine, demi-pastilles, cercle vide, point. */
+.trip-state {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid #475569;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.trip-state.is-complete { background: #475569; }
+.trip-state.is-start-only { background: linear-gradient(90deg, #475569 50%, transparent 50%); }
+.trip-state.is-end-only { background: linear-gradient(90deg, transparent 50%, #475569 50%); }
+.trip-state.is-theoretical { border-color: #94a3b8; }
+
+.trip-state.is-missing {
+  width: 4px;
+  height: 4px;
+  border: 0;
+  background: #cbd5e1;
+}
+
+.trip-state.is-suspect {
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  color: #c2410c;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+.trip-table th:nth-child(1),
+.trip-table th:nth-child(2) { width: 36%; }
+.trip-table th:nth-child(3) { width: 20%; }
+.trip-table th:nth-child(4) { width: 8%; }
+
+.trip-table th {
+  padding: 3px 4px;
+  border-bottom: 1px solid #e2e8f0;
+  color: #64748b;
+  font-size: 0.64rem;
+  font-weight: 600;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.trip-table td {
+  padding: 4px;
+  border-bottom: 1px solid #f1f5f9;
+  white-space: nowrap;
+}
+
+.trip-table-row {
+  cursor: pointer;
+}
+
+.trip-table-row:hover,
+.trip-table-row.is-open {
+  background: #f8fafc;
+}
+
+.trip-table-row.is-missing,
+.trip-table-row.is-theoretical {
+  color: #94a3b8;
+}
+
+.trip-table-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.trip-table-toggle:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.trip-table-delta {
+  display: inline-block;
+  min-width: 2.6em;
+  margin-left: 6px;
+  color: #94a3b8;
+  font-weight: 700;
+  text-align: right;
+}
+
+.trip-table-delta.is-early { color: #1d4ed8; }
+.trip-table-delta.is-on-time { color: #15803d; }
+.trip-table-delta.is-delayed { color: #c2410c; }
+.trip-table-delta.is-late { color: #b91c1c; }
+
+.trip-table-delta.is-neutral {
+  color: #94a3b8;
+  text-decoration: line-through;
+}
+
+.trip-table-state {
+  width: 1.5em;
+  color: #475569;
+  text-align: center;
+}
+
+.trip-table-row.is-suspect .trip-table-state {
+  color: #c2410c;
+}
+
+.trip-table-detail > td {
+  padding: 4px 0 8px;
+  white-space: normal;
+}
+
+/* --- Panneau latéral des courses --- */
+.trips-panel-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: rgb(15 23 42 / 30%);
+}
+
+.trips-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  width: min(520px, 100vw);
+  overflow-y: auto;
+  padding: 18px 20px;
+  background: #fff;
+  box-shadow: -12px 0 32px rgb(15 23 42 / 18%);
+  color: #172033;
+}
+
+.trips-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.trips-panel-header h2 {
+  margin: 2px 0;
+  font-size: 1.2rem;
+}
+
+.trips-panel-summary {
+  color: #475569;
+  font-size: 0.8rem;
+}
+
+.trips-panel-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  color: #64748b;
+  font-size: 0.72rem;
+  list-style: none;
+}
+
+.trips-panel-note {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.7rem;
+}
+
+.trips-panel .trip-table {
+  font-size: 0.8rem;
+}

@@ -3,15 +3,16 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  delayStatus,
   PARTIAL_ARRIVAL_COVERAGE,
   STATUS_COLORS,
   STATUS_RANK,
-  STATUS_TEXT_CLASS,
 } from '@/lib/delays';
+import { fetchTrips, formatDurationDelta, getDifferenceClass } from '@/lib/journeys';
 import type { HourlyStat, TripJourney } from '@/types';
 import AlertBadge from './AlertBadge';
 import CollectionGapBadge from './CollectionGapBadge';
+import TripTable from './TripTable';
+import type { TripsPanelTarget } from './TripsPanel';
 
 interface HourlyBarProps {
   lineId: string;
@@ -20,41 +21,8 @@ interface HourlyBarProps {
   stats: HourlyStat[];
   maxTrips: number;
   tooltipsEnabled: boolean;
-}
-
-function formatDuration(seconds: number | null): string {
-  return seconds === null
-    ? 'indisponible'
-    : `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(seconds / 60)} min`;
-}
-
-function formatDurationDelta(seconds: number | null): string {
-  if (seconds === null) {
-    return 'non estimé';
-  }
-
-  const sign = seconds > 0 ? '+' : seconds < 0 ? '−' : '';
-  return `${sign}${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(Math.abs(seconds) / 60)} min`;
-}
-
-function getDifferenceClass(seconds: number | null): string {
-  return STATUS_TEXT_CLASS[delayStatus(seconds)];
-}
-
-/** Où le retard a été estimé : au terminus même ou à un arrêt voisin (voir README, « Calculs »). */
-/**
- * Ce qu'on sait d'une course. « Vue dans le flux » ne suffit pas : une course peut n'y
- * figurer qu'avec l'horaire théorique (type T), sans aucune donnée temps réel.
- */
-function journeyDataStatus(journey: TripJourney): string {
-  if (!journey.is_observed) return 'Non collectée';
-  if (journey.is_suspect) return 'Annonce incohérente';
-  const hasStart = journey.start_delay_sec !== null;
-  const hasEnd = journey.end_delay_sec !== null;
-  if (hasStart && hasEnd) return 'Départ et arrivée estimés';
-  if (hasStart) return 'Départ estimé seulement';
-  if (hasEnd) return 'Arrivée estimée seulement';
-  return 'Sans temps réel';
+  /** Ouvre le panneau latéral des courses du créneau (état tenu par Dashboard). */
+  onOpenTrips?: (target: TripsPanelTarget) => void;
 }
 
 /** Courses prévues (GTFS), ou vues dans le flux s'il n'y a pas d'horaire rapproché. */
@@ -65,11 +33,6 @@ function plannedTrips(stat: HourlyStat): number {
 
 function formatCount(value: number): string {
   return new Intl.NumberFormat('fr-FR').format(value);
-}
-
-function measurementPlace(measuredAt: string | null, endpoint: string | null, atEndpoint: string, nearby: string): string | null {
-  if (measuredAt === null) return null;
-  return measuredAt === endpoint ? atEndpoint : nearby;
 }
 
 interface JourneyState {
@@ -84,21 +47,9 @@ interface TooltipPosition {
   top: number;
 }
 
-function formatJourneyTime(seconds: number | null): string {
-  if (seconds === null) {
-    return '—';
-  }
-
-  const totalMinutes = Math.round(seconds / 60);
-  const dayOffset = Math.floor(totalMinutes / (24 * 60));
-  const minutesInDay = ((totalMinutes % (24 * 60)) + (24 * 60)) % (24 * 60);
-  const hours = Math.floor(minutesInDay / 60);
-  const minutes = minutesInDay % 60;
-  const time = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
-  return dayOffset === 0 ? time : `J${dayOffset > 0 ? '+' : ''}${dayOffset} ${time}`;
-}
-
-export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, tooltipsEnabled }: HourlyBarProps) {
+export default function HourlyBar({
+  lineId, serviceDate, hour, stats, maxTrips, tooltipsEnabled, onOpenTrips,
+}: HourlyBarProps) {
   const tooltipId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
@@ -162,21 +113,11 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
     currentRequest.current = { key: requestKey, controller };
     setJourneyState({ key: requestKey, loading: true });
 
-    const query = new URLSearchParams({
-      line: lineId,
-      date: serviceDate.slice(0, 10),
-      hour: String(hour),
-    });
-    if (stats.length === 1) {
-      query.set('direction', stats[0].direction_id);
-    }
-
-    void fetch(`/api/trips?${query.toString()}`, { signal: controller.signal })
-      .then(async (response) => {
-        const data = await response.json() as TripJourney[] | { error?: string };
-        if (!response.ok || !Array.isArray(data)) {
-          throw new Error(!Array.isArray(data) ? data.error ?? 'Impossible de charger les courses.' : 'Réponse API invalide.');
-        }
+    void fetchTrips(
+      { lineId, serviceDate, hour, directionId: stats.length === 1 ? stats[0].direction_id : undefined },
+      controller.signal,
+    )
+      .then((data) => {
         setJourneyState({ key: requestKey, journeys: data, loading: false });
       })
       .catch((error: unknown) => {
@@ -196,13 +137,7 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
   }
 
   const currentJourneyState = journeyState?.key === requestKey ? journeyState : null;
-  const journeys = [...(currentJourneyState?.journeys ?? [])].sort((first, second) => {
-    if (first.departure_time_sec === null && second.departure_time_sec !== null) return 1;
-    if (first.departure_time_sec !== null && second.departure_time_sec === null) return -1;
-    return (first.departure_time_sec ?? 0) - (second.departure_time_sec ?? 0)
-      || first.direction_id.localeCompare(second.direction_id, 'fr')
-      || first.vehicle_label.localeCompare(second.vehicle_label, 'fr');
-  });
+  const journeys = currentJourneyState?.journeys ?? [];
 
   function cancelClose() {
     if (closeTimer.current !== null) {
@@ -381,10 +316,25 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
         </div>
         {hasJourneyDetails ? (
           <div className="hour-tooltip-journeys">
-            <strong className="hour-tooltip-section-title">Départs planifiés et données temps réel</strong>
+            <div className="hour-tooltip-journeys-heading">
+              <strong className="hour-tooltip-section-title">Courses du créneau</strong>
+              {onOpenTrips ? (
+                <button
+                  type="button"
+                  className="hour-tooltip-open-panel"
+                  onClick={() => {
+                    setTooltipOpen(false);
+                    onOpenTrips({ lineId, serviceDate, hour, stats });
+                  }}
+                >
+                  Ouvrir dans un panneau
+                </button>
+              ) : null}
+            </div>
             {hasObservations ? (
               <span className="hour-tooltip-duration-note">
-                Heures estimées d’après les dernières annonces temps réel de TCL au premier arrêt et au terminus, ou à l’arrêt le plus proche qui en a une (jusqu’à 20 min avant le terminus pour l’arrivée) ; ce ne sont pas des mesures.
+                Écarts en minutes, d’après les dernières annonces temps réel de TCL (estimations,
+                pas des mesures). État au survol de la pastille ; cliquez une course pour son détail.
               </span>
             ) : null}
             {currentJourneyState?.loading ? <span>Chargement des courses…</span> : null}
@@ -393,81 +343,7 @@ export default function HourlyBar({ lineId, serviceDate, hour, stats, maxTrips, 
               && currentJourneyState.journeys?.length === 0 ? (
                 <span>Aucun détail de course disponible pour ce créneau.</span>
               ) : null}
-            {journeys.map((journey) => (
-              <div className="hour-tooltip-journey" key={`${journey.direction_id}:${journey.trip_id}`}>
-                <div className="hour-tooltip-journey-heading">
-                  <strong>{journey.vehicle_label}</strong>
-                  <span>{journeyDataStatus(journey)}</span>
-                </div>
-                {!journey.is_observed ? (
-                  <span className="hour-tooltip-no-observations">Course absente du flux temps réel collecté.</span>
-                ) : null}
-                {journey.is_suspect ? (
-                  <span className="hour-tooltip-suspect-note">
-                    Heures publiées par TCL conservées telles quelles, mais avance de plus de 20 min
-                    impossible : sans doute l’identifiant d’une autre course du même véhicule. Course
-                    exclue des couleurs et des pourcentages.
-                  </span>
-                ) : null}
-                <div className="hour-tooltip-journey-direction">
-                  <span>Sens</span>
-                  <strong>{journey.direction_id}</strong>
-                </div>
-                <div className="hour-tooltip-journey-times" role="table" aria-label="Horaires prévus et estimés">
-                  <div className="hour-tooltip-time-header" role="row">
-                    <span role="columnheader">Trajet</span>
-                    <span role="columnheader">Heure prévue</span>
-                    <span role="columnheader">Heure estimée</span>
-                  </div>
-                  <div className="hour-tooltip-time-row" role="row">
-                    <span role="rowheader">Départ</span>
-                    <strong role="cell">{formatJourneyTime(journey.scheduled_departure_time_sec)}</strong>
-                    <strong role="cell">{formatJourneyTime(journey.effective_departure_time_sec)}</strong>
-                  </div>
-                  <div className="hour-tooltip-time-row" role="row">
-                    <span role="rowheader">Arrivée</span>
-                    <strong role="cell">{formatJourneyTime(journey.scheduled_arrival_time_sec)}</strong>
-                    <strong role="cell">{formatJourneyTime(journey.effective_arrival_time_sec)}</strong>
-                  </div>
-                </div>
-                {journey.is_observed ? (
-                  <span className="hour-tooltip-measurement-places">
-                    {[
-                      measurementPlace(journey.start_delay_stop_id, journey.start_stop_id,
-                        'Départ estimé au premier arrêt', 'Départ estimé à un arrêt proche du départ'),
-                      measurementPlace(journey.end_delay_stop_id, journey.end_stop_id,
-                        'arrivée estimée au terminus', journey.end_delay_lead_sec !== null
-                          ? `arrivée estimée ${Math.round(journey.end_delay_lead_sec / 60)} min avant le terminus`
-                          : 'arrivée estimée peu avant le terminus'),
-                    ].filter(Boolean).join(' · ') || 'Dans le flux avec l’horaire théorique seulement : aucune estimation temps réel près des terminus'}
-                  </span>
-                ) : null}
-                <div className="hour-tooltip-journey-metrics">
-                  <div className="hour-tooltip-metric">
-                    <span>Durée prévue</span>
-                    <strong>{formatDuration(journey.scheduled_duration_sec)}</strong>
-                  </div>
-                  <div className="hour-tooltip-metric">
-                    <span>Durée totale estimée</span>
-                    <strong className={`hour-tooltip-delta${getDifferenceClass(journey.duration_delta_sec)}`}>
-                      {formatDuration(journey.effective_duration_sec)}
-                    </strong>
-                  </div>
-                  <div className="hour-tooltip-metric">
-                    <span>Écart de durée</span>
-                    <strong className={`hour-tooltip-delta${getDifferenceClass(journey.duration_delta_sec)}`}>
-                      {formatDurationDelta(journey.duration_delta_sec)}
-                    </strong>
-                  </div>
-                  <div className="hour-tooltip-metric">
-                    <span>Écart à l’arrivée</span>
-                    <strong className={`hour-tooltip-delta${getDifferenceClass(journey.end_delay_sec)}`}>
-                      {formatDurationDelta(journey.end_delay_sec)}
-                    </strong>
-                  </div>
-                </div>
-              </div>
-            ))}
+            {journeys.length > 0 ? <TripTable journeys={journeys} /> : null}
           </div>
         ) : (
           <div className="hour-tooltip-journeys">

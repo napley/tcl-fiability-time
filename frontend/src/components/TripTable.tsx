@@ -1,0 +1,123 @@
+'use client';
+
+import { Fragment, useState } from 'react';
+import {
+  formatCompactDelta,
+  formatJourneyTime,
+  getDifferenceClass,
+  JOURNEY_DATA_LABELS,
+  journeyDataKind,
+  sortJourneys,
+  type JourneyDataKind,
+} from '@/lib/journeys';
+import type { TripJourney } from '@/types';
+import TripDetail from './TripDetail';
+
+/**
+ * État des données d'une course, dessiné en CSS (pastille pleine, demi-pastilles,
+ * cercle vide, point) : les caractères ◐ ◑ manquent dans certaines polices.
+ */
+export function TripStateIcon({ kind }: { kind: JourneyDataKind }) {
+  return kind === 'suspect'
+    ? <span className="trip-state is-suspect" aria-hidden="true">⚠</span>
+    : <span className={`trip-state is-${kind}`} aria-hidden="true" />;
+}
+
+interface TripTableProps {
+  journeys: TripJourney[];
+}
+
+/**
+ * Tableau compact des courses d'un créneau, une ligne par course, groupé par sens :
+ * départ et arrivée prévus avec leur écart, écart de durée, état des données. Une ligne
+ * s'ouvre sur le détail complet (TripDetail).
+ */
+export default function TripTable({ journeys }: TripTableProps) {
+  const [openTrip, setOpenTrip] = useState<string | null>(null);
+  const byDirection = new Map<string, TripJourney[]>();
+  for (const journey of sortJourneys(journeys)) {
+    byDirection.set(journey.direction_id, [...(byDirection.get(journey.direction_id) ?? []), journey]);
+  }
+
+  return (
+    <div className="trip-table-groups">
+      {[...byDirection.entries()].map(([direction, directionJourneys]) => (
+        <section className="trip-table-group" key={direction}>
+          <h3 className="trip-table-direction">
+            <svg className="hour-tooltip-direction-icon" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 10h13m-5-5 5 5-5 5" />
+            </svg>
+            {direction}
+          </h3>
+          <table className="trip-table" aria-label={`Courses vers ${direction}`}>
+          <thead>
+            <tr>
+              <th scope="col">Départ</th>
+              <th scope="col">Arrivée</th>
+              <th scope="col">Durée</th>
+              <th scope="col"><span className="visually-hidden">État des données</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {directionJourneys.map((journey) => {
+              const key = `${journey.direction_id}:${journey.trip_id}`;
+              const kind = journeyDataKind(journey);
+              const isOpen = openTrip === key;
+              // Annonce incohérente : écarts affichés mais neutres (hors statistiques).
+              const deltaClass = (seconds: number | null) => (
+                kind === 'suspect' ? ' is-neutral' : getDifferenceClass(seconds)
+              );
+              return (
+                <Fragment key={key}>
+                  <tr
+                    className={`trip-table-row is-${kind}${isOpen ? ' is-open' : ''}`}
+                    onClick={() => setOpenTrip(isOpen ? null : key)}
+                  >
+                    <td>
+                      <button
+                        type="button"
+                        className="trip-table-toggle"
+                        aria-expanded={isOpen}
+                        aria-label={`Course de ${formatJourneyTime(journey.scheduled_departure_time_sec)}, `
+                          + `${JOURNEY_DATA_LABELS[kind]}, ${isOpen ? 'masquer' : 'afficher'} le détail`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setOpenTrip(isOpen ? null : key);
+                        }}
+                      >
+                        {formatJourneyTime(journey.scheduled_departure_time_sec)}
+                      </button>
+                      <span className={`trip-table-delta${deltaClass(journey.start_delay_sec)}`}>
+                        {formatCompactDelta(journey.start_delay_sec)}
+                      </span>
+                    </td>
+                    <td>
+                      {formatJourneyTime(journey.scheduled_arrival_time_sec)}
+                      <span className={`trip-table-delta${deltaClass(journey.end_delay_sec)}`}>
+                        {formatCompactDelta(journey.end_delay_sec)}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={`trip-table-delta${deltaClass(journey.duration_delta_sec)}`}>
+                        {journey.duration_delta_sec === null ? '—' : `${formatCompactDelta(journey.duration_delta_sec)} min`}
+                      </span>
+                    </td>
+                    <td className="trip-table-state" title={JOURNEY_DATA_LABELS[kind]}>
+                      <TripStateIcon kind={kind} />
+                    </td>
+                  </tr>
+                  {isOpen ? (
+                    <tr className="trip-table-detail">
+                      <td colSpan={4}><TripDetail journey={journey} /></td>
+                    </tr>
+                  ) : null}
+                </Fragment>
+              );
+            })}
+          </tbody>
+          </table>
+        </section>
+      ))}
+    </div>
+  );
+}

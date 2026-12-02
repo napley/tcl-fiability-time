@@ -85,8 +85,10 @@ tcl-fiability-time/
 │       ├── app/page.tsx, layout.tsx, globals.css
 │       ├── app/api/{lines,stats,trips}/route.ts  # Routes API
 │       ├── components/               # Dashboard, LineSelector, EndDatePicker, HourlyGrid, HourlyBar,
-│       │                             # AlertBadge, CollectionGapBadge, HoverPopover
-│       ├── lib/                      # delays.ts (seuils, couleurs), collectionGaps.ts, db.ts
+│       │                             # TripTable, TripDetail, TripsPanel, AlertBadge,
+│       │                             # CollectionGapBadge, HoverPopover
+│       ├── lib/                      # delays.ts (seuils, couleurs), journeys.ts (courses),
+│       │                             # collectionGaps.ts, db.ts
 │       └── types.ts
 ├── deployment/                       # tcl-collect.service, tcl-aggregate.{service,timer},
 │                                     # tcl-db-backup.{service,timer}, install.sh, uninstall.sh,
@@ -365,7 +367,8 @@ Application Next.js (App Router, TypeScript) dans Compose, en mode développemen
 - **Grille « pyramide horaire »** : une colonne par jour, 24 créneaux de 00:00 à 23:00 ; largeur des barres proportionnelle au volume du créneau (départs prévus, ou courses vues dans le flux si elles sont plus nombreuses), en gris « prévu » si aucune course n’a été vue ; couleur = écart estimé à l’arrivée.
 - **Couleur d’un créneau** : pire sens, chaque sens coloré par le retard médian de ses arrivées estimées (les courses sans arrivée estimée sont ignorées ; un sens sans aucune ne colore pas le créneau). Si moins de la moitié des courses prévues ont une arrivée estimée (`PARTIAL_ARRIVAL_COVERAGE`), la barre est **hachurée** et le popover l’indique : la couleur repose sur peu de données.
 - **En-tête de jour** : pastille colorée selon la part des courses arrivées à l’heure (±5 min) parmi les arrivées estimées, hors heures de coupure : ≥ 90 % vert, 75–90 % orange, < 75 % rouge (`DAY_ON_TIME_GREEN_MIN`, `DAY_ON_TIME_ORANGE_MIN` dans `lib/delays.ts`) ; pastille sur la ligne de la date ; le pourcentage, le nombre d’arrivées estimées et les seuils s’affichent dans le même popover que les badges, au survol, au clic, au toucher ou au clavier ; bouton ⏸️ des coupures du jour (même bouton que dans la grille, détail et cause au survol). Le calcul se fait course par course : un sens sans arrivée estimée (115 vers Bellecour, sans temps réel sur les derniers arrêts) n’entre pas dans le pourcentage.
-- **Popover** : chaque départ prévu avec horaires prévus et estimés, durée, écart, l’endroit des estimations (au terminus même, ou « arrivée estimée N min avant le terminus ») et un statut de données : « Départ et arrivée estimés », « Départ estimé seulement », « Arrivée estimée seulement », « Annonce incohérente » (avance de plus de 20 min, hors statistiques), « Sans temps réel » (course vue dans le flux avec l’horaire théorique seulement) ou « Non collectée » (absente du flux). Compteurs du créneau et de chaque sens : courses **entièrement estimées** (départ et arrivée) sur courses prévues, puis arrivées estimées et courses vues dans le flux, sur ce même total (courses vues si aucune n’est prévue au GTFS).
+- **Popover d'un créneau** : résumé par sens (écart médian, arrivées estimées, courses vues dans le flux, annonces incohérentes), puis **tableau compact des courses** (`TripTable`), une ligne par course et groupé par sens : départ et arrivée prévus avec leur écart en minutes (coloré, barré pour une annonce incohérente), écart de durée, état des données (pastille pleine : départ et arrivée estimés ; demi-pastilles : départ ou arrivée seulement ; cercle vide : sans temps réel, course vue dans le flux avec l’horaire théorique seulement ; point : non collectée ; ⚠ : annonce incohérente, hors statistiques). Un clic ouvre le détail d’une course (`TripDetail` : horaires prévus et estimés, arrêt de mesure ou « arrivée estimée N min avant le terminus », durées).
+- **Panneau des courses** (`TripsPanel`) : le bouton « Ouvrir dans un panneau » du popover affiche le même tableau dans un panneau latéral, qui ne se ferme pas quand le pointeur s’éloigne (fermeture : bouton, Échap, clic sur le fond).
 
 | Route | Rôle |
 |---|---|
@@ -379,7 +382,7 @@ Les badges de coupure (⏸️) et d’alerte (⚠️) utilisent le sélecteur de
 
 Le sélecteur de lignes les range par famille, dans cet ordre : métro, funiculaire, tramway, Rhônexpress, lignes C, trolleybus TB, bus, Pleine Lune, navettes, navette fluviale (NAVI1), bus relais, cars (codes d’exploitation à 4 chiffres), lignes scolaires (JD, près de 600), autres ; tri numérique dans chaque famille (`getLineGroupId`, `LineSelector.tsx`).
 
-Composants principaux : `Dashboard`, `LineSelector`, `EndDatePicker`, `HourlyGrid`, `HourlyBar`, `AlertBadge`, `CollectionGapBadge` (`frontend/src/components/`). `HoverPopover` est le popover commun des badges ⏸️ et ⚠️ et de la pastille du jour : ouverture au survol, au clic, au toucher ou au focus, fermeture au clic extérieur ou avec Échap, rendu dans `document.body` au-dessus ou en dessous du déclencheur. Seuils et couleurs des retards : `frontend/src/lib/delays.ts` (seule définition côté frontend, aussi utilisée par `/api/stats`) ; libellés des causes de coupure : `frontend/src/lib/collectionGaps.ts`.
+Composants principaux : `Dashboard`, `LineSelector`, `EndDatePicker`, `HourlyGrid`, `HourlyBar`, `TripTable`, `TripDetail`, `TripsPanel`, `AlertBadge`, `CollectionGapBadge` (`frontend/src/components/`). Formatage et état des courses : `frontend/src/lib/journeys.ts`. `HoverPopover` est le popover commun des badges ⏸️ et ⚠️ et de la pastille du jour : ouverture au survol, au clic, au toucher ou au focus, fermeture au clic extérieur ou avec Échap, rendu dans `document.body` au-dessus ou en dessous du déclencheur. Seuils et couleurs des retards : `frontend/src/lib/delays.ts` (seule définition côté frontend, aussi utilisée par `/api/stats`) ; libellés des causes de coupure : `frontend/src/lib/collectionGaps.ts`.
 
 ## Déploiement sur le serveur
 

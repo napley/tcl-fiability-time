@@ -8,11 +8,13 @@ import type { HourlyStat } from '@/types';
 import CollectionGapBadge from './CollectionGapBadge';
 import HoverPopover from './HoverPopover';
 import HourlyBar from './HourlyBar';
+import type { TripsPanelTarget } from './TripsPanel';
 
 interface HourlyGridProps {
   stats: HourlyStat[];
   loading: boolean;
   tooltipsEnabled: boolean;
+  onOpenTrips?: (target: TripsPanelTarget) => void;
 }
 
 interface DailySummary {
@@ -53,7 +55,7 @@ function formatCount(value: number): string {
 const GREEN_PERCENT = Math.round(DAY_ON_TIME_GREEN_MIN * 100);
 const ORANGE_PERCENT = Math.round(DAY_ON_TIME_ORANGE_MIN * 100);
 
-export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGridProps) {
+export default function HourlyGrid({ stats, loading, tooltipsEnabled, onOpenTrips }: HourlyGridProps) {
   const dates = [...new Set(stats.map((stat) => stat.service_date))].sort((a, b) => b.localeCompare(a));
   const statsByDateAndHour = new Map<string, HourlyStat[]>();
 
@@ -120,6 +122,7 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
         stats={hourStats}
         maxTrips={maxTrips}
         tooltipsEnabled={tooltipsEnabled}
+        onOpenTrips={onOpenTrips}
       />
     ) : <span className="empty-cell" aria-label="Aucune donnée">—</span>;
   };

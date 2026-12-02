@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import HourlyGrid from './HourlyGrid';
+import TripsPanel, { type TripsPanelTarget } from './TripsPanel';
 import EndDatePicker from './EndDatePicker';
 import LineSelector from './LineSelector';
 import {
@@ -76,6 +77,9 @@ export default function Dashboard() {
   const [loadingLines, setLoadingLines] = useState(true);
   const [loadingStats, setLoadingStats] = useState(false);
   const [error, setError] = useState('');
+  // Panneau des courses d'un créneau : ouvert depuis le popover, qui se ferme alors.
+  const [tripsPanel, setTripsPanel] = useState<TripsPanelTarget | null>(null);
+  const closeTripsPanel = useCallback(() => setTripsPanel(null), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -352,8 +356,16 @@ export default function Dashboard() {
       <HourlyGrid
         stats={visibleStats}
         loading={loadingStats}
-        tooltipsEnabled={!lineSelectorOpen && !nativeFilterOpen && !endDatePickerOpen}
+        tooltipsEnabled={!lineSelectorOpen && !nativeFilterOpen && !endDatePickerOpen && tripsPanel === null}
+        onOpenTrips={setTripsPanel}
       />
+      {tripsPanel ? (
+        <TripsPanel
+          key={`${tripsPanel.lineId}:${tripsPanel.serviceDate}:${tripsPanel.hour}`}
+          {...tripsPanel}
+          onClose={closeTripsPanel}
+        />
+      ) : null}
     </section>
   );
 }

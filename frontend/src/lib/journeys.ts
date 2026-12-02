@@ -1,0 +1,121 @@
+/**
+ * Formatage et statut des courses, partagés par le popover d'un créneau (HourlyBar),
+ * le tableau compact (TripTable), le détail d'une course (TripDetail) et le panneau
+ * latéral (TripsPanel).
+ */
+import { delayStatus, STATUS_TEXT_CLASS } from '@/lib/delays';
+import type { TripJourney } from '@/types';
+
+export function formatDuration(seconds: number | null): string {
+  return seconds === null
+    ? 'indisponible'
+    : `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(seconds / 60)} min`;
+}
+
+export function formatDurationDelta(seconds: number | null): string {
+  if (seconds === null) {
+    return 'non estimé';
+  }
+
+  const sign = seconds > 0 ? '+' : seconds < 0 ? '−' : '';
+  return `${sign}${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(Math.abs(seconds) / 60)} min`;
+}
+
+/** Écart compact pour le tableau : minutes arrondies et signées (« +3 », « −91 », « 0 »), « — » sans estimation. */
+export function formatCompactDelta(seconds: number | null): string {
+  if (seconds === null) return '—';
+  const minutes = Math.round(seconds / 60);
+  if (minutes === 0) return '0';
+  return minutes > 0 ? `+${minutes}` : `−${Math.abs(minutes)}`;
+}
+
+export function getDifferenceClass(seconds: number | null): string {
+  return STATUS_TEXT_CLASS[delayStatus(seconds)];
+}
+
+export function formatJourneyTime(seconds: number | null): string {
+  if (seconds === null) {
+    return '—';
+  }
+
+  const totalMinutes = Math.round(seconds / 60);
+  const dayOffset = Math.floor(totalMinutes / (24 * 60));
+  const minutesInDay = ((totalMinutes % (24 * 60)) + (24 * 60)) % (24 * 60);
+  const hours = Math.floor(minutesInDay / 60);
+  const minutes = minutesInDay % 60;
+  const time = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+  return dayOffset === 0 ? time : `J${dayOffset > 0 ? '+' : ''}${dayOffset} ${time}`;
+}
+
+export type JourneyDataKind = 'complete' | 'start-only' | 'end-only' | 'theoretical' | 'missing' | 'suspect';
+
+/**
+ * Ce qu'on sait d'une course. « Vue dans le flux » ne suffit pas : une course peut n'y
+ * figurer qu'avec l'horaire théorique (type T), sans aucune donnée temps réel.
+ */
+export function journeyDataKind(journey: TripJourney): JourneyDataKind {
+  if (!journey.is_observed) return 'missing';
+  if (journey.is_suspect) return 'suspect';
+  const hasStart = journey.start_delay_sec !== null;
+  const hasEnd = journey.end_delay_sec !== null;
+  if (hasStart && hasEnd) return 'complete';
+  if (hasStart) return 'start-only';
+  if (hasEnd) return 'end-only';
+  return 'theoretical';
+}
+
+export const JOURNEY_DATA_LABELS: Record<JourneyDataKind, string> = {
+  complete: 'Départ et arrivée estimés',
+  'start-only': 'Départ estimé seulement',
+  'end-only': 'Arrivée estimée seulement',
+  theoretical: 'Sans temps réel',
+  missing: 'Non collectée',
+  suspect: 'Annonce incohérente',
+};
+
+export function journeyDataStatus(journey: TripJourney): string {
+  return JOURNEY_DATA_LABELS[journeyDataKind(journey)];
+}
+
+/** Où le retard a été estimé : au terminus même ou à un arrêt voisin (voir README, « Calculs »). */
+export function measurementPlace(
+  measuredAt: string | null,
+  endpoint: string | null,
+  atEndpoint: string,
+  nearby: string,
+): string | null {
+  if (measuredAt === null) return null;
+  return measuredAt === endpoint ? atEndpoint : nearby;
+}
+
+/** Ordre d'affichage : départ prévu, puis sens, puis libellé. */
+export function sortJourneys(journeys: TripJourney[]): TripJourney[] {
+  return [...journeys].sort((first, second) => {
+    if (first.departure_time_sec === null && second.departure_time_sec !== null) return 1;
+    if (first.departure_time_sec !== null && second.departure_time_sec === null) return -1;
+    return (first.departure_time_sec ?? 0) - (second.departure_time_sec ?? 0)
+      || first.direction_id.localeCompare(second.direction_id, 'fr')
+      || first.vehicle_label.localeCompare(second.vehicle_label, 'fr');
+  });
+}
+
+/** Courses d'un créneau (route /api/trips). */
+export async function fetchTrips(
+  params: { lineId: string; serviceDate: string; hour: number; directionId?: string },
+  signal: AbortSignal,
+): Promise<TripJourney[]> {
+  const query = new URLSearchParams({
+    line: params.lineId,
+    date: params.serviceDate.slice(0, 10),
+    hour: String(params.hour),
+  });
+  if (params.directionId) {
+    query.set('direction', params.directionId);
+  }
+  const response = await fetch(`/api/trips?${query.toString()}`, { signal });
+  const data = await response.json() as TripJourney[] | { error?: string };
+  if (!response.ok || !Array.isArray(data)) {
+    throw new Error(!Array.isArray(data) ? data.error ?? 'Impossible de charger les courses.' : 'Réponse API invalide.');
+  }
+  return data;
+}
