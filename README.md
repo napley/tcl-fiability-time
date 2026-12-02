@@ -285,6 +285,7 @@ TCL publie de temps en temps un nouveau GTFS. `scripts/gtfs_versions.py` conserv
 - Un `GTFS_TCL.ZIP` antérieur au versionnement est archivé à la première lecture (`first_seen` = date de modification).
 - Choix pour une date de service : parmi les versions qui la couvrent, la plus récente déjà observée ce jour-là, sinon la plus ancienne qui la couvre. Les dates consécutives d’une même version sont traitées ensemble.
 - Une date qu’aucune version ne couvre n’est pas traitée : avertissement, et archives laissées en place.
+- **Période couverte** = calendrier (`calendar.txt`, ajouts de `calendar_dates.txt`) **restreint à `feed_start_date` / `feed_end_date`** de `feed_info.txt`, recalculée à chaque lecture. Quelques services anciens étendent le calendrier : la version du 01/12/2026 allait du 31/10/2026 au 31/08/2027 d’après son calendrier, mais ne prévoyait que 601 à 1 748 courses par jour en novembre, contre environ 21 700 en décembre. Son `feed_info.txt` déclare 01/12/2026 → 31/03/2027. **Aucune version archivée ne décrit donc novembre 2026** (versionnement commencé le 01/12) : les journées de novembre ne sont plus recalculées, et celles déjà en base viennent d’un GTFS très incomplet (courses sans correspondance, départs prévus manquants).
 
 Les statistiques déjà en base ne dépendent plus du GTFS : une nouvelle version ne change la base que si l’on relance le pipeline.
 

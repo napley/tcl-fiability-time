@@ -7,7 +7,13 @@ date de service avec les horaires alors en vigueur, chaque version distincte
 (empreinte SHA-256) est conservée dans `<gtfs_dir>/versions/` avec :
 - `first_seen` : date de première observation de cette version ;
 - `valid_from` / `valid_to` : période couverte par `calendar.txt` et
-  `calendar_dates.txt`.
+  `calendar_dates.txt`, restreinte à `feed_start_date` / `feed_end_date` de
+  `feed_info.txt` quand ils sont présents (recalculée à chaque lecture).
+
+Pourquoi `feed_info.txt` : quelques services anciens étendent le calendrier bien avant
+la période réellement décrite. La version du 01/12/2026 couvrait ainsi le 31/10 →
+31/08/2027 d'après son calendrier, mais ne prévoyait que 601 à 1 748 courses par jour
+en novembre (contre ~21 700 en décembre) ; son `feed_info.txt` déclare 01/12 → 31/03.
 
 `<gtfs_dir>/GTFS_TCL.ZIP` reste une copie de la dernière version observée.
 
@@ -102,18 +108,44 @@ def calendar_coverage(zip_path: Path) -> tuple[date | None, date | None]:
     return (min(dates), max(dates)) if dates else (None, None)
 
 
+def feed_info_period(zip_path: Path) -> tuple[date | None, date | None]:
+    """Période déclarée par l'éditeur dans feed_info.txt (None si absente)."""
+    with zipfile.ZipFile(zip_path) as archive:
+        if "feed_info.txt" not in archive.namelist():
+            return None, None
+        with archive.open("feed_info.txt") as source:
+            row = next(csv.DictReader(io.TextIOWrapper(source, encoding="utf-8-sig")), None)
+    if not row:
+        return None, None
+    return _gtfs_date(row.get("feed_start_date", "")), _gtfs_date(row.get("feed_end_date", ""))
+
+
+def coverage(zip_path: Path) -> tuple[date | None, date | None]:
+    """Dates de service décrites : calendrier, restreint à la période de feed_info.txt."""
+    valid_from, valid_to = calendar_coverage(zip_path)
+    feed_start, feed_end = feed_info_period(zip_path)
+    if feed_start and (valid_from is None or feed_start > valid_from):
+        valid_from = feed_start
+    if feed_end and (valid_to is None or feed_end < valid_to):
+        valid_to = feed_end
+    return valid_from, valid_to
+
+
 def _metadata_path(version_path: Path) -> Path:
     return version_path.with_suffix(".json")
 
 
 def _read_version(version_path: Path) -> GtfsVersion:
     metadata = json.loads(_metadata_path(version_path).read_text(encoding="utf-8"))
+    # Période recalculée depuis l'archive : les métadonnées écrites avant la prise en
+    # compte de feed_info.txt (avant le 02/12/2026) surestiment la couverture.
+    valid_from, valid_to = coverage(version_path)
     return GtfsVersion(
         path=version_path,
         sha256=metadata["sha256"],
         first_seen=date.fromisoformat(metadata["first_seen"]),
-        valid_from=date.fromisoformat(metadata["valid_from"]) if metadata.get("valid_from") else None,
-        valid_to=date.fromisoformat(metadata["valid_to"]) if metadata.get("valid_to") else None,
+        valid_from=valid_from,
+        valid_to=valid_to,
     )
 
 
@@ -140,7 +172,7 @@ def register_version(gtfs_dir: Path, zip_path: Path, first_seen: date) -> tuple[
     with zipfile.ZipFile(zip_path) as archive:
         if archive.testzip() is not None:
             raise zipfile.BadZipFile(f"Archive GTFS corrompue : {zip_path}")
-    valid_from, valid_to = calendar_coverage(zip_path)
+    valid_from, valid_to = coverage(zip_path)
     version_path = (
         gtfs_dir / VERSIONS_DIRNAME / f"GTFS_TCL-{first_seen:%Y%m%d}-{sha256[:12]}.zip"
     )

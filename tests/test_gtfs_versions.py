@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 import zipfile
@@ -8,6 +9,7 @@ from unittest.mock import patch
 from scripts.gtfs_versions import (
     CURRENT_GTFS_FILENAME,
     calendar_coverage,
+    coverage,
     list_versions,
     plan_versions,
     refresh_gtfs,
@@ -16,8 +18,17 @@ from scripts.gtfs_versions import (
 )
 
 
-def write_gtfs(path: Path, start: str, end: str, extra_date: str | None = None) -> Path:
+def write_gtfs(
+    path: Path, start: str, end: str, extra_date: str | None = None,
+    feed_period: tuple[str, str] | None = None,
+) -> Path:
     with zipfile.ZipFile(path, "w") as archive:
+        if feed_period:
+            archive.writestr(
+                "feed_info.txt",
+                "feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date,feed_version\n"
+                f"TCL,https://www.tcl.fr/,fr,{feed_period[0]},{feed_period[1]},\n",
+            )
         archive.writestr(
             "calendar.txt",
             "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
@@ -44,6 +55,33 @@ class GtfsVersionTests(unittest.TestCase):
     def test_coverage_includes_added_calendar_dates(self):
         path = self._gtfs("a.zip", "20261101", "20261130", extra_date="20261205")
         self.assertEqual(calendar_coverage(path), (date(2026, 11, 1), date(2026, 12, 5)))
+
+    def test_feed_info_period_restricts_the_calendar_coverage(self):
+        # Version réelle du 01/12/2026 : calendrier 31/10/2026 → 31/08/2027 (quelques
+        # services anciens), feed_info.txt 01/12/2026 → 31/03/2027.
+        path = write_gtfs(
+            self.gtfs_dir / "december.zip", "20261031", "20270831",
+            feed_period=("20261201", "20270331"),
+        )
+        self.assertEqual(coverage(path), (date(2026, 12, 1), date(2027, 3, 31)))
+
+        version, _ = register_version(self.gtfs_dir, path, date(2026, 12, 1))
+        self.assertIsNone(select_version([version], date(2026, 11, 25)))
+        self.assertEqual(select_version([version], date(2026, 12, 2)), version)
+
+    def test_existing_metadata_is_recomputed_with_feed_info(self):
+        path = write_gtfs(
+            self.gtfs_dir / "december.zip", "20261031", "20270831",
+            feed_period=("20261201", "20270331"),
+        )
+        version, _ = register_version(self.gtfs_dir, path, date(2026, 12, 1))
+        # Métadonnées écrites avant la prise en compte de feed_info.txt.
+        metadata_path = version.path.with_suffix(".json")
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        metadata["valid_from"] = "2026-10-31"
+        metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+
+        self.assertEqual(list_versions(self.gtfs_dir)[0].valid_from, date(2026, 12, 1))
 
     def test_same_content_is_registered_once(self):
         path = self._gtfs("a.zip", "20261101", "20261130")
