@@ -18,11 +18,11 @@ from urllib.request import Request, urlopen
 
 try:
     from scripts.alerts_loader import load_alerts
-    from scripts.env_files import load_env_files
+    from scripts.env_files import captures_dir, load_env_files
     from scripts.snapshot_lock import snapshot_directory_lock
 except ImportError:  # lancement direct : python3 scripts/collect_tcl_passages.py
     from alerts_loader import load_alerts
-    from env_files import load_env_files
+    from env_files import captures_dir, load_env_files
     from snapshot_lock import snapshot_directory_lock
 
 
@@ -280,8 +280,8 @@ def main() -> None:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("data/tcl-passages"),
-        help="répertoire des instantanés JSON (défaut : data/tcl-passages)",
+        default=None,
+        help="répertoire des instantanés JSON (défaut : TCL_DATA_DIR, sinon data/tcl-passages)",
     )
     parser.add_argument(
         "--interval",
@@ -303,6 +303,7 @@ def main() -> None:
         parser.error("--alerts-interval doit être positif ou nul")
 
     load_env_files()
+    args.output_dir = args.output_dir or captures_dir()
     username = os.environ.get("GRANDLYON_API_USERNAME")
     password = os.environ.get("GRANDLYON_API_PASSWORD")
     if not username or not password:

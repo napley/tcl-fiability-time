@@ -73,6 +73,24 @@ if ! grep -q '^COLLECTION_PAUSE_UNTIL=' "$PROJECT_ENV"; then
 fi
 echo "Bascule 24 h/24 : $(grep '^COLLECTION_PAUSE_UNTIL=' "$PROJECT_ENV") (dans $PROJECT_ENV)"
 
+# --- Dossier unique des données collectées : captures, alertes, archives, GTFS, état
+# Les commandes make le lisent dans le .env (TCL_DATA_DIR) ; les services le reçoivent
+# en argument. Le GTFS et l'état du rattrapage du projet y sont copiés une fois.
+if ! grep -q '^TCL_DATA_DIR=' "$PROJECT_ENV"; then
+    printf '\n# Dossier unique des données collectées (captures, alertes, archives, GTFS)\nTCL_DATA_DIR=%s\n' \
+        "$DATA_DIR" >> "$PROJECT_ENV"
+elif [ "$(grep '^TCL_DATA_DIR=' "$PROJECT_ENV" | tail -1 | cut -d= -f2-)" != "$DATA_DIR" ]; then
+    echo "⚠️  TCL_DATA_DIR du .env diffère du dossier des services ($DATA_DIR) : corrigez le .env."
+fi
+if [ -d "$PROJECT_DIR/data/gtfs" ] && [ ! -e "$DATA_DIR/gtfs" ]; then
+    sudo cp -a "$PROJECT_DIR/data/gtfs" "$DATA_DIR/gtfs"
+    echo "GTFS copié dans $DATA_DIR/gtfs ($PROJECT_DIR/data/gtfs peut être supprimé après vérification)."
+fi
+if [ -f "$PROJECT_DIR/data/daily_pipeline_state.json" ] && [ ! -e "$DATA_DIR/daily_pipeline_state.json" ]; then
+    sudo cp -a "$PROJECT_DIR/data/daily_pipeline_state.json" "$DATA_DIR/daily_pipeline_state.json"
+    echo "État du rattrapage copié dans $DATA_DIR."
+fi
+
 # --- Unités systemd
 echo ""
 echo "--- Installation des unités systemd ---"

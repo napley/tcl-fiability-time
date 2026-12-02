@@ -11,7 +11,7 @@ IMPORT_ARGS ?=
 DETECT_GAPS_ARGS ?=
 DIAGNOSE_ARGS ?=
 
-.PHONY: help install update collect aggregate import pipeline detect-gaps gtfs-list gtfs-refresh diagnose test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell
+.PHONY: help install update collect aggregate import pipeline detect-gaps gtfs-list gtfs-refresh gtfs-add diagnose test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell
 
 help:
 	@printf '%s\n' \
@@ -27,6 +27,7 @@ help:
 	  '  detect-gaps         Scan snapshot timestamps, including processed archives (DETECT_GAPS_ARGS="...")' \
 	  '  gtfs-list           List archived GTFS versions and their validity periods' \
 	  '  gtfs-refresh        Download the published GTFS and archive it if it changed (.env or /etc/tcl-collect/credentials)' \
+	  '  gtfs-add            Archive a past GTFS (GTFS_FILE=path.zip GTFS_FIRST_SEEN=YYYY-MM-DD)' \
 	  '  diagnose            Check feed hypotheses at trip endpoints (DIAGNOSE_ARGS="--date-from YYYY-MM-DD ...")' \
 	  '  test                Run the Python unit tests' \
 	  '' \
@@ -92,6 +93,9 @@ diagnose:
 
 gtfs-refresh:
 	$(PYTHON) scripts/gtfs_versions.py refresh
+
+gtfs-add:
+	$(PYTHON) scripts/gtfs_versions.py add "$(GTFS_FILE)" --first-seen "$(GTFS_FIRST_SEEN)"
 
 test:
 	$(PYTHON) -m unittest discover -v

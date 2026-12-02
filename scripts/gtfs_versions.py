@@ -20,6 +20,7 @@ en novembre (contre ~21 700 en décembre) ; son `feed_info.txt` déclare 01/12 �
 Usage :
     python3 scripts/gtfs_versions.py list [--gtfs-dir data/gtfs]
     python3 scripts/gtfs_versions.py refresh [--gtfs-dir data/gtfs]
+    python3 scripts/gtfs_versions.py add FICHIER.zip --first-seen AAAA-MM-JJ [--gtfs-dir data/gtfs]
 """
 
 import argparse
@@ -40,9 +41,9 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 try:
-    from scripts.env_files import load_env_files
+    from scripts.env_files import gtfs_dir, load_env_files
 except ImportError:  # lancement direct : python3 scripts/gtfs_versions.py
-    from env_files import load_env_files
+    from env_files import gtfs_dir, load_env_files
 
 GTFS_URL = (
     "https://download.data.grandlyon.com/files/rdata/"
@@ -287,14 +288,50 @@ def refresh_gtfs(
         Path(temporary).unlink(missing_ok=True)
 
 
+REQUIRED_GTFS_FILES = ("trips.txt", "stop_times.txt", "routes.txt", "calendar.txt")
+
+
+def add_version(gtfs_dir: Path, zip_path: Path, first_seen: date) -> tuple[GtfsVersion, bool]:
+    """Archive un GTFS obtenu par ailleurs (version passée), sans toucher à la version courante.
+
+    `first_seen` est la date à partir de laquelle cette version était publiée : elle
+    décide, avec la période couverte, des dates de service qu'elle sert.
+    """
+    with zipfile.ZipFile(zip_path) as archive:
+        missing = [name for name in REQUIRED_GTFS_FILES if name not in archive.namelist()]
+    if missing:
+        raise ValueError(f"{zip_path} n'est pas un GTFS complet : {', '.join(missing)} manquant(s)")
+    return register_version(gtfs_dir, zip_path, first_seen)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Historique des versions du GTFS TCL.")
-    parser.add_argument("command", choices=("list", "refresh"))
-    parser.add_argument("--gtfs-dir", type=Path, default=Path(__file__).resolve().parent.parent / "data" / "gtfs")
+    parser.add_argument("command", choices=("list", "refresh", "add"))
+    parser.add_argument("file", nargs="?", type=Path, help="GTFS à archiver (commande add)")
+    parser.add_argument(
+        "--first-seen", type=date.fromisoformat,
+        help="Date de publication de la version ajoutée (AAAA-MM-JJ, commande add)",
+    )
+    parser.add_argument(
+        "--gtfs-dir", type=Path, default=None,
+        help="Dossier du GTFS (défaut : TCL_DATA_DIR/gtfs, sinon data/gtfs)",
+    )
     args = parser.parse_args()
+    load_env_files()
+    args.gtfs_dir = args.gtfs_dir or gtfs_dir()
+
+    if args.command == "add":
+        if args.file is None or args.first_seen is None:
+            parser.error("add exige un fichier et --first-seen AAAA-MM-JJ")
+        try:
+            version, is_new = add_version(args.gtfs_dir, args.file, args.first_seen)
+        except (OSError, ValueError, zipfile.BadZipFile) as error:
+            print(f"❌ {error}", file=sys.stderr)
+            return 1
+        print(("Version ajoutée : " if is_new else "Version déjà connue : ") + version.label())
+        return 0
 
     if args.command == "refresh":
-        load_env_files()
         username = os.environ.get("GRANDLYON_API_USERNAME")
         password = os.environ.get("GRANDLYON_API_PASSWORD")
         if not username or not password:

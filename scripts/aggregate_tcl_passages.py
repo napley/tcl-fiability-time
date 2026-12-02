@@ -32,7 +32,7 @@ if __package__ in (None, ""):
     # Lancement direct (python3 scripts/aggregate_tcl_passages.py) : rendre `scripts` importable.
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.env_files import load_env_files
+from scripts.env_files import gtfs_dir, load_env_files, sources_dir, state_file
 from scripts.alerts_loader import (
     AlertBook,
     extract_service_alerts,
@@ -440,10 +440,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--data-dir",
         dest="input_dir",
         type=Path,
-        default=PROJECT_ROOT / "data",
+        default=sources_dir(),
         help=(
             "Répertoire source des instantanés JSON et archives (.tar.xz ou .tar.gz) "
-            "(alias historique: --data-dir; défaut: data)"
+            "(alias historique: --data-dir; défaut: TCL_DATA_DIR, sinon data)"
         ),
     )
     parser.add_argument(
@@ -479,8 +479,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--gtfs-dir",
         type=Path,
-        default=PROJECT_ROOT / "data" / "gtfs",
-        help="Répertoire du GTFS statique (défaut: data/gtfs)",
+        default=gtfs_dir(),
+        help="Répertoire du GTFS statique (défaut: TCL_DATA_DIR/gtfs, sinon data/gtfs)",
     )
     parser.add_argument(
         "--require-gtfs",
@@ -532,8 +532,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--state-file",
         type=Path,
-        default=PROJECT_ROOT / "data" / "daily_pipeline_state.json",
-        help="Fichier d'état du rattrapage quotidien (défaut : data/daily_pipeline_state.json)",
+        default=state_file(),
+        help="Fichier d'état du rattrapage quotidien (défaut : TCL_DATA_DIR/daily_pipeline_state.json, "
+             "sinon data/daily_pipeline_state.json)",
     )
     parser.add_argument(
         "--service-date-close-buffer-hours",

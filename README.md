@@ -91,13 +91,15 @@ tcl-fiability-time/
 │                                     # install.sh, uninstall.sh
 ├── tests/                            # unittest (données au format réel)
 └── data/                             # Données locales, ignorées par Git
-    ├── tcl-passages/                 # Instantanés, .error, .alerts.json, archives (TCL_DATA_DIR sur le serveur)
-    ├── processed_archives/           # Ancien emplacement d'archives, toujours relu sur place
-    ├── gtfs/GTFS_TCL.ZIP, gtfs/versions/
-    ├── alerts_archive/               # Ancien archivage des alertes (plus écrit, ignoré à la lecture)
-    ├── aggregated_tcl_passages.json  # Export JSON (mode export)
-    └── daily_pipeline_state.json     # Dernière date importée par le rattrapage
+
+$TCL_DATA_DIR/                        # Dossier unique des données collectées (serveur : /srv/tcl/…)
+├── AAAAMMJJTHHMMSS.ffffffZ.json      # Captures, .error, .alerts.json du jour
+├── AAAA-MM-JJ.tar.xz                 # Archives quotidiennes (captures, marqueurs, alertes)
+├── gtfs/GTFS_TCL.ZIP, gtfs/versions/ # GTFS courant et versions archivées
+└── daily_pipeline_state.json         # Dernière date importée par le rattrapage
 ```
+
+Sans `TCL_DATA_DIR`, les mêmes fichiers vont dans `data/` du projet : captures dans `data/tcl-passages/`, GTFS dans `data/gtfs/`, état dans `data/daily_pipeline_state.json`. L’export JSON du mode export reste dans `data/` du projet (`aggregated_tcl_passages.json`). Les anciens sous-dossiers `processed_archives/` (relu sur place) et `alerts_archive/` (ignoré) peuvent subsister dans le dossier des captures.
 
 ## Démarrage rapide
 
@@ -149,7 +151,7 @@ Points d’attention :
 
 ## Collecte
 
-`scripts/collect_tcl_passages.py` appelle l’API toutes les 120 s (`--interval`) et écrit dans `--output-dir` (défaut `data/tcl-passages`) :
+`scripts/collect_tcl_passages.py` appelle l’API toutes les 120 s (`--interval`) et écrit dans `--output-dir` (défaut : `TCL_DATA_DIR`, sinon `data/tcl-passages`) :
 
 | Fichier | Contenu |
 |---|---|
@@ -240,7 +242,7 @@ make pipeline AGGREGATE_ARGS="--catch-up"                         # dates closes
 - **Les archives ne sont jamais déplacées ni modifiées** : elles restent là où la collecte les écrit (sous-dossiers compris, comme un ancien `processed_archives/`).
 - **Sans filtre** : toutes les sources sont lues et les lots encore ouverts sont importés en fin de lecture.
 - **Avec une date ou une plage** : seules ces dates sont importées et **remplacées entièrement** en base (sauf avec `--line`, qui ne remplace que la ligne). Seules les captures de la veille au surlendemain (UTC) sont lues; les archives `AAAA-MM-JJ.tar.xz` (ou `.tar.gz`) hors fenêtre ne sont pas ouvertes.
-- **`--catch-up`** : calcule la dernière date close et traite toutes les dates depuis la dernière réussite enregistrée dans `--state-file` (défaut `data/daily_pipeline_state.json`; première exécution : la dernière date close seulement). Un échec n’avance pas l’état; une date sans statistique est signalée sans bloquer la suite.
+- **`--catch-up`** : calcule la dernière date close et traite toutes les dates depuis la dernière réussite enregistrée dans `--state-file` (défaut `TCL_DATA_DIR/daily_pipeline_state.json`, sinon `data/daily_pipeline_state.json`; première exécution : la dernière date close seulement). Un échec n’avance pas l’état; une date sans statistique est signalée sans bloquer la suite.
 - Chaque date est calculée avec la **version du GTFS en vigueur** ce jour-là (voir [GTFS et versions](#gtfs-et-versions)).
 - Une observation qui arrive pour une date déjà importée arrête le traitement : augmenter `--service-date-close-buffer-hours` et relancer. Relancer une date déjà importée est sans risque.
 - `--date-from`/`--date-to` sont refusés dans ce mode (ils filtrent les captures, pas les journées).
@@ -295,10 +297,11 @@ Structure du JSON exporté (extrait) :
 
 `scripts/gtfs_loader.py` lit `trips.txt`, `stop_times.txt`, `routes.txt`, `stops.txt`, `calendar.txt` et `calendar_dates.txt` : pour chaque course, premier et dernier arrêt, horaires (au-delà de 24:00 pour la nuit), durée, jours de circulation. `load_gtfs()` vérifie la version publiée puis lit la dernière ; `load_gtfs_file()` lit une version précise.
 
-TCL publie régulièrement un nouveau GTFS (versions hebdomadaires). `scripts/gtfs_versions.py` conserve chaque version distincte (empreinte SHA-256) dans `data/gtfs/versions/`, avec un `.json` : date de première observation (`first_seen`) et période couverte par le calendrier (`valid_from`/`valid_to`). `data/gtfs/GTFS_TCL.ZIP` est une copie de la dernière version.
+TCL publie régulièrement un nouveau GTFS (versions hebdomadaires). `scripts/gtfs_versions.py` conserve chaque version distincte (empreinte SHA-256) dans `gtfs/versions/` du dossier des données (`TCL_DATA_DIR/gtfs/`, sinon `data/gtfs/`), avec un `.json` : date de première observation (`first_seen`) et période couverte (`valid_from`/`valid_to`). `gtfs/GTFS_TCL.ZIP` est une copie de la dernière version.
 
 - Avec des identifiants, chaque agrégation retélécharge le GTFS et l’archive s’il a changé ; un échec conserve la version locale. `make gtfs-refresh` le fait à la demande, `make gtfs-list` liste les versions.
 - Un `GTFS_TCL.ZIP` antérieur au versionnement est archivé à la première lecture (`first_seen` = date de modification).
+- Une version passée obtenue par ailleurs s’archive avec `make gtfs-add GTFS_FILE=chemin.zip GTFS_FIRST_SEEN=AAAA-MM-JJ` (date de publication de cette version) ; la version courante n’est pas modifiée. Le fichier doit contenir au moins `trips.txt`, `stop_times.txt`, `routes.txt` et `calendar.txt`.
 - Choix pour une date de service : parmi les versions qui la couvrent, la plus récente déjà observée ce jour-là, sinon la plus ancienne qui la couvre. Les dates consécutives d’une même version sont traitées ensemble.
 - Une date qu’aucune version ne couvre n’est pas traitée : avertissement, et archives laissées en place.
 - **Période couverte** = calendrier (`calendar.txt`, ajouts de `calendar_dates.txt`) **restreint à `feed_start_date` / `feed_end_date`** de `feed_info.txt`, recalculée à chaque lecture. Quelques services anciens étendent le calendrier : la version du 01/12/2026 allait du 31/10/2026 au 31/08/2027 d’après son calendrier, mais ne prévoyait que 601 à 1 748 courses par jour en novembre, contre environ 21 700 en décembre. Son `feed_info.txt` déclare 01/12/2026 → 31/03/2027. **Aucune version archivée ne décrit donc novembre 2026** (versionnement commencé le 01/12) : les journées de novembre ne sont plus recalculées, et celles déjà en base viennent d’un GTFS très incomplet (courses sans correspondance, départs prévus manquants).
@@ -307,7 +310,7 @@ Les statistiques déjà en base ne dépendent plus du GTFS : une nouvelle versio
 
 ## Alertes trafic
 
-La collecte relève les alertes toutes les 15 minutes et archive ces relevés (`.alerts.json`) avec les captures du jour. L’agrégation les relit en même temps que les captures : pour chaque date de service, elle connaît les alertes **réellement publiées ce jour-là**, même terminées et retirées du flux depuis. Elle y ajoute le flux actuel (`scripts/alerts_loader.py`, pages de 1 000), utile pour les journées antérieures aux relevés. Pour un même identifiant `n`, la version la plus récente l’emporte (`AlertBook`). Puis elle :
+La collecte relève les alertes toutes les 15 minutes et archive ces relevés (`.alerts.json`) avec les captures du jour, dans le dossier des données puis dans l’archive quotidienne. L’agrégation les relit en même temps que les captures : pour chaque date de service, elle connaît les alertes **réellement publiées ce jour-là**, même terminées et retirées du flux depuis. Elle y ajoute le flux actuel (`scripts/alerts_loader.py`, pages de 1 000), utile pour les journées antérieures aux relevés. Pour un même identifiant `n`, la version la plus récente l’emporte (`AlertBook`). Puis elle :
 
 - **annote les créneaux** (`has_alert`, `alert_label`) qui chevauchent une alerte de la ligne ;
 - **alimente `service_alerts`** (`extract_service_alerts`).
@@ -391,7 +394,8 @@ sudo bash deployment/install.sh   # TCL_DATA_DIR=/chemin pour choisir le dossier
 - remplace les marqueurs `@PROJECT_DIR@`, `@DATA_DIR@`, `@PYTHON@` des unités (Python de `.venv` s’il existe ; dossier des instantanés du service déjà installé, sinon `data/tcl-passages` ou `TCL_DATA_DIR`) ;
 - retire les anciens timers `tcl-collect-start`/`tcl-collect-stop` (collecte 04h30–01h00) ;
 - crée `/etc/tcl-collect/credentials` (`600`) pour `GRANDLYON_API_USERNAME`/`GRANDLYON_API_PASSWORD` ;
-- ajoute `COLLECTION_PAUSE_UNTIL=<date du jour>` au `.env` du projet s’il est absent.
+- ajoute `COLLECTION_PAUSE_UNTIL=<date du jour>` au `.env` du projet s’il est absent ;
+- ajoute `TCL_DATA_DIR=<dossier des instantanés>` au `.env` s’il est absent (avertit s’il diffère), copie une fois `data/gtfs/` et `data/daily_pipeline_state.json` du projet dans ce dossier, et passe `--gtfs-dir` et `--state-file` correspondants au service d’agrégation.
 
 ### Mise à jour
 
@@ -422,6 +426,7 @@ Les scripts (`make pipeline`, `make collect`, `make gtfs-refresh`…) lisent dan
 | `DB_PORT` | Port PostgreSQL vu depuis l’hôte (défaut 5432) |
 | `DB_HOST` | Utilisé par le frontend dans Compose (`db`) ; ignoré par l’importeur sur l’hôte |
 | `NEXT_ALLOWED_DEV_ORIGINS` | Adresses autres que `localhost` par lesquelles on ouvre le frontend (ex. `192.168.1.10`), séparées par des virgules. Sans elle, Next 16 en mode développement refuse le rechargement à chaud (« Firefox ne peut établir de connexion avec le serveur à l’adresse ws://…/_next/hmr ») ; le site reste utilisable. Prise en compte au redémarrage du frontend |
+| `TCL_DATA_DIR` | Dossier unique des données collectées : captures, marqueurs, alertes, archives, `gtfs/`, état du rattrapage. Écrit par `install.sh` ; vide : dossiers `data/` du projet |
 | `COLLECTION_PAUSE_UNTIL` | Dernière date (AAAA-MM-JJ) de l’ancienne pause 01:00–04:30 ; lue par tous les lancements |
 
 ## Tests et vérifications

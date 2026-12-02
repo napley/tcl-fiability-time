@@ -48,3 +48,37 @@ def load_env_files(paths: tuple[Path, ...] = (PROJECT_ENV_FILE, SERVER_CREDENTIA
             if key and key not in IGNORED_KEYS and key not in os.environ:
                 os.environ[key] = value
     return loaded
+
+
+# --- Dossier unique des données collectées ------------------------------------------
+# TCL_DATA_DIR (environnement, .env ou credentials) regroupe tout ce qui est collecté :
+# captures, marqueurs .error, relevés d'alertes et archives à la racine, GTFS dans
+# gtfs/, état du rattrapage. Sans cette variable, les emplacements historiques du projet
+# (data/tcl-passages pour la collecte, data/ pour le reste) sont utilisés.
+DATA_DIR_VARIABLE = "TCL_DATA_DIR"
+PROJECT_DATA_DIR = PROJECT_ROOT / "data"
+
+
+def configured_data_dir() -> Path | None:
+    value = os.environ.get(DATA_DIR_VARIABLE, "").strip()
+    return Path(value) if value else None
+
+
+def captures_dir() -> Path:
+    """Où la collecte écrit captures, marqueurs, relevés d'alertes et archives."""
+    return configured_data_dir() or PROJECT_DATA_DIR / "tcl-passages"
+
+
+def sources_dir() -> Path:
+    """Où l'agrégation et l'audit des coupures lisent les captures (sous-dossiers compris)."""
+    return configured_data_dir() or PROJECT_DATA_DIR
+
+
+def gtfs_dir() -> Path:
+    """GTFS courant (GTFS_TCL.ZIP) et versions archivées (versions/)."""
+    return (configured_data_dir() or PROJECT_DATA_DIR) / "gtfs"
+
+
+def state_file() -> Path:
+    """Dernière date de service importée par le rattrapage."""
+    return (configured_data_dir() or PROJECT_DATA_DIR) / "daily_pipeline_state.json"

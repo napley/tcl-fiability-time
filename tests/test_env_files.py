@@ -4,7 +4,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.env_files import load_env_files, read_env_file
+from scripts.env_files import (
+    PROJECT_DATA_DIR,
+    captures_dir,
+    gtfs_dir,
+    load_env_files,
+    read_env_file,
+    sources_dir,
+    state_file,
+)
 
 
 class EnvFilesTests(unittest.TestCase):
@@ -45,6 +53,26 @@ class EnvFilesTests(unittest.TestCase):
         with patch.object(Path, "read_text", side_effect=PermissionError):
             self.assertEqual(read_env_file(unreadable), {})
         self.assertEqual(load_env_files((self.root / "absent",)), [])
+
+
+
+class DataDirTests(unittest.TestCase):
+    """TCL_DATA_DIR regroupe captures, alertes, archives, GTFS et état du rattrapage."""
+
+    def test_everything_lives_under_tcl_data_dir(self):
+        root = Path("/srv/tcl/data")
+        with patch.dict(os.environ, {"TCL_DATA_DIR": str(root)}):
+            self.assertEqual(captures_dir(), root)
+            self.assertEqual(sources_dir(), root)
+            self.assertEqual(gtfs_dir(), root / "gtfs")
+            self.assertEqual(state_file(), root / "daily_pipeline_state.json")
+
+    def test_project_locations_without_tcl_data_dir(self):
+        with patch.dict(os.environ, {"TCL_DATA_DIR": ""}):
+            self.assertEqual(captures_dir(), PROJECT_DATA_DIR / "tcl-passages")
+            self.assertEqual(sources_dir(), PROJECT_DATA_DIR)
+            self.assertEqual(gtfs_dir(), PROJECT_DATA_DIR / "gtfs")
+            self.assertEqual(state_file(), PROJECT_DATA_DIR / "daily_pipeline_state.json")
 
 
 if __name__ == "__main__":

@@ -226,6 +226,21 @@ class SnapshotIterationTests(unittest.TestCase):
         self.assertIn("20261202T075221.620986Z.json", warnings.getvalue())
         self.assertIn("20261201T230000.000000Z.json", warnings.getvalue())
 
+    def test_gtfs_folder_inside_the_data_dir_is_not_read_as_captures(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_dir = Path(temporary_directory)
+            (data_dir / "20261202T080000.000000Z.json").write_text(
+                json.dumps({"values": [{"id": "capture"}]}), encoding="utf-8")
+            versions = data_dir / "gtfs" / "versions"
+            versions.mkdir(parents=True)
+            (versions / "GTFS_TCL-20261201-e1f67d21d4f7.json").write_text(
+                json.dumps({"sha256": "e1f67d21d4f7", "first_seen": "2026-12-01"}), encoding="utf-8")
+            (versions / "GTFS_TCL-20261201-e1f67d21d4f7.zip").write_bytes(b"PK")
+
+            snapshots = list(iter_snapshot_documents(data_dir))
+
+        self.assertEqual([passages for *_, passages in snapshots], [[{"id": "capture"}]])
+
     def test_capture_window_covers_the_day_before_and_two_days_after(self):
         self.assertEqual(
             capture_window_for_service_dates(date(2026, 11, 20), date(2026, 11, 21)),

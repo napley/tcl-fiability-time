@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.gtfs_versions import (
+    add_version,
     CURRENT_GTFS_FILENAME,
     calendar_coverage,
     coverage,
@@ -82,6 +83,29 @@ class GtfsVersionTests(unittest.TestCase):
         metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
 
         self.assertEqual(list_versions(self.gtfs_dir)[0].valid_from, date(2026, 12, 1))
+
+    def test_added_past_version_serves_november_and_not_december(self):
+        # GTFS du 22/11/2026 retrouvé après coup, puis la version du 01/12.
+        november = write_gtfs(self.gtfs_dir / "nov.zip", "20261031", "20270831",
+                              feed_period=("20261122", "20270228"))
+        with zipfile.ZipFile(november, "a") as archive:
+            for name in ("trips.txt", "stop_times.txt", "routes.txt"):
+                archive.writestr(name, "")
+        december = write_gtfs(self.gtfs_dir / "dec.zip", "20261031", "20270831",
+                              feed_period=("20261201", "20270331"))
+        added, is_new = add_version(self.gtfs_dir, november, date(2026, 11, 22))
+        current, _ = register_version(self.gtfs_dir, december, date(2026, 12, 1))
+        versions = list_versions(self.gtfs_dir, migrate_current=False)
+
+        self.assertTrue(is_new)
+        self.assertEqual(select_version(versions, date(2026, 11, 25)), added)
+        self.assertEqual(select_version(versions, date(2026, 12, 2)), current)
+        self.assertIsNone(select_version(versions, date(2026, 11, 21)))
+
+    def test_add_rejects_an_incomplete_gtfs(self):
+        incomplete = write_gtfs(self.gtfs_dir / "partial.zip", "20261101", "20261130")
+        with self.assertRaisesRegex(ValueError, "trips.txt"):
+            add_version(self.gtfs_dir, incomplete, date(2026, 11, 22))
 
     def test_same_content_is_registered_once(self):
         path = self._gtfs("a.zip", "20261101", "20261130")

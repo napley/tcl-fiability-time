@@ -35,10 +35,10 @@ from scripts.aggregation.journeys import endpoint_estimate, trip_stop_schedule
 from scripts.aggregation.observations import is_theoretical_passage, parse_passage_datetime
 from scripts.aggregation.service_dates import calendar_service_date_for_passage, trip_schedule_for
 from scripts.aggregation.sources import iter_snapshot_documents
+from scripts.env_files import gtfs_dir, load_env_files, sources_dir
 from scripts.gtfs_loader import load_gtfs_file
 from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, list_versions, select_version
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SCHEDULE_MATCH_TOLERANCE = timedelta(seconds=30)
 MAX_CAPTURE_GAP = timedelta(minutes=5)
 
@@ -223,14 +223,19 @@ def _gtfs_for(gtfs_dir: Path, gtfs_file: Path | None, day: date) -> dict | None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Diagnostic du flux et des retards aux terminus")
-    parser.add_argument("--input-dir", type=Path, default=PROJECT_ROOT / "data" / "tcl-passages")
+    parser.add_argument("--input-dir", type=Path, default=None,
+                        help="Captures (défaut : TCL_DATA_DIR, sinon data)")
     parser.add_argument("--date-from", type=date.fromisoformat, required=True, help="Date UTC de capture (incluse)")
     parser.add_argument("--date-to", type=date.fromisoformat, help="Date UTC de capture (incluse, défaut : --date-from)")
     parser.add_argument("--lines", help="Lignes à suivre, séparées par des virgules (défaut : toutes)")
-    parser.add_argument("--gtfs-dir", type=Path, default=PROJECT_ROOT / "data" / "gtfs")
+    parser.add_argument("--gtfs-dir", type=Path, default=None,
+                        help="GTFS (défaut : TCL_DATA_DIR/gtfs, sinon data/gtfs)")
     parser.add_argument("--gtfs-file", type=Path, help="Archive GTFS précise (défaut : version en vigueur)")
     parser.add_argument("--csv", type=Path, help="Écrit le détail par course dans ce fichier")
     args = parser.parse_args()
+    load_env_files()
+    args.input_dir = args.input_dir or sources_dir()
+    args.gtfs_dir = args.gtfs_dir or gtfs_dir()
     date_to = args.date_to or args.date_from
 
     gtfs = _gtfs_for(args.gtfs_dir, args.gtfs_file, args.date_from)

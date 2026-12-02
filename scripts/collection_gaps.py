@@ -9,6 +9,11 @@ import tarfile
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+try:
+    from scripts.env_files import load_env_files, sources_dir
+except ImportError:  # lancement direct : python3 scripts/collection_gaps.py
+    from env_files import load_env_files, sources_dir
+
 
 UTC = timezone.utc
 PARIS_TIMEZONE = ZoneInfo("Europe/Paris")
@@ -246,8 +251,8 @@ def main() -> int:
     parser.add_argument(
         "--input-dir",
         type=Path,
-        default=PROJECT_ROOT / "data",
-        help="Répertoire à scanner, y compris les archives traitées (défaut : data)",
+        default=None,
+        help="Répertoire à scanner, y compris les archives traitées (défaut : TCL_DATA_DIR, sinon data)",
     )
     parser.add_argument("--date-from", type=date.fromisoformat, help="Première date locale (Europe/Paris) incluse")
     parser.add_argument("--date-to", type=date.fromisoformat, help="Dernière date locale (Europe/Paris) incluse")
@@ -263,6 +268,8 @@ def main() -> int:
         help="Enregistre les coupures détectées dans PostgreSQL pour les afficher dans la grille",
     )
     args = parser.parse_args()
+    load_env_files()
+    args.input_dir = args.input_dir or sources_dir()
     if args.date_from and args.date_to and args.date_from > args.date_to:
         parser.error("--date-from doit être antérieure ou égale à --date-to")
     if args.threshold_minutes <= 0:
