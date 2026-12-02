@@ -11,7 +11,7 @@ IMPORT_ARGS ?=
 DETECT_GAPS_ARGS ?=
 DIAGNOSE_ARGS ?=
 
-.PHONY: help install collect aggregate import pipeline detect-gaps gtfs-list gtfs-refresh diagnose test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell
+.PHONY: help install update collect aggregate import pipeline detect-gaps gtfs-list gtfs-refresh diagnose test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell
 
 help:
 	@printf '%s\n' \
@@ -19,6 +19,7 @@ help:
 	  '' \
 	  'Setup and data:' \
 	  '  install             Create .venv and install Python dependencies' \
+	  '  update              Pull main, then refresh Python deps, frontend and systemd services' \
 	  '  collect             Collect live TCL snapshots (COLLECT_ARGS="...")' \
 	  '  aggregate           Aggregate JSON/.tar.gz (AGGREGATE_ARGS accepts --input-dir/--output-dir)' \
 	  '  import              Import the aggregate into PostgreSQL (IMPORT_ARGS="...")' \
@@ -52,6 +53,21 @@ help:
 install:
 	$(PYTHON_BOOTSTRAP) -m venv .venv
 	./.venv/bin/python -m pip install -r requirements.txt
+
+# Mise à jour complète : code, dépendances, conteneurs et services systemd.
+# Les étapes suivantes passent par $(MAKE) pour utiliser le Makefile mis à jour.
+update: compose-check
+	git pull --ff-only
+	$(MAKE) install
+	$(COMPOSE) stop frontend
+	$(MAKE) frontend-install
+	$(COMPOSE) up --build -d
+	@if [ -f /etc/systemd/system/tcl-collect.service ]; then \
+	  printf '%s\n' 'Services systemd : réinstallation des unités et redémarrage de la collecte (sudo).'; \
+	  sudo bash deployment/install.sh; \
+	else \
+	  printf '%s\n' 'Services systemd non installés : étape ignorée.'; \
+	fi
 
 collect:
 	$(PYTHON) scripts/collect_tcl_passages.py $(COLLECT_ARGS)

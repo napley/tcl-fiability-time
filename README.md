@@ -371,6 +371,14 @@ sudo bash deployment/install.sh   # TCL_DATA_DIR=/chemin pour choisir le dossier
 - crée `/etc/tcl-collect/credentials` (`600`) pour `GRANDLYON_API_USERNAME`/`GRANDLYON_API_PASSWORD` ;
 - ajoute `COLLECTION_PAUSE_UNTIL=<date du jour>` au `.env` du projet s’il est absent.
 
+### Mise à jour
+
+```bash
+make update
+```
+
+Dans l’ordre : `git pull --ff-only` (refusé s’il y a des modifications locales ou un historique divergent), dépendances Python (`make install`), dépendances npm avec le frontend arrêté (`make frontend-install`), reconstruction et redémarrage des conteneurs (`up --build -d`, données PostgreSQL conservées), puis, si les services sont installés, `sudo bash deployment/install.sh`. Cette dernière étape réécrit les unités systemd et **redémarre la collecte**, qui ne prendrait sinon pas le nouveau code (une capture peut manquer). L’agrégation quotidienne, lancée par son timer, utilise le nouveau code dès son prochain passage, et les migrations de schéma s’appliquent au premier import. Un recalcul en cours (`systemd-run`) garde l’ancien code jusqu’à sa fin.
+
 ```bash
 journalctl -u tcl-collect.service -f         # logs de la collecte
 journalctl -u tcl-aggregate.service          # logs de l'agrégation quotidienne
