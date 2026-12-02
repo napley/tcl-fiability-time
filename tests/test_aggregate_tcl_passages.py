@@ -40,6 +40,28 @@ from scripts.aggregation.store import (
 )
 
 
+
+# Isolation (AGENTS.md) : main() ne doit lire ni le vrai .env ni
+# /etc/tcl-collect/credentials, sinon il télécharge le GTFS et les alertes depuis
+# l'API réelle (tests dépendants du réseau, intermittents).
+_ENV_ISOLATION = [
+    patch("scripts.aggregate_tcl_passages.load_env_files", lambda *args, **kwargs: []),
+    patch.dict("os.environ", {
+        "GRANDLYON_API_USERNAME": "", "GRANDLYON_API_PASSWORD": "",
+        "TCL_DATA_DIR": "", "COLLECTION_PAUSE_UNTIL": "",
+    }),
+]
+
+
+def setUpModule():
+    for isolation in _ENV_ISOLATION:
+        isolation.start()
+
+
+def tearDownModule():
+    for isolation in reversed(_ENV_ISOLATION):
+        isolation.stop()
+
 class ResultDisplayTests(unittest.TestCase):
     def test_summary_reports_full_journey_duration_metrics(self):
         output = io.StringIO()
