@@ -306,6 +306,16 @@ Perturbations au format SIRI, équivalent supposé de `tclalertetrafic_2` ; non 
 - `stop.xml` : 9 753 `Quay` avec coordonnées (`Centroid/Location`) et adresse, mêmes identifiants que les `stop_id` du GTFS et la couche `tclarret`.
 - **Aucune géométrie de parcours** : ni `LineString`, ni `ServiceLink`, ni `RouteLink` dans toute l'archive. Le NeTEx n'apporte pas de tracé ; le WFS (section 4) reste la seule source.
 
+## 6. GTFS enrichi de tracés — bus-tracker.fr (source tierce)
+
+`https://gtfs.bus-tracker.fr/tcl.zip`, sans authentification, utilisé par le projet [`kevinbioj/gtfsrt-tcl`](https://github.com/kevinbioj/gtfsrt-tcl) (GTFS-RT TCL construit à partir des flux SIRI Lite). Examiné le 02/12/2026 (39,6 Mo) :
+
+- même contenu que le GTFS officiel pour les courses : 170 312 `trip_id` identiques, `feed_info.txt` 01/12/2026 → 31/03/2027 ;
+- en plus : `shapes.txt` (41 Mo, `shape_id` renseigné pour toutes les courses) et `attributions.txt` (« OpenStreetMap contributors » : tracés calculés sur OpenStreetMap, licence ODbL) ;
+- pas d’historique : il suit la version courante du GTFS officiel.
+
+Source non officielle : à réserver à l’affichage des tracés (V3, voir `ROADMAP.md`), archivée localement, jamais pour les calculs.
+
 ## Écarts avec le code
 
 Constatés le 01/12/2026 sur les échantillons ci-dessus.
