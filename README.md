@@ -343,6 +343,8 @@ Application Next.js (App Router, TypeScript) dans Compose, en mode développemen
 | `GET /api/stats?line=T4[&date=…\|&from=…&to=…]` | Statistiques horaires, alertes et coupures (cause comprise) qui chevauchent les créneaux ; sans date : 15 dernières dates |
 | `GET /api/trips?line=T4&date=YYYY-MM-DD&hour=8[&direction=…]` | Courses d’un créneau, chargées au survol |
 
+Les requêtes PostgreSQL du frontend expirent après 15 s et la connexion après 5 s (`frontend/src/lib/db.ts`) : une requête bloquée, par exemple par un verrou pendant un import, renvoie une erreur 500 au lieu d’attendre sans fin. Les routes écrivent ces erreurs avec `console.error`, lisibles avec `make logs-frontend`.
+
 Composants principaux : `LineSelector`, `HourlyGrid`, `HourlyBar`, `AlertBadge`, `CollectionGapBadge` (`frontend/src/components/`). Seuils et couleurs des retards : `frontend/src/lib/delays.ts` (seule définition côté frontend, aussi utilisée par `/api/stats`) ; libellés des causes de coupure : `frontend/src/lib/collectionGaps.ts`.
 
 ## Déploiement sur le serveur

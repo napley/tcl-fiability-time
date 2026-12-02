@@ -11,6 +11,10 @@ export const pool = globalForPostgres.postgresPool ?? new Pool({
   password: process.env.DB_PASSWORD ?? process.env.POSTGRES_PASSWORD ?? 'tclpass',
   database: process.env.DB_NAME ?? process.env.POSTGRES_DB ?? 'tclfiability',
   max: 10,
+  // Une requête bloquée (verrou pendant un import) échoue au lieu d'attendre
+  // sans fin : l'erreur est alors visible dans les logs du frontend.
+  statement_timeout: 15_000,
+  connectionTimeoutMillis: 5_000,
 });
 
 if (process.env.NODE_ENV !== 'production') {
