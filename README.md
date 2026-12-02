@@ -160,7 +160,7 @@ La date de service d’une course est la **date civile de son départ prévu** (
 Pour chaque passage (`coursetheorique` + `ligne`) :
 
 1. `trip_id` exact, après décodage des caractères échappés du flux (`_x0040_` → `@`, `_x00A3_` → `£`) ;
-2. sinon suffixe (dernier segment, ex. `00401002`) s’il désigne **un seul horaire** parmi toutes les courses des routes GTFS dont le nom court est la ligne. Le suffixe numérote une course dans chaque service : `510_T7-050AT_00201010` (absente du GTFS) partage `00201010` avec des dizaines de courses T7 (`510_T7-050AN_00201010`, `510_T7-6506M_00201010`…), elle reste donc sans correspondance. Jusqu’au 02/12/2026, l’index ne gardait qu’une course par suffixe et par sens : ces passages étaient rattachés à une course arbitraire (07:53 associé à une course de 21:26, donc à la veille), d’où des retards faux et l’erreur « Une observation du … est arrivée après que ce service date a été importé » ;
+2. pas de repli sur le dernier segment du `trip_id` (ex. `02201005`) : il numérote une course **dans chaque service** et désigne des courses différentes d’un service à l’autre. Constaté sur les archives : `510_T7-050AT_00201010` (absente du GTFS) partage `00201010` avec des dizaines de courses T7, et `550_T4A-174AB_02201005`, observée vers 05:10, a pour seul homonyme `550_T4A-172AE_02201005`, prévue à 17:24. Jusqu’au 02/12/2026, ce repli rattachait de tels passages à une course arbitraire, souvent la veille : retards faux et erreur « Une observation du … est arrivée après que ce service date a été importé ». Avec la version du GTFS en vigueur, les courses ont un `trip_id` exact (13 981 sur 13 981 le 01/12/2026) ;
 3. sinon pas de correspondance : la course est classée à l’heure de sa première observation, sans durée ni retard (`--require-gtfs` interdit ce repli en mode export; le mode journalier exige le GTFS).
 
 ### Classement par heure de départ théorique
@@ -276,7 +276,7 @@ Structure du JSON exporté (extrait) :
 
 ## GTFS et versions
 
-`scripts/gtfs_loader.py` lit `trips.txt`, `stop_times.txt`, `routes.txt`, `stops.txt`, `calendar.txt` et `calendar_dates.txt` : pour chaque course, premier et dernier arrêt, horaires (au-delà de 24:00 pour la nuit), durée, jours de circulation, plus un index par suffixe. `load_gtfs()` vérifie la version publiée puis lit la dernière ; `load_gtfs_file()` lit une version précise.
+`scripts/gtfs_loader.py` lit `trips.txt`, `stop_times.txt`, `routes.txt`, `stops.txt`, `calendar.txt` et `calendar_dates.txt` : pour chaque course, premier et dernier arrêt, horaires (au-delà de 24:00 pour la nuit), durée, jours de circulation. `load_gtfs()` vérifie la version publiée puis lit la dernière ; `load_gtfs_file()` lit une version précise.
 
 TCL publie de temps en temps un nouveau GTFS. `scripts/gtfs_versions.py` conserve chaque version distincte (empreinte SHA-256) dans `data/gtfs/versions/`, avec un `.json` : date de première observation (`first_seen`) et période couverte par le calendrier (`valid_from`/`valid_to`). `data/gtfs/GTFS_TCL.ZIP` est une copie de la dernière version.
 

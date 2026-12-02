@@ -102,7 +102,6 @@ def load_gtfs(
     - trips: dict[trip_id, {route_id, direction_id, service_id}]
     - trip_schedules: dict[trip_id, {premier/dernier arrêt, départ, arrivée, durée, service_id}]
     - trip_stop_times: dict[trip_id, (arrêts dans l'ordre, heures d'arrivée, heures de départ)] en secondes
-    - trip_schedule_suffix_index: {route_id: {suffixe: {direction_id: [horaires]}}}
     - routes: dict[route_id, {route_short_name, route_long_name}]
     - stops: dict[stop_id, {stop_name}]
     - calendar, calendar_dates: lignes brutes des fichiers GTFS
@@ -256,26 +255,6 @@ def load_gtfs_file(gtfs_zip_path: Path) -> dict | None:
                     ),
                 }
 
-            # Index par suffixe : le dernier segment (ex. 00201048 dans
-            # 550_T4A-1326T_00201048) reste stable quand le reste du trip_id change
-            # d'une version du GTFS à l'autre. Il n'est pas unique pour autant :
-            # 00201010 numérote une course dans chaque service (510_T7-050AN_00201010,
-            # 510_T7-6506M_00201010…). On garde donc toutes les courses, et le
-            # rapprochement n'utilise le suffixe que s'il désigne un seul horaire.
-            # Format : {route_id: {suffixe: {direction_id: [horaires des courses]}}}
-            trip_schedule_suffix_index: dict[str, dict[str, dict[str, list[dict]]]] = {}
-            for trip_id, trip_info in trips.items():
-                route_id = trip_info.get("route_id", "")
-                direction_id = trip_info.get("direction_id", "")
-                parts = trip_id.split("_")
-                if len(parts) >= 3:
-                    suffix = parts[-1]
-                    schedule = trip_schedules.get(trip_id)
-                    if schedule is not None:
-                        trip_schedule_suffix_index.setdefault(route_id, {}).setdefault(
-                            suffix, {}
-                        ).setdefault(direction_id, []).append(schedule)
-
     except zipfile.BadZipFile:
         print("  ⚠ Fichier GTFS corrompu")
         return None
@@ -290,5 +269,4 @@ def load_gtfs_file(gtfs_zip_path: Path) -> dict | None:
         "stops": stops,
         "calendar": calendar,
         "calendar_dates": calendar_dates,
-        "trip_schedule_suffix_index": trip_schedule_suffix_index,
     }

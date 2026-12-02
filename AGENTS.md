@@ -8,6 +8,7 @@ Le fonctionnement complet du projet est décrit dans **[`README.md`](README.md)*
 - **`type` = `T` est l’horaire théorique** (toujours égal au GTFS) : ne jamais l’utiliser comme estimation temps réel.
 - **`id`** est l’arrêt du passage, **`idtarretdestination`** le terminus de la course.
 - **Aucun identifiant de véhicule** dans les sources : ne pas en inventer.
+- **Rapprochement GTFS par `trip_id` exact uniquement** : le dernier segment du `trip_id` (`00201010`) numérote une course dans chaque service et désigne des courses différentes d’un service à l’autre ; un repli sur ce suffixe a rattaché des passages à des courses prévues 12 h plus tôt.
 - **Ne pas dater un passage par sa disparition du flux** : le flux retire un passage 2 à 7 min après son heure annoncée, quel que soit le véhicule. Les retards viennent des estimations `E` près des terminus ; ce sont des estimations, pas des mesures.
 - **Journée de service** = date civile du départ prévu (00:00 → 23:59, heure de Paris) ; un horaire GTFS au-delà de 24:00 appartient au jour civil suivant.
 - **Horodatages** : noms de fichiers en UTC, champs de l’API en heure de Paris sans fuseau.

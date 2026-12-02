@@ -92,33 +92,16 @@ def normalize_gtfs_trip_id(trip_id: str) -> str:
     return _ESCAPED_CHARACTER.sub(lambda match: chr(int(match.group(1), 16)), trip_id)
 
 def trip_schedule_for(gtfs: dict | None, trip_id: str, line_id: str) -> dict | None:
+    """Horaire GTFS de la course, par trip_id exact uniquement.
+
+    Pas de repli sur le dernier segment du trip_id (ex. 00201005) : il numérote
+    une course dans chaque service et désigne des courses différentes d'un service
+    à l'autre (550_T4A-174AB_02201005 observée à 05:10, 550_T4A-172AE_02201005
+    prévue à 17:24). `line_id` est conservé pour les appelants (clé de cache).
+    """
     if not gtfs:
         return None
-    schedules = gtfs.get("trip_schedules", {})
-    gtfs_trip_id = normalize_gtfs_trip_id(trip_id)
-    if gtfs_trip_id in schedules:
-        return schedules[gtfs_trip_id]
-
-    suffix = gtfs_trip_id.split("_")[-1]
-    suffix_index = gtfs.get("trip_schedule_suffix_index", {})
-    candidates = []
-    for route_id, suffixes in suffix_index.items():
-        route_name = gtfs.get("routes", {}).get(route_id, {}).get("route_short_name", "")
-        if route_name != line_id:
-            continue
-        for direction_schedules in suffixes.get(suffix, {}).values():
-            candidates.extend(direction_schedules)
-
-    unique_schedules = {
-        (
-            candidate.get("first_stop_id"),
-            candidate.get("last_stop_id"),
-            candidate.get("departure_time_sec"),
-            candidate.get("arrival_time_sec"),
-        ): candidate
-        for candidate in candidates
-    }
-    return next(iter(unique_schedules.values())) if len(unique_schedules) == 1 else None
+    return gtfs.get("trip_schedules", {}).get(normalize_gtfs_trip_id(trip_id))
 
 def schedule_direction_id(gtfs: dict, schedule: dict) -> str:
     terminal = gtfs.get("stops", {}).get(schedule.get("last_stop_id"), {})
