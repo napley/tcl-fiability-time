@@ -286,6 +286,9 @@ export default function Dashboard() {
           <span className="legend-swatch is-partial" style={{ backgroundColor: STATUS_COLORS.vert }} />
           Hachures : moins de la moitié des courses prévues ont une arrivée estimée (couleur peu fiable)
         </span>
+        <span className="legend-item">
+          Pastille du jour : courses arrivées à l’heure (±5 min) ≥ 90 % vert, 75–90 % orange, &lt; 75 % rouge
+        </span>
         <span className="legend-item">Dans le popover, la durée totale est colorée selon son écart au GTFS.</span>
         <span className="legend-item">Largeur de la barre = courses par heure (prévues, ou vues dans le flux si plus nombreuses)</span>
         <span>{alertCount} créneau(x) avec alerte</span>

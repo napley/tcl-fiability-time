@@ -1,4 +1,4 @@
-import { delayStatus, STATUS_COLORS } from '@/lib/delays';
+import { onTimeShareStatus, STATUS_COLORS } from '@/lib/delays';
 import type { HourlyStat } from '@/types';
 import CollectionGapBadge from './CollectionGapBadge';
 import HourlyBar from './HourlyBar';
@@ -30,18 +30,6 @@ function formatServiceDate(value: string): string {
   }).format(serviceDate);
 }
 
-function median(values: number[]): number | null {
-  if (values.length === 0) {
-    return null;
-  }
-
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0
-    ? (sorted[middle - 1] + sorted[middle]) / 2
-    : sorted[middle];
-}
-
 /** Volume d'un créneau : départs prévus, ou courses observées si elles sont plus nombreuses. */
 function tripVolume(hourStats: HourlyStat[]): number {
   const scheduled = hourStats.reduce((total, stat) => total + Number(stat.scheduled_trip_count), 0);
@@ -71,11 +59,6 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
     const dailyHours = observedDailyHours.filter((hourStats) =>
       !hourStats.some((stat) => (stat.collection_gaps ?? []).length > 0),
     );
-    const hourlyMedianArrivalDelays = dailyHours
-      .map((hourStats) => median(hourStats
-        .map((stat) => stat.median_end_delay_sec)
-        .filter((delay): delay is number => delay !== null && Number.isFinite(delay))))
-      .filter((delay): delay is number => delay !== null);
     // Part de courses, pas d'heures : un sens sans arrivée estimée (terminus sans
     // temps réel) ne fait plus échouer toute l'heure.
     const dailyStats = dailyHours.flat();
@@ -93,7 +76,10 @@ export default function HourlyGrid({ stats, loading, tooltipsEnabled }: HourlyGr
     ).values()];
 
     dailySummaries.set(date, {
-      statusColor: delayStatus(median(hourlyMedianArrivalDelays)),
+      // Couleur et pourcentage disent la même chose : part des courses à l'heure.
+      statusColor: onTimeShareStatus(
+        arrivalEstimatedTrips > 0 ? arrivalOnTimeTrips / arrivalEstimatedTrips : null,
+      ),
       onTimePercentage: arrivalEstimatedTrips > 0
         ? Math.round((arrivalOnTimeTrips / arrivalEstimatedTrips) * 100)
         : null,

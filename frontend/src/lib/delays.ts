@@ -32,6 +32,19 @@ export const STATUS_COLORS: Record<DelayStatus, string> = {
  */
 export const PARTIAL_ARRIVAL_COVERAGE = 0.5;
 
+/**
+ * Couleur d'une journée : part des courses (arrivée estimée) à ±ON_TIME_MAX_SEC.
+ * Vert à partir de 90 %, orange à partir de 75 %, rouge en dessous (choix du 02/12/2026).
+ */
+export const DAY_ON_TIME_GREEN_MIN = 0.9;
+export const DAY_ON_TIME_ORANGE_MIN = 0.75;
+
+export function onTimeShareStatus(share: number | null): DelayStatus {
+  if (share === null || !Number.isFinite(share)) return 'indisponible';
+  if (share >= DAY_ON_TIME_GREEN_MIN) return 'vert';
+  return share >= DAY_ON_TIME_ORANGE_MIN ? 'orange' : 'rouge';
+}
+
 /** Ordre de gravité, pour retenir le pire statut d'un créneau. */
 export const STATUS_RANK: Record<DelayStatus, number> = {
   indisponible: -1,
