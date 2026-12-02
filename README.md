@@ -317,7 +317,7 @@ Dans la grille, les heures touchées affichent un badge avec la cause et sont ex
 
 ## Base de données
 
-PostgreSQL 16 (`make up`, port `5432`, volume nommé). `postgres/init.sql` crée le schéma à la première initialisation ; l’importeur applique aussi les migrations (colonnes ajoutées depuis).
+PostgreSQL 16 (`make up`, port `5432`, volume nommé). `postgres/init.sql` crée le schéma à la première initialisation ; l’importeur applique aussi les migrations (colonnes ajoutées depuis). Il lit d’abord l’état du schéma dans le catalogue et n’exécute que les migrations manquantes, dans une transaction courte validée avant l’import (`ensure_schema()` dans `scripts/import_to_db.py`) : un `ALTER TABLE` garde un verrou exclusif jusqu’au commit, et bloquerait sinon les lectures du frontend pendant tout l’import d’une journée.
 
 | Table | Clé | Contenu |
 |---|---|---|

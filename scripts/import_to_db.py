@@ -142,6 +142,80 @@ COLLECTION_GAP_UPSERT = """
         cause = EXCLUDED.cause
 """
 
+STATUS_COLORS = ("bleu", "vert", "orange", "rouge", "indisponible")
+TRIP_JOURNEY_INDEX_NAME = "idx_trip_journeys_lookup"
+STATUS_COLOR_CONSTRAINT_NAME = "hourly_line_stats_status_color_check"
+# État du schéma lu dans le catalogue : une simple lecture, sans verrou sur les tables.
+SCHEMA_STATE_QUERY = f"""
+    SELECT 'column', table_name || '.' || column_name
+    FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps')
+    UNION ALL
+    SELECT 'index', indexname
+    FROM pg_indexes
+    WHERE schemaname = current_schema() AND indexname = '{TRIP_JOURNEY_INDEX_NAME}'
+    UNION ALL
+    SELECT 'constraint', pg_get_constraintdef(oid)
+    FROM pg_constraint
+    WHERE conname = '{STATUS_COLOR_CONSTRAINT_NAME}'
+      AND conrelid = to_regclass('hourly_line_stats')
+"""
+
+
+def pending_schema_migrations(state_rows) -> list[str]:
+    """Migrations encore nécessaires d'après l'état du catalogue (lignes de SCHEMA_STATE_QUERY).
+
+    Un ALTER TABLE prend un verrou ACCESS EXCLUSIVE gardé jusqu'au commit, même
+    quand il ne change rien : il bloquerait les lectures du frontend pendant tout
+    l'import. On ne l'exécute donc que si le schéma n'est pas à jour.
+    """
+    columns = {name for kind, name in state_rows if kind == "column"}
+    indexes = {name for kind, name in state_rows if kind == "index"}
+    constraints = [definition for kind, definition in state_rows if kind == "constraint"]
+
+    def has_table(table):
+        return any(column.startswith(f"{table}.") for column in columns)
+
+    pending = []
+    if has_table("hourly_line_stats"):
+        if "hourly_line_stats.scheduled_trip_count" not in columns:
+            pending.append(SCHEDULED_TRIP_COUNT_MIGRATION)
+        if not any(
+            all(f"'{color}'" in definition for color in STATUS_COLORS)
+            for definition in constraints
+        ):
+            pending.append(STATUS_COLOR_MIGRATION)
+    if not has_table("trip_journeys"):
+        pending.append(TRIP_JOURNEY_CREATE)
+    if "trip_journeys.departure_time_sec" not in columns:
+        pending.append(TRIP_JOURNEY_DEPARTURE_TIME_MIGRATION)
+    if "trip_journeys.is_observed" not in columns:
+        pending.append(TRIP_JOURNEY_OBSERVED_MIGRATION)
+    if not {"trip_journeys.start_delay_stop_id", "trip_journeys.end_delay_stop_id"} <= columns:
+        pending.append(TRIP_JOURNEY_DELAY_STOPS_MIGRATION)
+    if TRIP_JOURNEY_INDEX_NAME not in indexes:
+        pending.append(TRIP_JOURNEY_INDEX)
+    if not has_table("collection_gaps"):
+        pending.append(COLLECTION_GAP_CREATE)
+    if "collection_gaps.cause" not in columns:
+        pending.append(COLLECTION_GAP_CAUSE_MIGRATION)
+    return pending
+
+
+def ensure_schema(connection) -> list[str]:
+    """Applique les migrations manquantes dans une transaction courte, validée aussitôt.
+
+    Renvoie les migrations exécutées (liste vide si le schéma est à jour).
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(SCHEMA_STATE_QUERY)
+        pending = pending_schema_migrations(cursor.fetchall())
+        for statement in pending:
+            cursor.execute(statement)
+    connection.commit()
+    return pending
+
 
 def _store_collection_gaps(cursor, gaps) -> None:
     for gap_start_at, gap_end_at, _, _ in gaps:
@@ -543,16 +617,8 @@ def import_rows(
 
     try:
         with psycopg.connect(**config) as connection:
+            ensure_schema(connection)
             with connection.cursor() as cursor:
-                cursor.execute(SCHEDULED_TRIP_COUNT_MIGRATION)
-                cursor.execute(STATUS_COLOR_MIGRATION)
-                cursor.execute(TRIP_JOURNEY_CREATE)
-                cursor.execute(TRIP_JOURNEY_DEPARTURE_TIME_MIGRATION)
-                cursor.execute(TRIP_JOURNEY_OBSERVED_MIGRATION)
-                cursor.execute(TRIP_JOURNEY_DELAY_STOPS_MIGRATION)
-                cursor.execute(TRIP_JOURNEY_INDEX)
-                cursor.execute(COLLECTION_GAP_CREATE)
-                cursor.execute(COLLECTION_GAP_CAUSE_MIGRATION)
                 if collection_gaps is not None:
                     _remove_scheduled_pause_from_stored_gaps(
                         cursor, timedelta(minutes=5)
@@ -606,9 +672,8 @@ def import_collection_gaps(records, config, threshold=timedelta(minutes=5)):
 
     try:
         with psycopg.connect(**config) as connection:
+            ensure_schema(connection)
             with connection.cursor() as cursor:
-                cursor.execute(COLLECTION_GAP_CREATE)
-                cursor.execute(COLLECTION_GAP_CAUSE_MIGRATION)
                 _remove_scheduled_pause_from_stored_gaps(cursor, threshold)
                 if normalized:
                     _store_collection_gaps(cursor, normalized)

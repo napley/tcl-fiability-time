@@ -7,12 +7,88 @@ from unittest.mock import patch
 
 from scripts.import_to_db import (
     COLLECTION_GAP_UPSERT,
+    SCHEMA_STATE_QUERY,
+    STATUS_COLOR_MIGRATION,
     database_config,
+    ensure_schema,
     import_collection_gaps,
     import_rows,
     validate_collection_gaps,
     validate_data,
 )
+
+
+# État du catalogue d'une base à jour, au format de SCHEMA_STATE_QUERY.
+COMPLETE_SCHEMA_STATE = [
+    ("column", "hourly_line_stats.service_date"),
+    ("column", "hourly_line_stats.scheduled_trip_count"),
+    ("column", "trip_journeys.service_date"),
+    ("column", "trip_journeys.departure_time_sec"),
+    ("column", "trip_journeys.is_observed"),
+    ("column", "trip_journeys.start_delay_stop_id"),
+    ("column", "trip_journeys.end_delay_stop_id"),
+    ("column", "collection_gaps.gap_start_at"),
+    ("column", "collection_gaps.cause"),
+    ("index", "idx_trip_journeys_lookup"),
+    (
+        "constraint",
+        "CHECK ((status_color = ANY (ARRAY['bleu'::text, 'vert'::text, 'orange'::text, "
+        "'rouge'::text, 'indisponible'::text])))",
+    ),
+]
+
+
+class FakeDatabase:
+    """Pilote psycopg factice : enregistre les requêtes et les commits, répond au catalogue."""
+
+    def __init__(self, schema_state=COMPLETE_SCHEMA_STATE, existing_gaps=()):
+        self.schema_state = list(schema_state)
+        self.existing_gaps = list(existing_gaps)
+        self.statements = []
+        self.commits = []
+        self.driver = SimpleNamespace(Error=Exception, connect=self.connect)
+
+    def connect(self, **_):
+        database = self
+
+        class FakeCursor:
+            last_query = None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def execute(self, query, parameters=None):
+                self.last_query = query
+                database.statements.append((query, parameters))
+
+            def executemany(self, query, rows):
+                database.statements.append((query, list(rows)))
+
+            def fetchall(self):
+                if self.last_query == SCHEMA_STATE_QUERY:
+                    return database.schema_state
+                return database.existing_gaps
+
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def cursor(self):
+                return FakeCursor()
+
+            def commit(self):
+                database.commits.append(len(database.statements))
+
+        return FakeConnection()
+
+    def queries(self):
+        return [query for query, _ in self.statements]
 
 
 def sample_document():
@@ -118,36 +194,10 @@ class ImportValidationTests(unittest.TestCase):
             validate_collection_gaps([record])
 
     def test_collection_gaps_are_registered_with_idempotent_upsert(self):
-        statements = []
         existing_gaps = []
-
-        class FakeCursor:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return False
-
-            def execute(self, query, parameters=None):
-                statements.append((query, parameters))
-
-            def executemany(self, query, rows):
-                statements.append((query, list(rows)))
-
-            def fetchall(self):
-                return existing_gaps
-
-        class FakeConnection:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return False
-
-            def cursor(self):
-                return FakeCursor()
-
-        fake_driver = SimpleNamespace(connect=lambda **_: FakeConnection())
+        database = FakeDatabase(existing_gaps=existing_gaps)
+        fake_driver = database.driver
+        statements = database.statements
         records = [{
             "gap_start_at": "2026-11-28T14:12:04.266570Z",
             "gap_end_at": "2026-11-28T18:21:44.917776Z",
@@ -161,40 +211,15 @@ class ImportValidationTests(unittest.TestCase):
         self.assertEqual(len(statements[-1][1]), 1)
 
     def test_registration_removes_previously_stored_scheduled_pause_gap(self):
-        statements = []
         existing_gaps = [(
             datetime(2026, 11, 27, 23, 58, tzinfo=timezone.utc),
             datetime(2026, 11, 28, 3, 32, tzinfo=timezone.utc),
             "collecte",
         )]
 
-        class FakeCursor:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return False
-
-            def execute(self, query, parameters=None):
-                statements.append((query, parameters))
-
-            def executemany(self, query, rows):
-                statements.append((query, list(rows)))
-
-            def fetchall(self):
-                return existing_gaps
-
-        class FakeConnection:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return False
-
-            def cursor(self):
-                return FakeCursor()
-
-        fake_driver = SimpleNamespace(connect=lambda **_: FakeConnection())
+        database = FakeDatabase(existing_gaps=existing_gaps)
+        fake_driver = database.driver
+        statements = database.statements
         with patch.dict("sys.modules", {"psycopg": fake_driver}):
             import_collection_gaps([], {"host": "localhost"})
 
@@ -370,35 +395,9 @@ class ImportValidationTests(unittest.TestCase):
             self.assertEqual(database_config()["host"], "localhost")
 
     def test_complete_scope_deletes_old_stats_and_journeys_before_upsert(self):
-        statements = []
-
-        class FakeCursor:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return False
-
-            def execute(self, query, parameters=None):
-                statements.append((query, parameters))
-
-            def executemany(self, query, rows):
-                statements.append((query, list(rows)))
-
-        class FakeConnection:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return False
-
-            def cursor(self):
-                return FakeCursor()
-
-        fake_driver = SimpleNamespace(
-            Error=Exception,
-            connect=lambda **_: FakeConnection(),
-        )
+        database = FakeDatabase()
+        fake_driver = database.driver
+        statements = database.statements
         stats, alerts, journeys = validate_data(sample_document())
 
         with patch.dict("sys.modules", {"psycopg": fake_driver}):
@@ -426,36 +425,9 @@ class ImportValidationTests(unittest.TestCase):
         )
 
     def test_selected_service_date_deletes_all_old_line_scopes(self):
-        statements = []
-
-        class FakeCursor:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return False
-
-            def execute(self, query, parameters=None):
-                statements.append((query, parameters))
-
-            def executemany(self, query, rows):
-                statements.append((query, list(rows)))
-
-        class FakeConnection:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return False
-
-            def cursor(self):
-                return FakeCursor()
-
-        fake_driver = SimpleNamespace(
-            Error=Exception,
-            connect=lambda **_: FakeConnection(),
-        )
-
+        database = FakeDatabase()
+        fake_driver = database.driver
+        statements = database.statements
         with patch.dict("sys.modules", {"psycopg": fake_driver}):
             import_rows(
                 [],
@@ -475,6 +447,72 @@ class ImportValidationTests(unittest.TestCase):
                 ("DELETE FROM hourly_line_stats WHERE service_date = %s", (date(2026, 11, 20),)),
             ],
         )
+
+
+class SchemaMigrationTests(unittest.TestCase):
+    """Un ALTER TABLE verrouille la table jusqu'au commit : jamais pendant un import."""
+
+    def test_up_to_date_schema_runs_no_migration(self):
+        database = FakeDatabase()
+        with patch.dict("sys.modules", {"psycopg": database.driver}):
+            import_rows(
+                [],
+                [],
+                [],
+                {},
+                replace_scope=True,
+                replacement_scopes=[(date(2026, 11, 20), "T4")],
+                replace_service_dates=[date(2026, 11, 20)],
+            )
+
+        ddl = [query for query in database.queries() if query.lstrip().startswith(("ALTER", "CREATE"))]
+        self.assertEqual(ddl, [])
+        self.assertEqual(database.queries()[0], SCHEMA_STATE_QUERY)
+
+    def test_missing_migration_is_committed_before_the_import(self):
+        state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "trip_journeys.is_observed")]
+        database = FakeDatabase(schema_state=state)
+        stats, alerts, journeys = validate_data(sample_document())
+        with patch.dict("sys.modules", {"psycopg": database.driver}):
+            import_rows(stats, alerts, journeys, {}, replace_scope=True)
+
+        queries = database.queries()
+        alters = [position for position, query in enumerate(queries) if query.lstrip().startswith("ALTER")]
+        first_write = next(
+            position for position, query in enumerate(queries)
+            if query.lstrip().startswith(("DELETE", "INSERT"))
+        )
+        self.assertEqual(len(alters), 1)
+        self.assertIn("is_observed", queries[alters[0]])
+        self.assertTrue(database.commits)
+        # Le commit des migrations précède la première écriture de l'import.
+        self.assertLess(alters[0], database.commits[0])
+        self.assertLessEqual(database.commits[0], first_write)
+
+    def test_status_color_constraint_is_replaced_only_when_a_color_is_missing(self):
+        outdated = [row for row in COMPLETE_SCHEMA_STATE if row[0] != "constraint"] + [(
+            "constraint",
+            "CHECK ((status_color = ANY (ARRAY['vert'::text, 'orange'::text, 'rouge'::text])))",
+        )]
+
+        self.assertEqual(ensure_schema(FakeDatabase(schema_state=outdated).connect()), [STATUS_COLOR_MIGRATION])
+        self.assertEqual(ensure_schema(FakeDatabase().connect()), [])
+
+    def test_empty_database_creates_journey_and_gap_tables(self):
+        pending = ensure_schema(FakeDatabase(schema_state=[]).connect())
+
+        self.assertTrue(any("CREATE TABLE IF NOT EXISTS trip_journeys" in query for query in pending))
+        self.assertTrue(any("CREATE TABLE IF NOT EXISTS collection_gaps" in query for query in pending))
+        # hourly_line_stats est créée par postgres/init.sql : pas de migration sans elle.
+        self.assertFalse(any("ALTER TABLE hourly_line_stats" in query for query in pending))
+
+    def test_collection_gap_import_runs_no_migration_on_up_to_date_schema(self):
+        database = FakeDatabase()
+        with patch.dict("sys.modules", {"psycopg": database.driver}):
+            import_collection_gaps([], {"host": "localhost"})
+
+        ddl = [query for query in database.queries() if query.lstrip().startswith(("ALTER", "CREATE"))]
+        self.assertEqual(ddl, [])
 
 
 if __name__ == "__main__":
