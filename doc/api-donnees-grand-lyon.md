@@ -37,7 +37,7 @@ Les deux API JSON renvoient la même enveloppe paginée :
 
 URL : `https://data.grandlyon.com/fr/datapusher/ws/rdata/tcl_sytral.tclpassagearret/all.json?maxfeatures=100000&start=1`
 
-Une ligne = un passage prévu d'une course à **un** arrêt. Une même course apparaît donc une fois par arrêt restant à desservir. Un instantané complet compte ~7 000 à 8 000 lignes ; la collecte utilise `maxfeatures=100000` pour tout récupérer en une page.
+Une ligne = un passage prévu d'une course à **un** arrêt. Une même course apparaît donc une fois par arrêt restant à desservir. La taille d'un instantané suit l'offre (03/12/2026, médianes par heure) : 0 entre 01:00 et 03:00, ~3 500 à 04:00, ~37 000 aux pointes de 07:00 et 17:00 (maximum 37 941), ~27 000 en journée, ~7 600 à 22:00. La collecte utilise `maxfeatures=100000` pour tout récupérer en une page.
 
 ### Extrait
 
@@ -107,6 +107,21 @@ Les 100 lignes sont cohérentes avec un instant de génération compris entre 15
 **Confirmé le 01/12/2026** sur 392 captures consécutives et le GTFS : 100 % des annonces `T` sont égales à l'horaire GTFS et ne changent jamais d'une capture à l'autre ; les annonces `E` évoluent (95 % changent au terminus). `T` = horaire théorique, `E` = estimation temps réel. Un passage `T` ne porte aucune information de retard.
 
 Couverture des estimations `E` le long du trajet : environ 65 % des courses au premier arrêt, 75 % aux arrêts intermédiaires, 65 % à l'avant-dernier arrêt, mais **13 % seulement au terminus**, qui reste presque toujours théorique.
+
+### Fenêtre du flux : 90 min, dont deux dessertes estimées
+
+Description officielle du jeu de données : « les horaires estimés des deux prochaines dessertes de chaque ligne commerciale pour l'ensemble des arrêts du réseau TCL et Rhônexpress », « issus des calculs en temps réel des Systèmes d'Aide à l'Exploitation (ActIV) » et associés aux identifiants de l'offre théorique (arrêt, ligne, course) ; `type` « qualifie le temps d'attente » (`E` estimé, `T` théorique).
+
+**Vérifié le 04/12/2026** sur des captures du 03/12/2026 (05:00, 12:00, 22:30), en classant les passages de chaque couple (arrêt `id`, `ligne`) par `heurepassage` :
+
+- **Le flux ne se limite pas à deux dessertes** : il liste tous les passages des **~90 prochaines minutes** (horizon maximal 87 à 89 min, médiane 30 à 43 min), jusqu'à 15 par arrêt et par ligne en journée. Au-delà des deux premières, ce sont des horaires théoriques `T`.
+- **Ce sont les estimations qui sont limitées aux deux prochaines dessertes** : à 12:00, 80 % des passages de rang 1 et 77 % de rang 2 sont `E`, contre 16 à 17 % aux rangs suivants ; 3 980 couples sur 7 230 ont exactement deux `E`.
+- **Exceptions** : les trams (T1 à T7) ont des estimations sur toute la fenêtre, ainsi que quelques lignes (cars 6025 à 6027, 68, 124, C201…).
+
+Conséquences :
+
+- chaque course finit par être l'une des deux prochaines dessertes à chaque arrêt : on dispose donc d'une estimation `E` juste avant son passage, celle que l'agrégation retient. Une course restée `T` alors qu'elle était la prochaine desserte n'a reçu **aucune estimation** d'ActIV (véhicule non suivi), ce n'est pas un effet de la fenêtre ;
+- comme le flux publie aussi les horaires théoriques, il ne devrait **jamais être vide** quand des courses circulent ou partent dans l'heure : un flux vide dans ce cas est un arrêt de publication (cause `flux_vide`, voir README, « Coupures de collecte »). Le matin, il reprend vers 03:14 avec un départ de 04:12 (~1 h d'avance).
 
 ### Retrait des passages du flux
 

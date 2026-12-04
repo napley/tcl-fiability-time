@@ -130,7 +130,7 @@ Les trois sources utilisées exigent une authentification HTTP Basic (`GRANDLYON
 
 | Source | Jeu de données | Usage |
 |---|---|---|
-| Prochains passages | `tcl_sytral.tclpassagearret` | Temps réel, collecté toutes les 2 min (~7 000 à 8 000 passages par capture) |
+| Prochains passages | `tcl_sytral.tclpassagearret` | Temps réel, collecté toutes les 2 min : passages des ~90 prochaines minutes, estimés (`E`) pour les deux prochaines dessertes de chaque ligne à chaque arrêt, théoriques (`T`) au-delà ; de 0 la nuit à ~38 000 par capture aux heures de pointe |
 | Alertes trafic | `tcl_sytral.tclalertetrafic_2` | Annotation des créneaux |
 | Horaires théoriques | `tcl_sytral.tcltheorique/GTFS_TCL.ZIP` | Horaires, terminus, jours de circulation |
 
