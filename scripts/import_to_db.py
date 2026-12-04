@@ -50,9 +50,29 @@ STAT_UPSERT = """
 """
 # Anciennes alertes, identifiées par `n` (rang dans la réponse de l'API, pas un identifiant
 # stable) : une même alerte y figure sous plusieurs `alert_id`. Les identifiants actuels
-# (`alert_key`) commencent par une lettre ; les numériques sont retirés à chaque import.
+# (`alert_key`) commencent par une lettre. Après chaque import, une ancienne alerte n'est
+# retirée que si elle fait doublon (même titre, même début, mêmes lignes) avec une alerte
+# actuelle ou avec une autre ancienne alerte (on garde alors celle qui finit le plus tard).
+# Les autres sont conservées : les alertes terminées avant le 01/12/2026 n'existent que
+# sous cette forme, faute de relevés, et aucun recalcul ne peut les recréer.
 LEGACY_ALERT_ID_PATTERN = re.compile(r"^[0-9]+$")
-LEGACY_ALERT_DELETE = "DELETE FROM service_alerts WHERE alert_id ~ '^[0-9]+$'"
+LEGACY_ALERT_DELETE = """
+    DELETE FROM service_alerts AS legacy
+    WHERE legacy.alert_id ~ '^[0-9]+$'
+      AND EXISTS (
+        SELECT 1
+        FROM service_alerts AS other
+        WHERE other.alert_id <> legacy.alert_id
+          AND other.title = legacy.title
+          AND other.starts_at IS NOT DISTINCT FROM legacy.starts_at
+          AND other.affected_lines = legacy.affected_lines
+          AND (
+            other.alert_id !~ '^[0-9]+$'
+            OR (COALESCE(other.ends_at, 'infinity'::timestamp), other.alert_id)
+               > (COALESCE(legacy.ends_at, 'infinity'::timestamp), legacy.alert_id)
+          )
+      )
+"""
 
 ALERT_UPSERT = """
     INSERT INTO service_alerts (
@@ -689,9 +709,9 @@ def import_rows(
                             )
                 if stats:
                     cursor.executemany(STAT_UPSERT, stats)
-                cursor.execute(LEGACY_ALERT_DELETE)
                 if alerts:
                     cursor.executemany(ALERT_UPSERT, alerts)
+                cursor.execute(LEGACY_ALERT_DELETE)  # après l'upsert : doublons des alertes actuelles
                 if trip_journeys:
                     cursor.executemany(TRIP_JOURNEY_UPSERT, trip_journeys)
                 if collection_gaps:

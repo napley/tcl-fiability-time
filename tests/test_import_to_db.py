@@ -414,6 +414,17 @@ class ImportValidationTests(unittest.TestCase):
         self.assertIsNone(alerts[0][1])
         self.assertIsNone(alerts[0][2])
 
+    def test_legacy_alert_cleanup_runs_after_the_alert_upsert(self):
+        # Le nettoyage compare les anciennes alertes aux actuelles : celles-ci doivent être écrites.
+        database = FakeDatabase()
+        stats, alerts, journeys = validate_data(sample_document())
+        with patch.dict("sys.modules", {"psycopg": database.driver}):
+            import_rows(stats, alerts, journeys, {})
+
+        queries = database.queries()
+        upsert = next(i for i, query in enumerate(queries) if "INSERT INTO service_alerts" in query)
+        self.assertGreater(queries.index(LEGACY_ALERT_DELETE), upsert)
+
     def test_ignores_legacy_numeric_alert_ids_of_old_exports(self):
         # Exports antérieurs au 04/12/2026 : alert_id = `n`, rang instable dans la réponse.
         document = sample_document()
