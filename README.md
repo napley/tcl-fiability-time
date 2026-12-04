@@ -283,7 +283,7 @@ Structure du JSON exporté (extrait) :
     "snapshots_count": 13, "raw_passages_count": 86381, "valid_delays_count": 17900,
     "trip_journey_count": 1, "estimated_trip_journey_count": 1
   },
-  "service_alerts": [{"alert_id": "8", "starts_at": "2026-10-25 20:30:00", "ends_at": "2026-11-25 01:30:00",
+  "service_alerts": [{"alert_id": "a5094b4fdd45dd922", "starts_at": "2026-10-25 20:30:00", "ends_at": "2026-11-25 01:30:00",
                       "cause": "travaux", "title": "Travaux T10", "affected_lines": ["T4"],
                       "severity": "SIGNIFICANT_DELAYS"}],
   "hourly_line_stats": [{"service_date": "2026-11-21", "line_id": "T4", "direction_id": "Hôp. Feyzin Vénissieux",
@@ -318,7 +318,7 @@ Les statistiques déjà en base ne dépendent plus du GTFS : une nouvelle versio
 
 ## Alertes trafic
 
-La collecte relève les alertes toutes les 15 minutes et archive ces relevés (`.alerts.json`) avec les captures du jour, dans le dossier des données puis dans l’archive quotidienne. L’agrégation les relit en même temps que les captures : pour chaque date de service, elle connaît les alertes **réellement publiées ce jour-là**, même terminées et retirées du flux depuis. Elle y ajoute le flux actuel (`scripts/alerts_loader.py`, pages de 1 000), utile pour les journées antérieures aux relevés. Pour un même identifiant `n`, la version la plus récente l’emporte (`AlertBook`). **Limite connue** : `n` est le rang de l’alerte dans la réponse, pas un identifiant stable (voir [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md)) ; une même alerte peut donc apparaître sous plusieurs `alert_id`, et deux alertes peuvent s’écraser. Le frontend dédoublonne les alertes par contenu (titre, cause, sévérité, période). Puis elle :
+La collecte relève les alertes toutes les 15 minutes et archive ces relevés (`.alerts.json`) avec les captures du jour, dans le dossier des données puis dans l’archive quotidienne. L’agrégation les relit en même temps que les captures : pour chaque date de service, elle connaît les alertes **réellement publiées ce jour-là**, même terminées et retirées du flux depuis. Elle y ajoute le flux actuel (`scripts/alerts_loader.py`, pages de 1 000), utile pour les journées antérieures aux relevés. Une alerte est identifiée par `alert_key` : empreinte de sa ligne commerciale et d’exploitation, de son type d’objet, de son titre et de son début, préfixée par `a` (ex. `a5094b4fdd45dd922`). Le champ `n` de l’API n’est que le rang de l’alerte dans la réponse : il change au fil de la journée et désigne ensuite d’autres alertes (voir [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md)) ; jusqu’au 04/12/2026, il servait de clé, d’où des doublons et des alertes écrasées (58 sur 354 le 02/12/2026). La fin et le message ne font pas partie de la clé, TCL les modifiant sur une alerte publiée : pour une même alerte, la version la plus récente l’emporte (`AlertBook`). L’import supprime les anciennes alertes à identifiant numérique et ignore celles d’anciens exports ; le frontend dédoublonne en plus par contenu (titre, cause, sévérité, période). Puis elle :
 
 - **annote les créneaux** (`has_alert`, `alert_label`) qui chevauchent une alerte de la ligne ;
 - **alimente `service_alerts`** (`extract_service_alerts`).
@@ -352,7 +352,7 @@ PostgreSQL 16 (`make up`, port `5432`, volume nommé). `postgres/init.sql` crée
 |---|---|---|
 | `hourly_line_stats` | `service_date, line_id, direction_id, hour_slot` | Statistiques horaires |
 | `trip_journeys` | `… hour_slot, trip_id` | Une fiche par départ GTFS prévu, enrichie si la course est vue dans le flux. Le pipeline journalier écrit **toutes** les courses prévues de la date, y compris celles des lignes dont aucune course n’a été vue ce jour-là (nuits Pleine Lune pendant l’ancienne pause de collecte, lignes sans temps réel) ; le mode export ne le fait que pour les lignes observées, une date en bordure de période n’ayant que quelques observations |
-| `service_alerts` | `alert_id` (champ `n` de l’API) | Alertes avec période, lignes, sévérité |
+| `service_alerts` | `alert_id` (`alert_key`, empreinte du contenu de l’alerte) | Alertes avec période, lignes, sévérité |
 | `collection_gaps` | `gap_start_at, gap_end_at` | Coupures (UTC), durée et `cause` |
 
 - L’importeur lancé sur l’hôte se connecte à `localhost:5432` avec `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (environnement ou `.env`). Il ignore `DB_HOST` du `.env` (valeur `db` réservée à Compose) ; un `DB_HOST` exporté dans le shell est respecté.

@@ -335,5 +335,5 @@ Corrigés :
 
 Restent à vérifier :
 
-- ~~**Stabilité de `n`**~~ : tranché le 04/12/2026, `n` n'est **pas** stable (voir le tableau des champs). Une même alerte est enregistrée sous plusieurs `alert_id` et deux alertes peuvent s'écraser dans `AlertBook` ; le frontend dédoublonne par contenu en attendant une clé stable côté pipeline.
+- ~~**Stabilité de `n`**~~ : tranché le 04/12/2026, `n` n'est **pas** stable (voir le tableau des champs). Le pipeline identifie désormais une alerte par `alert_key` (ligne commerciale et d'exploitation, type d'objet, titre, début), unique dans chacun des 82 relevés du 02/12/2026 et stable quand TCL modifie la fin ou le message (voir README, « Alertes trafic »).
 Vérifiés le 01/12/2026 (voir plus haut) : `type` = `T` est théorique ; la disparition d'un passage ne date pas son passage réel. L'arrivée est désormais estimée par la dernière annonce `E` près du terminus (voir README, « Calculs ») ; `make diagnose` suit ces indicateurs.

@@ -5,7 +5,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from datetime import date, datetime, time as datetime_time
 
-from scripts.alerts_loader import check_alert_overlap
+from scripts.alerts_loader import alert_key, check_alert_overlap
 from scripts.gtfs_loader import get_active_service_ids
 from scripts.aggregation.constants import ON_TIME_DEPARTURE_MAX_DELAY_SEC
 from scripts.aggregation.journeys import aggregate_trip_journeys
@@ -424,7 +424,7 @@ def annotate_stats_with_alerts(
             hour_slot,
             reference_date or datetime.combine(service_date, datetime_time(hour_slot)),
         )
-        overlapping = list({str(alert.get("n", id(alert))): alert for alert in overlapping}.values())
+        overlapping = list({alert_key(alert) or id(alert): alert for alert in overlapping}.values())
 
         if overlapping:
             stat["has_alert"] = True

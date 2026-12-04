@@ -27,9 +27,11 @@ Champs retournés par alerte :
     - fin: date de fin (YYYY-MM-DD HH:MM:SS)
     - cause: cause courte (ex: "travaux sur les voies")
     - mode: "Bus", "Tramway", "Métro", etc.
+    - n: rang de l'alerte dans la réponse, PAS un identifiant stable (voir alert_key)
 """
 
 import base64
+import hashlib
 import json
 import os
 from datetime import datetime, timedelta
@@ -44,6 +46,25 @@ ALERTS_URL = (
 )
 ALERTS_PAGE_SIZE = 1000
 ALERTS_MAX_PAGES = 20
+
+
+# Champs qui identifient une alerte. `n` n'en fait pas partie : c'est le rang de l'alerte
+# dans la réponse, qui change au fil de la journée (relevés du 02/12/2026 : une même
+# déviation de la 115 a porté les `n` 167 à 177, et 307 `n` sur 309 ont désigné plusieurs
+# alertes). `fin` et `message` non plus : TCL les modifie sur une alerte publiée.
+ALERT_KEY_FIELDS = ("ligne_cli", "ligne_com", "typeobjet", "titre", "debut")
+
+
+def alert_key(alert: dict) -> str:
+    """Identifiant stable d'une alerte, calculé sur son contenu ; vide si elle n'en a aucun.
+
+    Préfixé par `a` pour ne jamais ressembler aux anciens identifiants numériques (`n`).
+    """
+    parts = [str(alert.get(field) or "").strip() for field in ALERT_KEY_FIELDS]
+    if not any(parts):
+        return ""
+    digest = hashlib.sha1("\x1f".join(parts).encode("utf-8")).hexdigest()
+    return f"a{digest[:16]}"
 
 
 def alert_line_ids(alert: dict) -> list[str]:
@@ -331,7 +352,7 @@ def extract_service_alerts(
     Retourne une liste de dictionnaires légers :
     [
         {
-            "alert_id": "n" (identifiant de l'alerte),
+            "alert_id": alert_key(alerte) (identifiant stable, voir alert_key),
             "starts_at": "YYYY-MM-DD HH:MM:SS",
             "ends_at": "YYYY-MM-DD HH:MM:SS",
             "cause": "travaux sur les voies",
@@ -342,7 +363,7 @@ def extract_service_alerts(
         ...
     ]
 
-    Les alertes sont dédoublonnées par alert_id et filtrées par date.
+    Les alertes sont dédoublonnées par alert_id (alert_key) et filtrées par date.
     """
     if reference_date is None:
         reference_date = datetime.now()
@@ -351,7 +372,7 @@ def extract_service_alerts(
     service_alerts: list[dict] = []
 
     for alert in alerts:
-        alert_id = str(alert.get("n", ""))
+        alert_id = alert_key(alert)
         if not alert_id or alert_id in seen_ids:
             continue
 
@@ -412,10 +433,11 @@ def extract_service_alerts(
 
 
 class AlertBook:
-    """Alertes connues pour une période, dédoublonnées par identifiant `n`.
+    """Alertes connues pour une période, dédoublonnées par `alert_key`.
 
     Sources : relevés archivés par la collecte (`.alerts.json`) et flux actuel.
-    Pour un même identifiant, la version la plus récemment relevée l'emporte.
+    Pour une même alerte, la version la plus récemment relevée l'emporte (fin ou
+    message modifiés par TCL).
     `alerts` est une liste mise à jour sur place : on peut la transmettre avant
     la lecture des sources, elle se remplit au fil des relevés.
     """
@@ -429,7 +451,7 @@ class AlertBook:
         if from_snapshot:
             self.snapshot_count += 1
         for alert in alerts:
-            alert_id = str(alert.get("n", "")).strip()
+            alert_id = alert_key(alert)
             if not alert_id:
                 continue
             known = self._by_id.get(alert_id)

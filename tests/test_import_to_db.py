@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from scripts.import_to_db import (
     COLLECTION_GAP_UPSERT,
+    LEGACY_ALERT_DELETE,
     SCHEMA_STATE_QUERY,
     STATUS_COLOR_MIGRATION,
     database_config,
@@ -409,6 +410,17 @@ class ImportValidationTests(unittest.TestCase):
         self.assertIsNone(alerts[0][1])
         self.assertIsNone(alerts[0][2])
 
+    def test_ignores_legacy_numeric_alert_ids_of_old_exports(self):
+        # Exports antérieurs au 04/12/2026 : alert_id = `n`, rang instable dans la réponse.
+        document = sample_document()
+        legacy = document["service_alerts"][0].copy()
+        legacy["alert_id"] = "167"
+        document["service_alerts"].append(legacy)
+
+        _, alerts, _ = validate_data(document)
+
+        self.assertEqual([alert[0] for alert in alerts], ["alert-1"])
+
     def test_rejects_duplicate_alert_ids(self):
         document = sample_document()
         document["service_alerts"].append(document["service_alerts"][0].copy())
@@ -447,6 +459,7 @@ class ImportValidationTests(unittest.TestCase):
                 ("DELETE FROM hourly_line_stats WHERE service_date = %s AND line_id = %s", (date(2026, 11, 20), "T4")),
                 ("DELETE FROM trip_journeys WHERE service_date = %s AND line_id = %s", (date(2026, 11, 21), "T4")),
                 ("DELETE FROM hourly_line_stats WHERE service_date = %s AND line_id = %s", (date(2026, 11, 21), "T4")),
+                (LEGACY_ALERT_DELETE, None),
             ],
         )
 
@@ -471,6 +484,7 @@ class ImportValidationTests(unittest.TestCase):
             [
                 ("DELETE FROM trip_journeys WHERE service_date = %s", (date(2026, 11, 20),)),
                 ("DELETE FROM hourly_line_stats WHERE service_date = %s", (date(2026, 11, 20),)),
+                (LEGACY_ALERT_DELETE, None),
             ],
         )
 

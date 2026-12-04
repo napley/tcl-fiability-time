@@ -48,6 +48,12 @@ STAT_UPSERT = """
         alert_label = EXCLUDED.alert_label,
         scheduled_trip_count = EXCLUDED.scheduled_trip_count
 """
+# Anciennes alertes, identifiées par `n` (rang dans la réponse de l'API, pas un identifiant
+# stable) : une même alerte y figure sous plusieurs `alert_id`. Les identifiants actuels
+# (`alert_key`) commencent par une lettre ; les numériques sont retirés à chaque import.
+LEGACY_ALERT_ID_PATTERN = re.compile(r"^[0-9]+$")
+LEGACY_ALERT_DELETE = "DELETE FROM service_alerts WHERE alert_id ~ '^[0-9]+$'"
+
 ALERT_UPSERT = """
     INSERT INTO service_alerts (
         alert_id, starts_at, ends_at, cause, title, affected_lines, severity
@@ -414,6 +420,8 @@ def _validate_alerts(alerts):
         if not isinstance(alert, dict):
             raise ValueError(f"{location} must be an object")
         alert_id = _required_string(alert, "alert_id", location)
+        if LEGACY_ALERT_ID_PATTERN.match(alert_id):
+            continue  # export antérieur au 04/12/2026 : identifiant `n` instable, ignoré
         if alert_id in seen_ids:
             raise ValueError(f"{location} has a duplicate alert_id")
         seen_ids.add(alert_id)
@@ -673,6 +681,7 @@ def import_rows(
                             )
                 if stats:
                     cursor.executemany(STAT_UPSERT, stats)
+                cursor.execute(LEGACY_ALERT_DELETE)
                 if alerts:
                     cursor.executemany(ALERT_UPSERT, alerts)
                 if trip_journeys:

@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from scripts.alerts_loader import (
     AlertBook,
+    alert_key,
     alert_line_ids,
     check_alert_overlap,
     extract_service_alerts,
@@ -78,7 +79,7 @@ class ServiceAlertExtractionTests(unittest.TestCase):
 
         extracted = extract_service_alerts([alert], "2026-11-28", datetime(2026, 11, 28, 0, 0))
 
-        self.assertEqual([item["alert_id"] for item in extracted], ["overnight"])
+        self.assertEqual([item["alert_id"] for item in extracted], [alert_key(alert)])
 
     def test_excludes_alerts_that_ended_the_previous_day(self):
         alert = {
@@ -94,20 +95,97 @@ class ServiceAlertExtractionTests(unittest.TestCase):
         self.assertEqual(extracted, [])
 
 
+# Relevés réels du 02/12/2026 (ligne 115) : la même alerte change de `n` d'un relevé à
+# l'autre, et un `n` désigne ensuite une autre alerte.
+DEVIATION_115 = {
+    "n": 167, "type": "Perturbation", "niveauseverite": 20,
+    "ligne_cli": "115", "ligne_com": "115", "typeobjet": "line", "listeobjet": "115",
+    "debut": "2026-11-16 04:30:00", "fin": "2027-03-01 01:30:00",
+    "titre": "Déviée deux sens -", "cause": "travaux", "typeseverite": "SIGNIFICANT_DELAYS",
+    "message": "La ligne est déviée dans les deux sens.",
+}
+SHORT_DEVIATION_115 = {
+    **DEVIATION_115, "n": 168,
+    "debut": "2026-12-01 04:30:00", "fin": "2026-12-09 01:30:00",
+}
+SAULAIE_115 = {
+    **DEVIATION_115, "n": 169,
+    "titre": "Arrêt La Saulaie reporté -", "debut": "2026-11-16 18:33:00", "fin": "2027-02-16 01:30:00",
+}
+
+
+class AlertKeyTests(unittest.TestCase):
+    def test_same_alert_keeps_its_key_when_its_rank_n_changes(self):
+        renumbered = {**DEVIATION_115, "n": 177, "last_update_fme": "2026-12-02 18:05:05"}
+
+        self.assertEqual(alert_key(renumbered), alert_key(DEVIATION_115))
+
+    def test_updated_end_or_message_keeps_the_key(self):
+        # « Arrêt Musée de Confluence reporté » : fin ramenée du 01/03/2027 au 07/12/2026.
+        updated = {**DEVIATION_115, "fin": "2026-12-07 21:00:00", "message": "Texte corrigé."}
+
+        self.assertEqual(alert_key(updated), alert_key(DEVIATION_115))
+
+    def test_same_title_with_another_period_is_another_alert(self):
+        keys = {alert_key(alert) for alert in (DEVIATION_115, SHORT_DEVIATION_115, SAULAIE_115)}
+
+        self.assertEqual(len(keys), 3)
+
+    def test_same_alert_on_another_line_is_another_alert(self):
+        self.assertNotEqual(
+            alert_key(DEVIATION_115),
+            alert_key({**DEVIATION_115, "ligne_cli": "C19", "ligne_com": "C19", "listeobjet": "C19"}),
+        )
+
+    def test_key_never_looks_like_a_legacy_numeric_id(self):
+        self.assertRegex(alert_key(DEVIATION_115), r"^a[0-9a-f]{16}$")
+        self.assertEqual(alert_key({"n": 3}), "")
+
+
+class ServiceAlertDeduplicationTests(unittest.TestCase):
+    def test_renumbered_copies_of_an_alert_are_exported_once(self):
+        alerts = [DEVIATION_115, {**DEVIATION_115, "n": 171}, SHORT_DEVIATION_115, SAULAIE_115]
+
+        extracted = extract_service_alerts(alerts, "2026-12-02", datetime(2026, 12, 2))
+
+        self.assertEqual(
+            sorted((item["title"], item["starts_at"]) for item in extracted),
+            [
+                ("Arrêt La Saulaie reporté -", "2026-11-16 18:33:00"),
+                ("Déviée deux sens -", "2026-11-16 04:30:00"),
+                ("Déviée deux sens -", "2026-12-01 04:30:00"),
+            ],
+        )
+
+
 class AlertBookTests(unittest.TestCase):
     def test_latest_version_of_each_alert_wins_whatever_the_reading_order(self):
         book = AlertBook()
         alerts = book.alerts
-        book.add(datetime(2026, 11, 20, 12, 0), [{"n": 7, "fin": "2026-11-20 18:00:00"}])
-        book.add(datetime(2026, 11, 20, 8, 0), [{"n": 7, "fin": "2026-11-20 10:00:00"}, {"n": 8}])
-        book.add(datetime(2026, 11, 21, 9, 0), [{"titre": "sans identifiant"}], from_snapshot=False)
+        later = {**DEVIATION_115, "n": 175, "fin": "2026-12-20 01:30:00"}
+        book.add(datetime(2026, 12, 2, 12, 0), [later])
+        book.add(datetime(2026, 12, 2, 8, 0), [DEVIATION_115, SAULAIE_115])
+        book.add(datetime(2026, 12, 3, 9, 0), [{"n": 4}], from_snapshot=False)
 
         self.assertIs(book.alerts, alerts)  # liste mise à jour sur place
         self.assertEqual(
-            sorted((str(a["n"]), a.get("fin")) for a in alerts),
-            [("7", "2026-11-20 18:00:00"), ("8", None)],
+            sorted((a["titre"], a["fin"]) for a in alerts),
+            [
+                ("Arrêt La Saulaie reporté -", "2027-02-16 01:30:00"),
+                ("Déviée deux sens -", "2026-12-20 01:30:00"),
+            ],
         )
         self.assertEqual(book.snapshot_count, 2)
+
+    def test_a_rank_n_reused_by_another_alert_no_longer_overwrites_it(self):
+        book = AlertBook()
+        book.add(datetime(2026, 12, 2, 8, 0), [DEVIATION_115])
+        book.add(datetime(2026, 12, 2, 9, 0), [{**SAULAIE_115, "n": DEVIATION_115["n"]}])
+
+        self.assertEqual(
+            sorted(a["titre"] for a in book.alerts),
+            ["Arrêt La Saulaie reporté -", "Déviée deux sens -"],
+        )
 
 
 if __name__ == "__main__":

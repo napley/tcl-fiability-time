@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.aggregate_tcl_passages import main
+from scripts.alerts_loader import alert_key
 from scripts.aggregation.hourly import (
     aggregate_by_hour,
     annotate_stats_with_alerts,
@@ -811,6 +812,27 @@ class TripJourneyAggregationTests(unittest.TestCase):
             annotate_stats_with_alerts(stats, [])
 
         self.assertEqual(check.call_args.args[1:4], ("2026-11-28", "TB11", 1))
+
+    def test_alert_label_keeps_distinct_alerts_sharing_a_rank_n(self):
+        # `n` est le rang de l'alerte dans la réponse : deux alertes de la 115 relevées à
+        # des heures différentes peuvent avoir le même `n` (relevés du 02/12/2026).
+        common = {
+            "n": 167, "ligne_cli": "115", "ligne_com": "115", "typeobjet": "line",
+            "listeobjet": "115", "fin": "2027-02-16 01:30:00", "typeseverite": "SIGNIFICANT_DELAYS",
+        }
+        alerts = [
+            {**common, "titre": "Déviée deux sens -", "debut": "2026-11-16 04:30:00"},
+            {**common, "titre": "Arrêt La Saulaie reporté -", "debut": "2026-11-16 18:33:00"},
+        ]
+        stats = [{
+            "service_date": "2026-12-02", "line_id": "115", "hour_slot": 8,
+            "has_alert": False, "alert_label": "",
+        }]
+
+        annotate_stats_with_alerts(stats, alerts)
+
+        self.assertTrue(stats[0]["has_alert"])
+        self.assertEqual(stats[0]["alert_label"], "Déviée deux sens -, Arrêt La Saulaie reporté -")
 
     def test_service_date_is_the_civil_date_of_the_scheduled_departure(self):
         self.assertEqual(
@@ -2034,7 +2056,7 @@ class SnapshotArchiveTests(unittest.TestCase):
                     self.assertEqual(main(), 0)
 
             stats, alerts = import_rows.call_args.args[0], import_rows.call_args.args[1]
-            self.assertEqual([alert[0] for alert in alerts], ["42"])
+            self.assertEqual([alert[0] for alert in alerts], [alert_key(archived_alert)])
             self.assertTrue(any(stat[10] for stat in stats))  # has_alert sur le créneau de 08:00
 
     def test_main_aggregates_archive_and_keeps_it_in_place(self):
