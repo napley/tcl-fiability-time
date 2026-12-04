@@ -209,6 +209,8 @@ Fichiers lus par `scripts/gtfs_loader.py` : `trips.txt`, `stop_times.txt`, `rout
 
 ## 4. Tracés des lignes — WFS
 
+**Pagination** : le GeoServer de Grand Lyon ne renvoie que 1 000 objets par réponse ; sans pagination, des lignes entières manquent (15, 52, 89, C5, C7, C12… d'après Lyon Pocket, `CLAUDE.md` et `coupures/README.md`). Le tracé de RX en est absent, bien que la ligne circule dans le flux SIRI.
+
 Jeu « Réseau transport commun lyonnais » : <https://data.grandlyon.com/portail/fr/jeux-de-donnees/reseau-transport-commun-lyonnais/info>. Constaté le 02/12/2026 : service WFS GeoServer **accessible sans authentification**, réponse GeoJSON en WGS84 (longitude, latitude).
 
 URL (bus, toutes les entités) :
@@ -304,9 +306,14 @@ Constats sur l'instantané :
 
 - 597 entrées, 578 véhicules distincts, 126 lignes ; chaque entrée a une course. `RecordedAtTime` s'étale sur les 4 minutes précédant la réponse.
 - `Delay` (durée ISO 8601, négative en avance) : médiane +90 s, 90 % sous +335 s, de −322 s à +1 776 s ; 43 valeurs nulles.
-- `VehicleStatus` : `IN_PROGRESS` 474, `AT_ORIGIN` 7, `CANCELLED` 2, absent 114. `Occupancy` : présent 38 fois (`SEATS_AVAILABLE`).
+- `VehicleStatus` : `IN_PROGRESS` 474, `AT_ORIGIN` 7, `CANCELLED` 2, absent 114. `Occupancy` : présent 38 fois (`SEATS_AVAILABLE`). `CANCELLED` pourrait distinguer une course annulée d'une course sans temps réel (à rapprocher des alertes « Trajet non effectué »).
+- **Véhicules en double** (repéré dans le dépôt [`Snownamida/lyon`](https://github.com/Snownamida/lyon), licence MIT, vérifié le 04/12/2026 sur l'instantané) : 18 véhicules sur 578 ont deux entrées, chacune sur une **course consécutive du même véhicule**, par exemple le bus 3634 (ligne 109) sur `109_109A-002AM_00301010` (`Delay` PT1M24S, relevé à 09:14:38) et `…00301011` (PT0S, relevé à 09:15:07). Probablement le même phénomène que les annonces incohérentes des prochains passages (course publiée sous l'identifiant d'une autre course du même véhicule). Ce dépôt garde l'entrée de plus petit retard absolu ; dans les deux cas examinés, l'entrée la plus récente (`RecordedAtTime`) est celle de la course suivante, critère sans doute plus sûr, à vérifier sur la collecte. Sa ponctualité (tout `Delay` non nul compte comme retard ou avance, sans tolérance) n'est pas comparable à la nôtre (±5 min).
 - **Inutilisables** : `ActualArrivalTime` / `ActualDepartureTime` jamais renseignés (`0001-01-01T00:00:00Z`), `ArrivalStatus` toujours `ON_TIME`, `PreviousCalls` / `OnwardCalls` vides.
 - **Couverture partielle** : présentes des lignes numérotées de 31 à 144, `C1`, `C2`, `C5`, `C6`, `C8` à `C27`, `T1` à `T7`, `RX`, des cars (`2002`, `5001`, `6025`…) ; absents les lignes 1 à 30, `C3`, `C4`, `C7`, `C11` et le métro. À confirmer sur une journée.
+
+**Rythme de publication** (d'après l'application Lyon Pocket, dépôt [`solal3105/alerte-tcl`](https://github.com/solal3105/alerte-tcl), `cloudflare-worker/worker.js`, observations d'octobre 2026, à vérifier sur notre collecte) : les positions arrivent chez Grand Lyon **par vagues, environ toutes les 30 s**, à des instants irréguliers ; la position la plus récente d'une vague a déjà 0 à 25 s, une position a toujours au moins 45 s de retard. `RecordedAtTime` ne dit donc pas quand la vague a été publiée (critère de choix entre deux entrées d'un même véhicule à valider avec prudence). Notre collecte d'essai, toutes les 60 s, capte environ une vague sur deux.
+
+**Charge** : Grand Lyon s'est plaint en octobre 2026 de la charge créée par cette application (appels de chaque utilisateur, sans cache). Notre collecte vient d'un seul serveur (~7 Mo de passages toutes les 2 min, alertes, positions toutes les 60 s) ; ne pas descendre sous ~30 s.
 
 Intérêt : en collectant ce flux toutes les 30 à 60 s, la position d'un véhicule près d'un arrêt daterait son passage (mesure, et non estimation `E`). `Delay` donne en plus le retard calculé par l'exploitant.
 

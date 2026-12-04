@@ -84,7 +84,7 @@ Ne pas faire de jointure rigide avec le GTFS :
 
 1. **Course coupée** (même `trip_id`, arrêts sautés) : calculer sur les arrêts réellement observés, marquer les autres comme sautés.
 2. **Navette de remplacement** (`trip_id` inconnu du GTFS) : rattacher à la ligne et à l’heure de départ observée.
-3. **Portion de ligne sans temps réel** : afficher un badge « service interrompu » plutôt qu’un retard.
+3. **Portion de ligne sans temps réel** : afficher un badge « service interrompu » plutôt qu’un retard. Piste : TCL ne décrit ces coupures que dans le texte des alertes (« la ligne D circule uniquement de Gare de Vaise à Saxe-Gambetta, les lundis et mardis à partir de 21h20 ») ; l’application Lyon Pocket ([`solal3105/alerte-tcl`](https://github.com/solal3105/alerte-tcl), dossier `coupures/`, licence libre pour un usage non commercial) en tire ligne, tronçon, arrêts et créneaux, exceptions comprises (« sauf le 7 décembre »), et publie `coupures.json` toutes les 5 min. S’en inspirer, ou lire ce fichier en citant la source.
 
 En V2, construire la séquence d’arrêts à partir des arrêts réellement desservis; les arrêts sautés apparaissent en pointillés.
 
@@ -115,7 +115,7 @@ En V2, construire la séquence d’arrêts à partir des arrêts réellement des
 Étapes :
 
 1. ~~Confirmer l’accès~~ : fait le 02/12/2026, `https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json` répond avec les identifiants Grand Lyon actuels.
-2. **Collecte d’essai** (en cours depuis le 04/12/2026 : `tcl-collect-vehicles.service`, toutes les 60 s, dans `TCL_VEHICLES_DIR`, voir README) ; reste à l’analyser sur plusieurs jours, dans un dossier à part : couverture par ligne (l’instantané du 02/12/2026 n’a ni les lignes 1 à 30, ni `C3`, `C4`, `C7`, `C11`, ni le métro), part des courses suivies et sa stabilité selon l’heure et le jour, fréquence de mise à jour des positions.
+2. **Collecte d’essai** (en cours depuis le 04/12/2026 : `tcl-collect-vehicles.service`, toutes les 60 s, dans `TCL_VEHICLES_DIR`, voir README) ; reste à l’analyser sur plusieurs jours, y compris le **rythme réel des vagues de positions** (~30 s selon Lyon Pocket : à 60 s on en capte une sur deux ; 30 s serait l’optimum pour dater les passages, sans descendre plus bas pour ne pas charger Grand Lyon), les **véhicules en double sur deux courses consécutives** (fréquence, choix de l’entrée par `RecordedAtTime`, lien avec les annonces incohérentes) et `VehicleStatus` = `CANCELLED` face aux alertes « Trajet non effectué » (voir [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md), section 5), dans un dossier à part : couverture par ligne (l’instantané du 02/12/2026 n’a ni les lignes 1 à 30, ni `C3`, `C4`, `C7`, `C11`, ni le métro), part des courses suivies et sa stabilité selon l’heure et le jour, fréquence de mise à jour des positions.
 3. Choisir les lignes éligibles à partir de ces chiffres, ajouter le flux à la collecte **en complément** des passages, et réviser le piège « aucun identifiant de véhicule » d’`AGENTS.md`.
 4. Calculer les passages mesurés (proximité de l’arrêt dans l’ordre de la course) et les comparer aux estimations `E` sur les mêmes courses avant de les utiliser.
 
