@@ -23,13 +23,14 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
 3. **Suivre la couverture des retards** avec `make diagnose` sur les nouvelles journées (référence au 01/12/2026 : départ 69 % des courses, arrivée 67 % avec le repli à 20 min, durée 65 %). Hypothèses tranchées le 01/12/2026 : `T` = horaire théorique ; la disparition d’un passage ne date pas son passage réel.
    - ~~l’identifiant `n` des alertes est-il stable d’un appel à l’autre ?~~ Tranché le 04/12/2026 sur les relevés `.alerts.json` du 02/12 : **non**, `n` est le rang de l’alerte dans la réponse (une même alerte de la 115 porte les `n` 167 à 177 dans la journée). Voir l’étape suivante.
 4. ~~**Clé stable pour les alertes**~~ : fait le 04/12/2026, `alert_id` = `alert_key` (empreinte de la ligne, du type d’objet, du titre et du début) dans `scripts/alerts_loader.py`, au lieu du rang `n` qui créait des doublons et écrasait des alertes (58 sur 354 le 02/12/2026). Le prochain import automatique suffit à retirer les doublons (les anciennes alertes sans équivalent, comme celles de novembre, sont conservées) et à enregistrer le message des alertes en cours. **Recommandé ensuite sur le serveur** : relancer `make pipeline` sur toute la plage, pour retrouver les alertes terminées perdues et recalculer `has_alert` sur les journées qui ont des relevés (depuis le 01/12/2026).
-5. **Recompresser les anciennes archives `.tar.gz` en `.tar.xz`** : `make recompress-archives` (ajouté le 02/12/2026, environ 8 min et 200 Mo gagnés par journée). Lancer d’abord avec `RECOMPRESS_ARGS="--dry-run"`, de préférence hors des heures d’agrégation.
-6. **Améliorations envisagées pour les coupures et données manquantes** :
+5. **Récupérer le GTFS de novembre 2026** (piste notée le 04/12/2026) : seule source connue, Transitland (version du 18/11/2026, SHA-1 `e3452df5…`), au téléchargement payant ; procédure dans le README, « GTFS et versions ». En attendant, les journées de novembre gardent l’ancien calcul.
+6. **Recompresser les anciennes archives `.tar.gz` en `.tar.xz`** : `make recompress-archives` (ajouté le 02/12/2026, environ 8 min et 200 Mo gagnés par journée). Lancer d’abord avec `RECOMPRESS_ARGS="--dry-run"`, de préférence hors des heures d’agrégation.
+7. **Améliorations envisagées pour les coupures et données manquantes** :
    - ~~afficher les lignes sans aucune observation d’une journée~~ : fait le 02/12/2026 dans le pipeline journalier (départs GTFS prévus en gris) ;
    - ~~signaler les captures vides alors que des courses sont prévues~~ : fait le 04/12/2026, cause `flux_vide`, incidents fusionnés (voir README, « Coupures de collecte ») ;
    - signaler les captures anormalement pauvres sans être vides (flux dégradé : à 00:50 le 03/12, 4 passages pour 53 courses prévues).
-7. **Préparer la production** : frontend en `next start` plutôt qu’en mode développement, hébergement, secrets, authentification si nécessaire, éventuelle base PostgreSQL managée (Neon, Supabase).
-8. **Développer la V2** (ci-dessous).
+8. **Préparer la production** : frontend en `next start` plutôt qu’en mode développement, hébergement, secrets, authentification si nécessaire, éventuelle base PostgreSQL managée (Neon, Supabase).
+9. **Développer la V2** (ci-dessous).
 
 ## Choix de conception V1 conservés
 

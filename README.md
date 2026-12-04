@@ -42,7 +42,7 @@ La V1 est implémentée :
 - coupures de collecte détectées et classées par cause (serveur ou collecteur arrêté, API indisponible) ;
 - PostgreSQL 16 et frontend Next.js dans deux services Docker Compose.
 
-**Limite connue** : le versionnement du GTFS a commencé le 01/12/2026 et aucune version ne décrit novembre 2026 (voir [GTFS et versions](#gtfs-et-versions)). Les journées de novembre ne sont pas recalculables ; les calculs fiables commencent au 01/12/2026. Suite du projet : [`ROADMAP.md`](ROADMAP.md).
+**Limite connue** : le versionnement du GTFS a commencé le 01/12/2026 et aucune version ne décrit novembre 2026 (voir [GTFS et versions](#gtfs-et-versions)). Les journées de novembre ne sont pas recalculables ; les calculs fiables commencent au 01/12/2026. La version en vigueur en novembre existe chez Transitland, mais son téléchargement est payant (voir [GTFS et versions](#gtfs-et-versions)). Suite du projet : [`ROADMAP.md`](ROADMAP.md).
 
 ## Arborescence
 
@@ -324,6 +324,8 @@ TCL publie régulièrement un nouveau GTFS (versions hebdomadaires). `scripts/gt
 - **Période couverte** = calendrier (`calendar.txt`, ajouts de `calendar_dates.txt`) **restreint à `feed_start_date` / `feed_end_date`** de `feed_info.txt`, recalculée à chaque lecture. Quelques services anciens étendent le calendrier : la version du 01/12/2026 allait du 31/10/2026 au 31/08/2027 d’après son calendrier, mais ne prévoyait que 601 à 1 748 courses par jour en novembre, contre environ 21 700 en décembre. Son `feed_info.txt` déclare 01/12/2026 → 31/03/2027. **Aucune version archivée ne décrit donc novembre 2026** (versionnement commencé le 01/12) : les journées de novembre ne sont plus recalculées, et celles déjà en base viennent d’un GTFS très incomplet (courses sans correspondance, départs prévus manquants).
 
 Les statistiques déjà en base ne dépendent plus du GTFS : une nouvelle version ne change la base que si l’on relance le pipeline.
+
+**Version manquante de novembre 2026** (constaté le 04/12/2026) : le catalogue [Transitland](https://www.transit.land/data/feeds/f-u05-tcl~systral) (flux `f-u05-tcl~systral`, même `GTFS_TCL.ZIP`, GTFS statique seulement) a archivé la version **récupérée le 18/11/2026, valable du 18/11/2026 au 18/03/2027**, SHA-1 `e3452df5afc10f56e1a75a2bd61fe60b2b25fd4c` (la précédente date du 18/10/2025). Elle couvre les captures de novembre (à partir du 20/11), mais son téléchargement est **payant**. Si elle devient accessible (ou si une autre source la fournit, par exemple bus-tracker.fr), vérifier son empreinte (`sha1sum`), l’archiver avec `make gtfs-add GTFS_FILE=… GTFS_FIRST_SEEN=2026-11-18`, puis relancer le pipeline sur `--service-date-from 2026-11-20 --service-date-to 2026-11-30` et contrôler le rapprochement avec `make diagnose` (une version intermédiaire entre le 18/11 et le 01/12 a pu exister).
 
 ## Alertes trafic
 
