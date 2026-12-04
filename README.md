@@ -164,7 +164,7 @@ Points d’attention :
 |---|---|
 | `YYYYMMDDTHHMMSS.ffffffZ.json` | Réponse brute, horodatage UTC, écrite de façon atomique (fichier temporaire, `fsync`, renommage, `fsync` du dossier : un arrêt brutal ne laisse pas de fichier vide) |
 | `YYYYMMDDTHHMMSS.ffffffZ.error` | Marqueur d’appel raté (motif court) : erreur HTTP ou réseau, délai de 20 s, JSON invalide, réponse > 100 Mo |
-| `YYYYMMDDTHHMMSS.ffffffZ.alerts.json` | Relevé des alertes trafic, à chaque cycle de collecte (2 min, `--alerts-interval`, 0 pour désactiver), écrit seulement si les alertes ont changé (hors `n` et `last_update_fme`) ou s’il est le premier du jour (UTC) ; un échec de relevé n’interrompt pas la collecte |
+| `YYYYMMDDTHHMMSS.ffffffZ.alerts.json` | Relevé des alertes trafic, à chaque cycle de collecte (2 min, `--alerts-interval`, 0 pour désactiver), écrit seulement si les alertes ont changé (hors `n` et `last_update_fme`) ou s’il est le premier du jour (UTC) ; garde le total annoncé par l’API (`nb_results`) ; un relevé suspect (moins d’alertes qu’annoncé, ou plus d’un tiers de moins que le dernier relevé complet) est refait 30 s plus tard, puis archivé avec `"incomplete": true` s’il le reste ; un échec de relevé n’interrompt pas la collecte |
 | `YYYY-MM-DD.tar.xz` | Archive d’un jour UTC terminé (JSON et marqueurs), créée au premier cycle après minuit UTC, en xz niveau 7 : environ 50 Mo par jour au lieu de 257 Mo en gzip (3,7 Go bruts). Elle est vérifiée et écrite sur le disque (`fsync`) avant la suppression des captures. Les anciennes archives `.tar.gz` restent lues ; `make recompress-archives` les convertit (voir ci-dessous) |
 | `.snapshots.lock` | Verrou : l’archivage le prend en exclusif, l’agrégation journalière en partagé pendant sa lecture |
 

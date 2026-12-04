@@ -166,6 +166,10 @@ Il y a **plus de 100 alertes** (identifiants `n` jusqu'à 207 dans l'échantillo
 ]
 ```
 
+### Réponses incomplètes
+
+**Constaté le 04/12/2026** : pendant environ 40 minutes, l'API a renvoyé 121 à 123 alertes au lieu de ~300, puis 380 (lot « Fête des Lumières » publié en même temps). Les alertes manquantes comprenaient des alertes permanentes publiées en 2025 (« Tarification spéciale Rhônexpress » depuis le 10/09/2025, « Évènements à la LDLC Arena » depuis le 03/12/2025) : il s'agissait bien d'une réponse tronquée, pas d'un retrait par TCL. La collecte garde le total annoncé (`nb_results`), refait un appel 30 s plus tard si le relevé paraît incomplet et marque `"incomplete": true` celui qui le reste (voir README, « Collecte ») ; l'agrégation faisant l'union des relevés, une alerte absente d'un relevé tronqué est retrouvée dans les autres.
+
 ### Champs
 
 | Champ | Type | Exemple | Signification |

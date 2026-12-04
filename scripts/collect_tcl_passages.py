@@ -18,11 +18,11 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 try:
-    from scripts.alerts_loader import load_alerts
+    from scripts.alerts_loader import fetch_alerts
     from scripts.env_files import captures_dir, load_env_files
     from scripts.snapshot_lock import snapshot_directory_lock
 except ImportError:  # lancement direct : python3 scripts/collect_tcl_passages.py
-    from alerts_loader import load_alerts
+    from alerts_loader import fetch_alerts
     from env_files import captures_dir, load_env_files
     from snapshot_lock import snapshot_directory_lock
 
@@ -51,6 +51,13 @@ ALERTS_SUFFIX = ".alerts.json"
 DEFAULT_ALERTS_INTERVAL = 120
 # Champs qui changent sans que l'alerte change : rang dans la réponse, date de génération.
 VOLATILE_ALERT_FIELDS = ("n", "last_update_fme")
+# Réponse incomplète de l'API (04/12/2026 : 123 alertes pendant 40 min au lieu de ~300) :
+# moins d'alertes que le total annoncé, ou chute de plus d'un tiers depuis le dernier
+# relevé complet. On refait alors un appel ALERTS_RETRY_DELAY s plus tard ; si le relevé
+# reste suspect, il est archivé quand même (l'agrégation fait l'union des relevés),
+# marqué `"incomplete": true`.
+ALERTS_DROP_RATIO = 1 / 3
+ALERTS_RETRY_DELAY = 30
 # Archives quotidiennes en xz niveau 7 : 5 fois plus petites que gzip sur les
 # captures réelles (environ 50 Mo par jour au lieu de 257 Mo), avec environ
 # 190 Mo de mémoire pour la compression. Le niveau 9 ne gagne rien de plus.
@@ -120,11 +127,25 @@ def write_snapshot(output_dir: Path, timestamp: datetime, body: bytes) -> Path:
     )
 
 
-def write_alerts_snapshot(output_dir: Path, timestamp: datetime, alerts: list[dict]) -> Path:
-    """Écrit un relevé des alertes trafic de façon atomique."""
+def write_alerts_snapshot(
+    output_dir: Path,
+    timestamp: datetime,
+    alerts: list[dict],
+    reported_total: int | None = None,
+    incomplete: bool = False,
+) -> Path:
+    """Écrit un relevé des alertes trafic de façon atomique.
+
+    `nb_results` : total annoncé par l'API ; `incomplete` : relevé jugé incomplet.
+    """
+    document: dict = {"values": alerts}
+    if reported_total is not None:
+        document["nb_results"] = reported_total
+    if incomplete:
+        document["incomplete"] = True
     return _write_atomically(
         output_dir / timestamp.strftime(f"%Y%m%dT%H%M%S.%fZ{ALERTS_SUFFIX}"),
-        json.dumps({"values": alerts}, ensure_ascii=False).encode("utf-8"),
+        json.dumps(document, ensure_ascii=False).encode("utf-8"),
     )
 
 
@@ -154,13 +175,36 @@ def collect_alerts(
     chaque archive quotidienne garde ainsi l'état des alertes. Renvoie le fichier écrit,
     ou None (échec, ou contenu inchangé).
     """
-    try:
-        alerts = load_alerts(username=username, password=password)
-    except (OSError, ValueError, HTTPException, TimeoutError) as error:
-        print(f"Échec du relevé des alertes : {type(error).__name__} : {error}", file=sys.stderr)
+    def fetch() -> tuple[list[dict] | None, int | None]:
+        try:
+            return fetch_alerts(username=username, password=password)
+        except (OSError, ValueError, HTTPException, TimeoutError) as error:
+            print(f"Échec du relevé des alertes : {type(error).__name__} : {error}", file=sys.stderr)
+            return None, None
+
+    previous_count = (last_written or {}).get("complete_count")
+
+    def suspicion(alerts: list[dict], reported_total: int | None) -> str | None:
+        if reported_total is not None and len(alerts) < reported_total:
+            return f"{len(alerts)} alertes reçues pour {reported_total} annoncées"
+        if previous_count and len(alerts) < previous_count * (1 - ALERTS_DROP_RATIO):
+            return f"{len(alerts)} alertes contre {previous_count} au dernier relevé complet"
         return None
+
+    alerts, reported_total = fetch()
     if alerts is None:
         return None
+    reason = suspicion(alerts, reported_total)
+    if reason is not None:
+        print(f"Relevé des alertes suspect ({reason}) : nouvel appel dans {ALERTS_RETRY_DELAY} s.", file=sys.stderr)
+        time.sleep(ALERTS_RETRY_DELAY)
+        retried, retried_total = fetch()
+        if retried is not None and len(retried) >= len(alerts):
+            alerts, reported_total = retried, retried_total
+        reason = suspicion(alerts, reported_total)
+        if reason is not None:
+            print(f"Relevé des alertes incomplet ({reason}) : archivé et marqué.", file=sys.stderr)
+    incomplete = reason is not None
     timestamp = datetime.now(timezone.utc)
     if last_written is not None:
         fingerprint = alerts_fingerprint(alerts)
@@ -170,7 +214,9 @@ def collect_alerts(
         ):
             return None
         last_written.update(fingerprint=fingerprint, date=timestamp.date())
-    return write_alerts_snapshot(output_dir, timestamp, alerts)
+        if not incomplete:
+            last_written["complete_count"] = len(alerts)
+    return write_alerts_snapshot(output_dir, timestamp, alerts, reported_total, incomplete)
 
 
 def write_failure_marker(output_dir: Path, timestamp: datetime, reason: str) -> Path:

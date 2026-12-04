@@ -104,16 +104,31 @@ def load_alerts(username: str | None = None, password: str | None = None) -> lis
 
     Retourne une liste de dictionnaires (une par alerte) ou None en cas d'erreur.
     """
+    return fetch_alerts(username, password)[0]
+
+
+def fetch_alerts(
+    username: str | None = None, password: str | None = None,
+) -> tuple[list[dict] | None, int | None]:
+    """Alertes et nombre total annoncé par l'API (`nb_results`, None s'il manque).
+
+    L'API peut renvoyer une partie des alertes seulement : le 04/12/2026, 121 à 123
+    alertes pendant 40 min au lieu de ~300 (alertes permanentes depuis 2025 absentes),
+    puis 380. Le total annoncé permet de repérer une réponse plus courte que prévu.
+    """
     if not username or not password:
         print("  ⚠ Alertes non disponibles (pas d'identifiants Grand Lyon)")
-        return None
+        return None, None
 
     credentials = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
 
     try:
         values: list[dict] = []
+        reported_total = None
         for page in range(ALERTS_MAX_PAGES):
             data = _fetch_alert_page(credentials, start=1 + page * ALERTS_PAGE_SIZE)
+            if page == 0 and isinstance(data.get("nb_results"), int):
+                reported_total = data["nb_results"]
             page_values = data.get("values", [])
             values.extend(page_values)
             if not data.get("next") or len(page_values) < ALERTS_PAGE_SIZE:
@@ -123,20 +138,20 @@ def load_alerts(username: str | None = None, password: str | None = None) -> lis
 
         if not values:
             print("  ⚠ Aucune alerte retournée par l'API")
-            return []
+            return [], reported_total
 
         print(f"  ✓ Alertes téléchargées : {len(values)} alertes")
-        return values
+        return values, reported_total
 
     except HTTPError as e:
         if e.code == 401:
             print("  ⚠ Authentification refusée pour les alertes : vérifiez vos identifiants")
         else:
             print(f"  ⚠ Erreur HTTP {e.code} lors du téléchargement des alertes")
-        return None
+        return None, None
     except URLError as e:
         print(f"  ⚠ Erreur réseau lors du téléchargement des alertes : {e.reason}")
-        return None
+        return None, None
 
 
 def get_active_alerts(alerts: list[dict], reference_date: datetime | None = None) -> list[dict]:

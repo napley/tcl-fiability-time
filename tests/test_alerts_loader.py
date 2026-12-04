@@ -9,6 +9,7 @@ from scripts.alerts_loader import (
     clean_alert_message,
     check_alert_overlap,
     extract_service_alerts,
+    fetch_alerts,
     load_alerts,
     summarize_alerts,
 )
@@ -66,6 +67,15 @@ class AlertPaginationTests(unittest.TestCase):
 
         self.assertEqual(len(alerts), 1002)
         self.assertEqual([call.kwargs["start"] for call in fetch.call_args_list], [1, 1001])
+
+
+class ReportedTotalTests(unittest.TestCase):
+    def test_total_announced_by_the_api_is_returned(self):
+        page = {"nb_results": 380, "values": [{"n": 1}, {"n": 2}]}
+        with patch("scripts.alerts_loader._fetch_alert_page", return_value=page):
+            alerts, total = fetch_alerts("user", "password")
+
+        self.assertEqual((len(alerts), total), (2, 380))
 
 
 class ServiceAlertExtractionTests(unittest.TestCase):

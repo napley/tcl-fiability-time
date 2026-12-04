@@ -1,3 +1,4 @@
+import json
 import tarfile
 import tempfile
 import unittest
@@ -73,9 +74,9 @@ class ArchiveCompletedDaysTests(unittest.TestCase):
     def test_failed_alerts_fetch_does_not_stop_the_collection(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             output_dir = Path(temp_dir)
-            with patch("scripts.collect_tcl_passages.load_alerts", side_effect=TimeoutError("lent")):
+            with patch("scripts.collect_tcl_passages.fetch_alerts", side_effect=TimeoutError("lent")):
                 self.assertIsNone(collect_alerts(output_dir, "u", "p"))
-            with patch("scripts.collect_tcl_passages.load_alerts", return_value=[{"n": 1}]):
+            with patch("scripts.collect_tcl_passages.fetch_alerts", return_value=([{"n": 1}], 1)):
                 path = collect_alerts(output_dir, "u", "p")
             self.assertTrue(path.name.endswith(".alerts.json"))
 
@@ -100,7 +101,7 @@ class ArchiveCompletedDaysTests(unittest.TestCase):
 
             def fetch(alerts, moment):
                 with (
-                    patch("scripts.collect_tcl_passages.load_alerts", return_value=alerts),
+                    patch("scripts.collect_tcl_passages.fetch_alerts", return_value=(alerts, len(alerts))),
                     patch("scripts.collect_tcl_passages.datetime") as clock,
                 ):
                     clock.now.return_value = moment
@@ -116,6 +117,65 @@ class ArchiveCompletedDaysTests(unittest.TestCase):
             self.assertIsNotNone(changed)  # nouvelle alerte : relevé écrit
             self.assertIsNotNone(next_day)  # premier relevé du jour, même inchangé
             self.assertEqual(len(list(output_dir.glob("*.alerts.json"))), 3)
+
+    def _incident_alerts(self, count):
+        """`count` alertes distinctes au format réel (lignes de bus fictives)."""
+        return [
+            {"n": index, "type": "Perturbation", "ligne_cli": str(100 + index), "ligne_com": str(100 + index),
+             "typeobjet": "line", "titre": "Déviée deux sens -", "debut": "2026-11-16 04:30:00",
+             "fin": "2027-03-01 01:30:00", "last_update_fme": "2026-12-04 10:44:00"}
+            for index in range(count)
+        ]
+
+    def _collect(self, output_dir, state, responses):
+        with (
+            patch("scripts.collect_tcl_passages.fetch_alerts", side_effect=responses) as fetch,
+            patch("scripts.collect_tcl_passages.time.sleep") as sleep,
+        ):
+            path = collect_alerts(output_dir, "u", "p", state)
+        return path, fetch.call_count, sleep.call_count
+
+    def test_truncated_alerts_are_fetched_again(self):
+        # 04/12/2026 : ~300 alertes, puis 123 pendant 40 min (réponse incomplète de l'API).
+        state = {}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+            self._collect(output_dir, state, [(self._incident_alerts(300), 300)])
+            path, calls, sleeps = self._collect(
+                output_dir, state, [(self._incident_alerts(123), 123), (self._incident_alerts(301), 301)],
+            )
+
+            document = json.loads(path.read_text())
+            self.assertEqual((calls, sleeps), (2, 1))  # second appel après une pause
+            self.assertEqual((len(document["values"]), document["nb_results"]), (301, 301))
+            self.assertNotIn("incomplete", document)
+
+    def test_persistent_drop_is_archived_and_marked(self):
+        state = {}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+            self._collect(output_dir, state, [(self._incident_alerts(300), 300)])
+            path, _, _ = self._collect(
+                output_dir, state, [(self._incident_alerts(123), 123), (self._incident_alerts(122), 122)],
+            )
+            # Le relevé suivant est toujours comparé au dernier relevé complet (300).
+            next_path, calls, _ = self._collect(
+                output_dir, state, [(self._incident_alerts(121), 121), (self._incident_alerts(121), 121)],
+            )
+
+            self.assertTrue(json.loads(path.read_text())["incomplete"])
+            self.assertEqual(len(json.loads(path.read_text())["values"]), 123)  # le meilleur des deux appels
+            self.assertEqual(calls, 2)
+            self.assertTrue(json.loads(next_path.read_text())["incomplete"])
+
+    def test_fewer_alerts_than_announced_is_suspect(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path, calls, _ = self._collect(
+                Path(temp_dir), {}, [(self._incident_alerts(123), 380), (self._incident_alerts(123), 380)],
+            )
+
+            self.assertEqual(calls, 2)
+            self.assertTrue(json.loads(path.read_text())["incomplete"])
 
     def test_snapshot_write_leaves_no_partial_json(self):
         with tempfile.TemporaryDirectory() as temp_dir:
