@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 import { pool } from '@/lib/db';
 import { delayStatus, ON_TIME_MAX_SEC } from '@/lib/delays';
+import { clampPeriod, MAX_PERIOD_DAYS } from '@/lib/period';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-const RECENT_DAYS = 15;
+// Sans période : les MAX_PERIOD_DAYS dernières dates disponibles.
+const RECENT_DAYS = MAX_PERIOD_DAYS;
 
 function isValidDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -47,8 +49,10 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'La date de début doit être antérieure ou égale à la date de fin.' }, { status: 400 });
   }
 
-  const startDate = legacyDate ?? fromDate;
-  const endDate = legacyDate ?? toDate;
+  // Une colonne par jour dans la grille : période limitée à MAX_PERIOD_DAYS jours.
+  const period = clampPeriod(fromDate ?? '', toDate ?? '');
+  const startDate = legacyDate ?? (period.from || null);
+  const endDate = legacyDate ?? (period.to || null);
 
   try {
     const result = await pool.query(

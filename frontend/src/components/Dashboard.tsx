@@ -13,6 +13,7 @@ import {
   STATUS_LABELS,
   type DelayStatus,
 } from '@/lib/delays';
+import { MAX_PERIOD_DAYS, maxPeriodEnd, minPeriodStart } from '@/lib/period';
 import type { HourlyStat, LineOption } from '@/types';
 
 const LEGEND_ORDER: DelayStatus[] = ['bleu', 'vert', 'orange', 'rouge', 'indisponible'];
@@ -88,6 +89,14 @@ export default function Dashboard() {
   useEffect(() => {
     const controller = new AbortController();
 
+    /** Période de l'URL, raccourcie à MAX_PERIOD_DAYS jours (lien ancien ou modifié à la main). */
+    function setInitialPeriod() {
+      const from = getInitialDateParameter('from');
+      const to = getInitialDateParameter('to');
+      setDateFrom(from);
+      setDateTo(from && to && to > maxPeriodEnd(from) ? maxPeriodEnd(from) : to);
+    }
+
     async function loadLines() {
       try {
         const response = await fetch('/api/lines', { signal: controller.signal });
@@ -106,8 +115,7 @@ export default function Dashboard() {
 
         setLines(availableLines);
         setSelectedLine(initialLine);
-        setDateFrom(getInitialDateParameter('from'));
-        setDateTo(getInitialDateParameter('to'));
+        setInitialPeriod();
         setSelectedDirection(
           requestedLine && requestedLine === initialLine
             ? searchParams.get('direction')?.trim() ?? ''
@@ -118,8 +126,7 @@ export default function Dashboard() {
         if (!controller.signal.aborted) {
           setError(loadError instanceof Error ? loadError.message : 'Erreur de chargement des lignes.');
           setSelectedLine(new URLSearchParams(window.location.search).get('line')?.trim() ?? '');
-          setDateFrom(getInitialDateParameter('from'));
-          setDateTo(getInitialDateParameter('to'));
+          setInitialPeriod();
           setSelectedDirection(new URLSearchParams(window.location.search).get('direction')?.trim() ?? '');
           setFiltersInitialized(true);
         }
@@ -266,6 +273,7 @@ export default function Dashboard() {
             <input
               type="date"
               value={dateFrom}
+              min={dateTo ? minPeriodStart(dateTo) : undefined}
               max={dateTo || undefined}
               onFocus={() => setNativeFilterOpen(true)}
               onBlur={() => setNativeFilterOpen(false)}
@@ -275,6 +283,10 @@ export default function Dashboard() {
               onChange={(event) => {
                 const startDate = event.target.value;
                 setDateFrom(startDate);
+                // Période limitée à MAX_PERIOD_DAYS jours : la fin suit le début si besoin.
+                if (startDate && dateTo && dateTo > maxPeriodEnd(startDate)) {
+                  setDateTo(maxPeriodEnd(startDate));
+                }
                 setNativeFilterOpen(false);
                 setEndDatePickerOpen(Boolean(startDate));
               }}
@@ -288,13 +300,14 @@ export default function Dashboard() {
               key={dateFrom}
               value={dateTo}
               minDate={dateFrom}
+              maxDate={dateFrom ? maxPeriodEnd(dateFrom) : ''}
               open={endDatePickerOpen}
               disabled={loadingLines}
               onChange={setDateTo}
               onOpenChange={setEndDatePickerOpen}
             />
           </label>
-          <span id="period-help" className="field-help">Bornes inclusives. Laisser les deux dates vides pour afficher les 15 dernières dates.</span>
+          <span id="period-help" className="field-help">Bornes inclusives, {MAX_PERIOD_DAYS} jours au maximum (une date seule donne {MAX_PERIOD_DAYS} jours à partir d’elle ou jusqu’à elle). Laisser les deux dates vides pour afficher les {MAX_PERIOD_DAYS} dernières dates.</span>
         </fieldset>
       </div>
 
@@ -307,7 +320,7 @@ export default function Dashboard() {
         <div className="line-invite" role="status">
           <strong>Choisissez une ligne</strong>
           Sélectionnez une ligne dans le filtre « Ligne » ci-dessus pour afficher la ponctualité
-          de ses courses, heure par heure, sur les 15 dernières dates.
+          de ses courses, heure par heure, sur les {MAX_PERIOD_DAYS} dernières dates.
         </div>
       ) : null}
 

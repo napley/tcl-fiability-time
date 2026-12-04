@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 interface EndDatePickerProps {
   value: string;
   minDate: string;
+  /** Dernière date sélectionnable (période limitée), vide si aucune limite. */
+  maxDate?: string;
   open: boolean;
   disabled: boolean;
   onChange: (value: string) => void;
@@ -50,7 +52,9 @@ function formatDay(date: Date) {
   return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'full' }).format(date);
 }
 
-export default function EndDatePicker({ value, minDate, open, disabled, onChange, onOpenChange }: EndDatePickerProps) {
+export default function EndDatePicker({
+  value, minDate, maxDate = '', open, disabled, onChange, onOpenChange,
+}: EndDatePickerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const calendarRef = useRef<HTMLDivElement>(null);
@@ -94,6 +98,7 @@ export default function EndDatePicker({ value, minDate, open, disabled, onChange
     const nextMonthKey = formatDate(nextMonth).slice(0, 7);
     const minimumMonthKey = minDate.slice(0, 7);
     if (offset < 0 && minDate && nextMonthKey < minimumMonthKey) return;
+    if (offset > 0 && maxDate && nextMonthKey > maxDate.slice(0, 7)) return;
 
     const firstSelectableDay = minDate && minDate.slice(0, 7) === nextMonthKey
       ? parseDate(minDate)
@@ -104,6 +109,7 @@ export default function EndDatePicker({ value, minDate, open, disabled, onChange
 
   function moveFocus(date: Date) {
     if (minDate && formatDate(date) < minDate) return;
+    if (maxDate && formatDate(date) > maxDate) return;
     setFocusedDate(formatDate(date));
     setVisibleMonth(new Date(date.getFullYear(), date.getMonth(), 1));
   }
@@ -129,6 +135,8 @@ export default function EndDatePicker({ value, minDate, open, disabled, onChange
     : 'Choisir une date';
   const previousMonth = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() - 1, 1);
   const previousMonthDisabled = Boolean(minDate && formatDate(previousMonth).slice(0, 7) < minDate.slice(0, 7));
+  const nextMonth = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 1);
+  const nextMonthDisabled = Boolean(maxDate && formatDate(nextMonth).slice(0, 7) > maxDate.slice(0, 7));
 
   return (
     <div
@@ -174,6 +182,7 @@ export default function EndDatePicker({ value, minDate, open, disabled, onChange
               className="calendar-month-button"
               type="button"
               aria-label="Mois suivant"
+              disabled={nextMonthDisabled}
               onClick={() => moveMonth(1)}
             >
               ›
@@ -187,6 +196,7 @@ export default function EndDatePicker({ value, minDate, open, disabled, onChange
               const dateValue = formatDate(date);
               const isCurrentMonth = date.getMonth() === visibleMonth.getMonth();
               const isBeforeMinimum = Boolean(minDate && dateValue < minDate);
+              const isAfterMaximum = Boolean(maxDate && dateValue > maxDate);
               const classes = [
                 'calendar-day',
                 isCurrentMonth ? '' : 'calendar-day-outside',
@@ -201,7 +211,7 @@ export default function EndDatePicker({ value, minDate, open, disabled, onChange
                   aria-label={formatDay(date)}
                   aria-pressed={dateValue === value}
                   data-calendar-date={dateValue}
-                  disabled={!isCurrentMonth || isBeforeMinimum}
+                  disabled={!isCurrentMonth || isBeforeMinimum || isAfterMaximum}
                   tabIndex={dateValue === focusedDate ? 0 : -1}
                   onFocus={() => setFocusedDate(dateValue)}
                   onKeyDown={(event) => handleDayKeyDown(event, date)}
