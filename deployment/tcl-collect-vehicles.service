@@ -1,0 +1,21 @@
+[Unit]
+Description=Collecte d'essai des positions des véhicules TCL (SIRI Lite Vehicle Monitoring)
+Documentation=https://data.grandlyon.com
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@PROJECT_DIR@
+ExecStart=@PYTHON@ -u @PROJECT_DIR@/scripts/collect_vehicle_positions.py --interval 60 --output-dir @VEHICLES_DIR@
+Restart=on-failure
+# Identifiants refusés (code 78) : inutile de relancer en boucle.
+RestartPreventExitStatus=78
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=/etc/tcl-collect/credentials
+
+[Install]
+WantedBy=multi-user.target

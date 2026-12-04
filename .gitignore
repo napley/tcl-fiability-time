@@ -1,4 +1,5 @@
 /data/
+/data-vehicles/
 /archives/
 .env
 node_modules/

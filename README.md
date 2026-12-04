@@ -59,6 +59,7 @@ tcl-fiability-time/
 ├── postgres/init.sql                 # Schéma initial (migrations : scripts/import_to_db.py)
 ├── scripts/
 │   ├── collect_tcl_passages.py       # Collecte toutes les 2 min, marqueurs .error, archivage quotidien
+│   ├── collect_vehicle_positions.py  # Essai : positions des véhicules toutes les 60 s (hors TCL_DATA_DIR)
 │   ├── aggregate_tcl_passages.py     # CLI de l'agrégation (export JSON, --daily-import, --catch-up)
 │   ├── aggregation/                  # Logique d'agrégation
 │   │   ├── sources.py                # Lecture chronologique des JSON et archives (.tar.xz, .tar.gz)
@@ -91,7 +92,7 @@ tcl-fiability-time/
 │       ├── lib/                      # delays.ts (seuils, couleurs), journeys.ts (courses),
 │       │                             # collectionGaps.ts, db.ts
 │       └── types.ts
-├── deployment/                       # tcl-collect.service, tcl-aggregate.{service,timer},
+├── deployment/                       # tcl-collect{,-vehicles}.service, tcl-aggregate.{service,timer},
 │                                     # tcl-db-backup.{service,timer}, install.sh, uninstall.sh,
 │                                     # update.sh (make update), db_backup.sh (make db-backup)
 ├── tests/                            # unittest (données au format réel)
@@ -171,6 +172,14 @@ Points d’attention :
 - Identifiants refusés (HTTP 401) : arrêt avec le code 78; systemd ne relance pas le service.
 - **Conversion des anciennes archives** : `make recompress-archives` (`scripts/recompress_archives.py`) convertit chaque `AAAA-MM-JJ.tar.gz` du dossier des données (sous-dossiers compris) en `.tar.xz` : membres recopiés dans le même ordre, vérification nom par nom (taille, SHA-256), `fsync`, renommage, puis suppression du `.tar.gz`. Mesuré sur le 23/11/2026 : 251 Mo → 49 Mo, environ 8 min par journée. Chaque conversion se fait sous le verrou exclusif du dossier (collecte et agrégation n’y voient jamais les deux formats d’une même journée) ; une journée qui a déjà son `.tar.xz` n’est pas touchée. `RECOMPRESS_ARGS="--dry-run"` liste sans rien modifier, `--keep-original` garde les `.tar.gz`.
 - En production, la collecte tourne **24 h/24** (le réseau circule la nuit). Avant le 01/12/2026, elle s’arrêtait de 01:00 à 04:30 (voir `COLLECTION_PAUSE_UNTIL`).
+
+### Positions des véhicules (collecte d’essai)
+
+`scripts/collect_vehicle_positions.py` (service `tcl-collect-vehicles.service`, depuis le 04/12/2026) relève toutes les **60 s** (`--interval`) le flux SIRI Lite *Vehicle Monitoring* (`https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json`, mêmes identifiants), pour l’étape 2 de la V4 (voir ROADMAP) : mesurer la couverture du flux avant de s’en servir. Rien ne le lit encore dans le pipeline.
+
+- **Dossier à part, jamais dans `TCL_DATA_DIR`** : `TCL_VEHICLES_DIR`, par défaut à côté (`/srv/tcl/data` → `/srv/tcl/data-vehicles`, ou `data-vehicles/` à la racine du projet). Le pipeline et `make detect-gaps` parcourent tout `TCL_DATA_DIR`, archives comprises : ~600 Ko par minute les ralentiraient ; `install.sh` refuse un dossier placé dedans.
+- `YYYYMMDDTHHMMSS.ffffffZ.vm.json.xz` : réponse brute compressée dès l’écriture (~29 Ko au lieu de ~600 Ko ; 581 véhicules sur 128 lignes le 04/12/2026 à 11:41), soit ~42 Mo par jour ; `.error` pour un appel raté ; `YYYY-MM-DD.vm.tar` : journée UTC terminée, sans recompression, vérifiée avant suppression des fichiers.
+- Un échec n’affecte pas la collecte des passages (service distinct) ; identifiants refusés : arrêt avec le code 78.
 
 ## Calculs
 
@@ -402,6 +411,7 @@ Deux traitements systemd (Ubuntu Server) :
 | Unité | Rôle |
 |---|---|
 | `tcl-collect.service` | Collecte 24 h/24 ; relance après 10 s en cas d’échec, sauf identifiants refusés (code 78) |
+| `tcl-collect-vehicles.service` | Collecte d’essai des positions des véhicules toutes les 60 s, dans `TCL_VEHICLES_DIR` (voir « Positions des véhicules ») ; mêmes règles de relance |
 | `tcl-aggregate.service` | `aggregate_tcl_passages.py --daily-import --catch-up` (oneshot, `Nice=10`, E/S en priorité basse) |
 | `tcl-aggregate.timer` | Chaque jour à **09h00** (heure du serveur, à régler sur Europe/Paris), `Persistent=true` |
 | `tcl-db-backup.service` / `.timer` | `make db-backup` chaque jour à **09h30** (`Persistent=true`), vers `TCL_DATA_DIR/backups/postgres/` |
@@ -410,12 +420,12 @@ Deux traitements systemd (Ubuntu Server) :
 
 ```bash
 make install                      # .venv avec psycopg, utilisé par les services
-sudo bash deployment/install.sh   # TCL_DATA_DIR=/chemin pour choisir le dossier des instantanés
+sudo bash deployment/install.sh   # TCL_DATA_DIR=/chemin, TCL_VEHICLES_DIR=/chemin pour choisir les dossiers
 ```
 
 `install.sh` :
 
-- remplace les marqueurs `@PROJECT_DIR@`, `@DATA_DIR@`, `@PYTHON@` des unités (Python de `.venv` s’il existe ; dossier des instantanés du service déjà installé, sinon `data/tcl-passages` ou `TCL_DATA_DIR`) ;
+- remplace les marqueurs `@PROJECT_DIR@`, `@DATA_DIR@`, `@VEHICLES_DIR@`, `@PYTHON@` des unités (dossier des positions : celui du service déjà installé, sinon `TCL_VEHICLES_DIR`, sinon `<TCL_DATA_DIR>-vehicles`) (Python de `.venv` s’il existe ; dossier des instantanés du service déjà installé, sinon `data/tcl-passages` ou `TCL_DATA_DIR`) ;
 - retire les anciens timers `tcl-collect-start`/`tcl-collect-stop` (collecte 04h30–01h00) ;
 - crée `/etc/tcl-collect/credentials` (`600`) pour `GRANDLYON_API_USERNAME`/`GRANDLYON_API_PASSWORD` ;
 - ajoute `COLLECTION_PAUSE_UNTIL=<date du jour>` au `.env` du projet s’il est absent ;
@@ -442,6 +452,7 @@ make update
 
 ```bash
 journalctl -u tcl-collect.service -f         # logs de la collecte
+journalctl -u tcl-collect-vehicles.service -f  # logs des positions des véhicules
 journalctl -u tcl-aggregate.service          # logs de l'agrégation quotidienne
 sudo systemctl start tcl-aggregate.service   # lancer l'agrégation maintenant
 systemctl list-timers tcl-aggregate.timer    # prochaine exécution
@@ -462,6 +473,7 @@ Les scripts (`make pipeline`, `make collect`, `make gtfs-refresh`…) lisent dan
 | `DB_HOST` | Utilisé par le frontend dans Compose (`db`) ; ignoré par l’importeur sur l’hôte |
 | `NEXT_ALLOWED_DEV_ORIGINS` | Adresses autres que `localhost` par lesquelles on ouvre le frontend (ex. `192.168.1.10`), séparées par des virgules. Sans elle, Next 16 en mode développement refuse le rechargement à chaud (« Firefox ne peut établir de connexion avec le serveur à l’adresse ws://…/_next/hmr ») ; le site reste utilisable. Prise en compte au redémarrage du frontend |
 | `TCL_DATA_DIR` | Dossier unique des données collectées : captures, marqueurs, alertes, archives, `gtfs/`, état du rattrapage. Écrit par `install.sh` ; vide : dossiers `data/` du projet |
+| `TCL_VEHICLES_DIR` | Positions des véhicules (collecte d’essai), hors de `TCL_DATA_DIR` ; vide : dossier voisin `<TCL_DATA_DIR>-vehicles` |
 | `COLLECTION_PAUSE_UNTIL` | Dernière date (AAAA-MM-JJ) de l’ancienne pause 01:00–04:30 ; lue par tous les lancements |
 
 ## Tests et vérifications

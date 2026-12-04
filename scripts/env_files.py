@@ -74,6 +74,26 @@ def sources_dir() -> Path:
     return configured_data_dir() or PROJECT_DATA_DIR
 
 
+# Positions des véhicules (SIRI Lite Vehicle Monitoring) : dossier à part, jamais sous
+# TCL_DATA_DIR, que le pipeline et l'audit des coupures parcourent en entier.
+VEHICLES_DIR_VARIABLE = "TCL_VEHICLES_DIR"
+
+
+def vehicles_dir() -> Path:
+    """Où la collecte d'essai écrit les positions des véhicules (TCL_VEHICLES_DIR).
+
+    Par défaut, un dossier voisin de TCL_DATA_DIR (`/srv/tcl/data` → `/srv/tcl/data-vehicles`),
+    ou `data-vehicles` à la racine du projet.
+    """
+    value = os.environ.get(VEHICLES_DIR_VARIABLE, "").strip()
+    if value:
+        return Path(value)
+    data_dir = configured_data_dir()
+    if data_dir is not None:
+        return data_dir.parent / f"{data_dir.name}-vehicles"
+    return PROJECT_ROOT / "data-vehicles"
+
+
 def gtfs_dir() -> Path:
     """GTFS courant (GTFS_TCL.ZIP) et versions archivées (versions/)."""
     return (configured_data_dir() or PROJECT_DATA_DIR) / "gtfs"

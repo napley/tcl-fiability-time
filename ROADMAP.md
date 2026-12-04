@@ -115,7 +115,7 @@ En V2, construire la séquence d’arrêts à partir des arrêts réellement des
 Étapes :
 
 1. ~~Confirmer l’accès~~ : fait le 02/12/2026, `https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json` répond avec les identifiants Grand Lyon actuels.
-2. **Collecte d’essai** d’une journée complète, dans un dossier à part : couverture par ligne (l’instantané du 02/12/2026 n’a ni les lignes 1 à 30, ni `C3`, `C4`, `C7`, `C11`, ni le métro), part des courses suivies et sa stabilité selon l’heure et le jour, fréquence de mise à jour des positions.
+2. **Collecte d’essai** (en cours depuis le 04/12/2026 : `tcl-collect-vehicles.service`, toutes les 60 s, dans `TCL_VEHICLES_DIR`, voir README) ; reste à l’analyser sur plusieurs jours, dans un dossier à part : couverture par ligne (l’instantané du 02/12/2026 n’a ni les lignes 1 à 30, ni `C3`, `C4`, `C7`, `C11`, ni le métro), part des courses suivies et sa stabilité selon l’heure et le jour, fréquence de mise à jour des positions.
 3. Choisir les lignes éligibles à partir de ces chiffres, ajouter le flux à la collecte **en complément** des passages, et réviser le piège « aucun identifiant de véhicule » d’`AGENTS.md`.
 4. Calculer les passages mesurés (proximité de l’arrêt dans l’ordre de la course) et les comparer aux estimations `E` sur les mêmes courses avant de les utiliser.
 

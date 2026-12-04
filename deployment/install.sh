@@ -3,8 +3,10 @@
 # À exécuter avec sudo sur le serveur cible.
 #
 # Variables facultatives :
-#   TCL_DATA_DIR  dossier des instantanés collectés (défaut : valeur du service déjà
-#                 installé, sinon <projet>/data/tcl-passages)
+#   TCL_DATA_DIR      dossier des instantanés collectés (défaut : valeur du service déjà
+#                     installé, sinon <projet>/data/tcl-passages)
+#   TCL_VEHICLES_DIR  positions des véhicules, hors de TCL_DATA_DIR (défaut : valeur du
+#                     service déjà installé, sinon <TCL_DATA_DIR>-vehicles)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -40,6 +42,17 @@ fi
 DATA_DIR="${TCL_DATA_DIR:-${EXISTING_DATA_DIR:-$PROJECT_DIR/data/tcl-passages}}"
 echo "Instantanés : $DATA_DIR"
 sudo mkdir -p "$DATA_DIR"
+# Positions des véhicules : à côté de TCL_DATA_DIR, jamais dedans (le pipeline le parcourt).
+EXISTING_VEHICLES_DIR=""
+if [ -f "$SYSTEMD_DIR/tcl-collect-vehicles.service" ]; then
+    EXISTING_VEHICLES_DIR="$(grep -oP -- '--output-dir \K\S+' "$SYSTEMD_DIR/tcl-collect-vehicles.service" || true)"
+fi
+VEHICLES_DIR="${TCL_VEHICLES_DIR:-${EXISTING_VEHICLES_DIR:-${DATA_DIR%/}-vehicles}}"
+case "${VEHICLES_DIR%/}/" in
+    "${DATA_DIR%/}/"*) echo "❌ TCL_VEHICLES_DIR ($VEHICLES_DIR) ne doit pas être dans TCL_DATA_DIR." >&2; exit 1 ;;
+esac
+echo "Positions des véhicules : $VEHICLES_DIR"
+sudo mkdir -p "$VEHICLES_DIR"
 
 # --- Ancienne collecte 04h30-01h00 : retirer les timers d'arrêt et de démarrage
 echo ""
@@ -94,22 +107,25 @@ fi
 # --- Unités systemd
 echo ""
 echo "--- Installation des unités systemd ---"
-for unit in tcl-collect.service tcl-aggregate.service tcl-aggregate.timer \
-            tcl-db-backup.service tcl-db-backup.timer; do
+for unit in tcl-collect.service tcl-collect-vehicles.service tcl-aggregate.service \
+            tcl-aggregate.timer tcl-db-backup.service tcl-db-backup.timer; do
     sed -e "s|@PROJECT_DIR@|$PROJECT_DIR|g" \
         -e "s|@DATA_DIR@|$DATA_DIR|g" \
+        -e "s|@VEHICLES_DIR@|$VEHICLES_DIR|g" \
         -e "s|@PYTHON@|$PYTHON|g" \
         "$SCRIPT_DIR/$unit" | sudo tee "$SYSTEMD_DIR/$unit" >/dev/null
 done
 sudo systemctl daemon-reload
 sudo systemctl enable --now tcl-collect.service
 sudo systemctl restart tcl-collect.service
+sudo systemctl enable --now tcl-collect-vehicles.service
+sudo systemctl restart tcl-collect-vehicles.service
 sudo systemctl enable --now tcl-aggregate.timer
 sudo systemctl enable --now tcl-db-backup.timer
 
 echo ""
 echo "=== État ==="
-sudo systemctl status tcl-collect.service --no-pager || true
+sudo systemctl status tcl-collect.service tcl-collect-vehicles.service --no-pager || true
 systemctl list-timers --no-pager tcl-aggregate.timer tcl-db-backup.timer || true
 
 cat <<EOF
@@ -118,6 +134,7 @@ cat <<EOF
 
 Commandes utiles :
   journalctl -u tcl-collect.service -f        # Logs de la collecte
+  journalctl -u tcl-collect-vehicles.service -f  # Logs des positions des véhicules
   journalctl -u tcl-aggregate.service         # Logs de l'agrégation quotidienne
   sudo systemctl start tcl-aggregate.service  # Lancer l'agrégation maintenant
   systemctl list-timers tcl-aggregate.timer   # Prochaine agrégation
