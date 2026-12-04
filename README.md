@@ -16,21 +16,22 @@ Le projet collecte toutes les 2 minutes les prochains passages temps réel publi
 ## Sommaire
 
 1. [État du projet](#état-du-projet)
-2. [Arborescence](#arborescence)
-3. [Démarrage rapide](#démarrage-rapide)
-4. [Sources de données](#sources-de-données)
-5. [Collecte](#collecte)
-6. [Calculs](#calculs)
-7. [Agrégation et import](#agrégation-et-import)
-8. [GTFS et versions](#gtfs-et-versions)
-9. [Alertes trafic](#alertes-trafic)
-10. [Coupures de collecte](#coupures-de-collecte)
-11. [Base de données](#base-de-données)
-12. [Frontend](#frontend)
-13. [Déploiement sur le serveur](#déploiement-sur-le-serveur)
-14. [Configuration](#configuration)
-15. [Tests et vérifications](#tests-et-vérifications)
-16. [Licence](#licence)
+2. [Architecture](#architecture)
+3. [Arborescence](#arborescence)
+4. [Démarrage rapide](#démarrage-rapide)
+5. [Sources de données](#sources-de-données)
+6. [Collecte](#collecte)
+7. [Calculs](#calculs)
+8. [Agrégation et import](#agrégation-et-import)
+9. [GTFS et versions](#gtfs-et-versions)
+10. [Alertes trafic](#alertes-trafic)
+11. [Coupures de collecte](#coupures-de-collecte)
+12. [Base de données](#base-de-données)
+13. [Frontend](#frontend)
+14. [Déploiement sur le serveur](#déploiement-sur-le-serveur)
+15. [Configuration](#configuration)
+16. [Tests et vérifications](#tests-et-vérifications)
+17. [Licence](#licence)
 
 ## État du projet
 
@@ -44,6 +45,56 @@ La V1 est implémentée :
 - PostgreSQL 16 et frontend Next.js dans deux services Docker Compose.
 
 **Limite connue** : le versionnement du GTFS a commencé le 01/12/2026 et aucune version ne décrit novembre 2026 (voir [GTFS et versions](#gtfs-et-versions)). Les journées de novembre ne sont pas recalculables ; les calculs fiables commencent au 01/12/2026. La version en vigueur en novembre existe chez Transitland, mais son téléchargement est payant (voir [GTFS et versions](#gtfs-et-versions)). Suite du projet : [`ROADMAP.md`](ROADMAP.md).
+
+## Architecture
+
+Deux conteneurs Docker Compose (base et site) ; la collecte et les calculs tournent **sur l’hôte**, en Python (`.venv`), lancés par systemd.
+
+```mermaid
+flowchart LR
+    subgraph API["data.grandlyon.com"]
+        PAS["Prochains passages"]
+        ALE["Alertes trafic"]
+        GTFS["GTFS (horaires théoriques)"]
+        VM["SIRI Lite Vehicle Monitoring"]
+    end
+
+    subgraph HOTE["Serveur : services systemd (Python, .venv)"]
+        COL["tcl-collect.service<br/>passages 120 s, alertes à chaque cycle"]
+        COLV["tcl-collect-vehicles.service<br/>positions 60 s (essai)"]
+        AGR["tcl-aggregate.timer → .service<br/>09:00, agrégation et import"]
+        BAK["tcl-db-backup.timer → .service<br/>09:30, sauvegarde"]
+        DATA[("TCL_DATA_DIR<br/>captures, alertes, .error,<br/>archives .tar.xz, gtfs/, backups/")]
+        VEH[("TCL_VEHICLES_DIR<br/>positions .vm.json.xz, .vm.tar")]
+    end
+
+    subgraph COMPOSE["Docker Compose"]
+        DB[("db : PostgreSQL 16<br/>127.0.0.1:5432<br/>volume tcl-fiability-postgres-data")]
+        FE["frontend : Next.js (npm run dev)<br/>port 3000<br/>volumes node_modules, .next"]
+    end
+
+    NAV["Navigateur"]
+
+    PAS --> COL
+    ALE --> COL
+    COL --> DATA
+    VM --> COLV --> VEH
+    GTFS --> AGR
+    DATA --> AGR
+    AGR -->|"import (localhost:5432)"| DB
+    DB --> BAK -->|"pg_dump"| DATA
+    FE -->|"DB_HOST=db (réseau Compose)"| DB
+    NAV -->|":3000"| FE
+```
+
+| Élément | Où | Rôle |
+|---|---|---|
+| `db` | conteneur `postgres:16`, volume `tcl-fiability-postgres-data` | Statistiques, courses, alertes, coupures. Publiée sur `127.0.0.1:5432` seulement (importeur, `make db-shell`) ; schéma initial `postgres/init.sql`, migrations par l’importeur |
+| `frontend` | conteneur Next.js en mode développement, dossier `frontend/` monté | Grille, panneaux et routes `/api/*` ; lit la base par le réseau interne de Compose (`DB_HOST=db`) ; port 3000 ouvert sur le réseau |
+| Collecte | hôte, `tcl-collect.service` | Passages et alertes vers `TCL_DATA_DIR`, archive quotidienne |
+| Positions (essai) | hôte, `tcl-collect-vehicles.service` | Positions vers `TCL_VEHICLES_DIR`, hors de `TCL_DATA_DIR` |
+| Agrégation | hôte, `tcl-aggregate.timer` (09:00) | Lit les captures et le GTFS, calcule et importe dans `db` (rattrapage des dates manquées) |
+| Sauvegarde | hôte, `tcl-db-backup.timer` (09:30) | `pg_dump` de `db` vers `TCL_DATA_DIR/backups/postgres/` (14 dernières conservées) |
 
 ## Arborescence
 
@@ -155,7 +206,7 @@ Une ligne du flux temps réel = un passage prévu d’une course à **un** arrê
 Points d’attention :
 
 - **`delaipassage` n’est pas un retard** : c’est `heurepassage` moins l’heure de génération du flux. Le retard se calcule toujours par rapport au GTFS.
-- **Aucun identifiant de véhicule** dans les trois sources utilisées : `vehicle_label` contient l’identifiant de course. Le flux SIRI Lite *Vehicle Monitoring* en fournit un, mais il n’est pas encore collecté (V4).
+- **Aucun identifiant de véhicule** dans les trois sources utilisées : `vehicle_label` contient l’identifiant de course. Le flux SIRI Lite *Vehicle Monitoring* en fournit un : il est collecté à l’essai depuis le 04/12/2026 (voir « Positions des véhicules »), sans être encore utilisé par le pipeline (V4).
 - **`type` = `T` est l’horaire théorique** : son heure annoncée est toujours égale à l’horaire GTFS (vérifié le 01/12/2026 sur 618 000 relevés). Au terminus, 87 % des courses n’ont que des passages `T`.
 - Le flux ne donne pas d’événement de passage : les retards sont des **estimations** de TCL (voir [Calculs](#calculs)), pas des mesures GPS.
 

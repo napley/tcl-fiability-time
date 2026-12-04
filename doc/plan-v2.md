@@ -24,7 +24,7 @@ make frontend-check                         # lint, typecheck et build dans les 
 
 ## 1. Objectif et périmètre
 
-**Objectif** : depuis le popover d’un créneau de la grille, l’utilisateur ouvre le détail d’une course observée et voit, arrêt par arrêt, l’horaire prévu, le retard estimé et le retard **pris sur chaque tronçon** (« dérive »), coloré pour repérer les points noirs.
+**Objectif** : depuis le panneau d’un créneau de la grille (ou celui d’une journée), l’utilisateur ouvre le détail d’une course observée et voit, arrêt par arrêt, l’horaire prévu, le retard estimé et le retard **pris sur chaque tronçon** (« dérive »), coloré pour repérer les points noirs.
 
 **Définitions** :
 
@@ -208,12 +208,14 @@ ORDER BY s.ord
 
 ### Étape 6 — Affichage « thermomètre »
 
-**Fichiers** : `frontend/src/lib/delays.ts`, `frontend/src/components/TripStopsDialog.tsx` (nouveau), `Dashboard.tsx`, `HourlyGrid.tsx`, `HourlyBar.tsx`, `frontend/src/app/globals.css`.
+**Fichiers** : `frontend/src/lib/delays.ts`, `frontend/src/components/TripStopsDialog.tsx` (nouveau), `Dashboard.tsx`, `TripsPanel.tsx`, `DayPanel.tsx`, `HourTrips.tsx`, `TripTable.tsx`, `TripDetail.tsx`, `frontend/src/app/globals.css`.
+
+Depuis le 04/12/2026, la grille n’a plus de popover : un clic sur une barre ouvre le panneau du créneau (`TripsPanel`), un clic sur une date celui de la journée (`DayPanel`). Les deux affichent le tableau des courses (`HourTrips` → `TripTable`), dont chaque ligne se déplie sur le détail d’une course (`TripDetail`).
 
 1. Dans `delays.ts`, ajoutez des seuils **distincts** pour la dérive d’un tronçon et une fonction `driftStatus(seconds)` : `< −60` → `bleu` (temps rattrapé), `≤ 60` → `vert`, `≤ 180` → `orange`, au-delà → `rouge`, `null` → `indisponible`. Réutilisez `STATUS_COLORS`.
-2. `TripStopsDialog` (composant client) : props `{ lineId, serviceDate, tripId, label, onClose }`. Il charge `/api/trips/stops` (avec `AbortController`, comme `HourlyBar`), affiche une liste verticale : pour chaque arrêt, une pastille colorée par `delayStatus(delay_sec)` (avance, à l’heure, retard ; mêmes seuils que la grille V1), nom, heure prévue (réutilisez la logique de `formatJourneyTime` de `HourlyBar`), retard ; entre deux arrêts, un segment vertical coloré par `driftStatus(drift_sec)`. Dialogue accessible : `role="dialog"`, `aria-modal="true"`, fermeture par `Échap` et par un bouton « Fermer », rendu via `createPortal` dans `document.body`.
-3. **Où placer l’état** : le popover de `HourlyBar` se ferme quand la souris le quitte ; un dialogue ouvert depuis le popover disparaîtrait avec lui. L’état `selectedTrip` doit donc vivre dans `Dashboard` : ajoutez `const [selectedTrip, setSelectedTrip] = useState<{ lineId; serviceDate; tripId; label } | null>(null)`, passez une prop `onOpenTripStops` à `HourlyGrid`, puis à chaque `HourlyBar`, et rendez `<TripStopsDialog … onClose={() => setSelectedTrip(null)} />` dans `Dashboard` quand `selectedTrip` n’est pas `null`. Pendant que le dialogue est ouvert, passez `tooltipsEnabled={false}` à la grille.
-4. Dans `HourlyBar`, pour chaque course **observée** du popover, ajoutez un bouton « Détail par arrêt » qui appelle `onOpenTripStops(...)`.
+2. `TripStopsDialog` (composant client) : props `{ lineId, serviceDate, tripId, label, onClose }`. Il charge `/api/trips/stops` (avec `AbortController`, comme `HourTrips`), affiche une liste verticale : pour chaque arrêt, une pastille colorée par `delayStatus(delay_sec)` (avance, à l’heure, retard ; mêmes seuils que la grille V1), nom, heure prévue (`formatJourneyTime`, `lib/journeys.ts`), retard ; entre deux arrêts, un segment vertical coloré par `driftStatus(drift_sec)`. Dialogue accessible : `role="dialog"`, `aria-modal="true"`, fermeture par `Échap` et par un bouton « Fermer », rendu via `createPortal` dans `document.body`.
+3. **Où placer l’état** : dans `Dashboard`, à côté de celui des panneaux (`tripsPanel`, `dayPanel`) : `const [selectedTrip, setSelectedTrip] = useState<{ lineId; serviceDate; tripId; label } | null>(null)`. Passez une prop `onOpenTripStops` à `TripsPanel` et `DayPanel`, puis à `HourTrips`, `TripTable` et `TripDetail`, et rendez `<TripStopsDialog … onClose={() => setSelectedTrip(null)} />` dans `Dashboard` quand `selectedTrip` n’est pas `null`, **par-dessus** le panneau (qui reste ouvert : fermer le dialogue ramène au tableau des courses). Échap ne doit fermer que le dialogue (le panneau écoute aussi Échap : arrêter la propagation). Les popovers des badges sont déjà désactivés quand un panneau est ouvert (`tooltipsEnabled`).
+4. Dans `TripDetail`, pour une course **observée**, ajoutez un bouton « Détail par arrêt » qui appelle `onOpenTripStops(...)`.
 
 **Acceptation** : `make frontend-check` passe ; vérification manuelle dans un navigateur avec une base de test (ouverture, fermeture au clavier, pastilles et segments colorés, arrêts sans retard affichés « — » en gris).
 
