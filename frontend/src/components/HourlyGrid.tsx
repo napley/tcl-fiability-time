@@ -5,6 +5,7 @@ import {
   PARTIAL_ARRIVAL_COVERAGE,
   STATUS_COLORS,
 } from '@/lib/delays';
+import { addDays } from '@/lib/period';
 import type { HourlyStat } from '@/types';
 import CollectionGapBadge from './CollectionGapBadge';
 import HoverPopover from './HoverPopover';
@@ -18,6 +19,14 @@ interface HourlyGridProps {
   tooltipsEnabled: boolean;
   onOpenTrips?: (target: TripsPanelTarget) => void;
   onOpenDay?: (target: DayPanelTarget) => void;
+  /**
+   * Statistiques de la période de comparaison : chaque date affichée est comparée à la
+   * date décalée de `compareOffsetDays` jours (−7 : même jour de la semaine précédente).
+   * `null` ou décalage nul : pas de comparaison.
+   */
+  compareStats?: HourlyStat[] | null;
+  compareOffsetDays?: number;
+  compareLoading?: boolean;
 }
 
 export interface DailySummary {
@@ -63,21 +72,21 @@ function formatCount(value: number): string {
 const GREEN_PERCENT = Math.round(DAY_ON_TIME_GREEN_MIN * 100);
 const ORANGE_PERCENT = Math.round(DAY_ON_TIME_ORANGE_MIN * 100);
 
-export default function HourlyGrid({
-  stats, loading, tooltipsEnabled, onOpenTrips, onOpenDay,
-}: HourlyGridProps) {
-  const dates = [...new Set(stats.map((stat) => stat.service_date))].sort((a, b) => b.localeCompare(a));
-  const statsByDateAndHour = new Map<string, HourlyStat[]>();
-
+function groupByDateAndHour(stats: HourlyStat[]): Map<string, HourlyStat[]> {
+  const byDateAndHour = new Map<string, HourlyStat[]>();
   for (const stat of stats) {
     const key = `${stat.service_date}:${stat.hour_slot}`;
-    statsByDateAndHour.set(key, [...(statsByDateAndHour.get(key) ?? []), stat]);
+    byDateAndHour.set(key, [...(byDateAndHour.get(key) ?? []), stat]);
   }
+  return byDateAndHour;
+}
 
-  const maxTrips = Math.max(
-    0,
-    ...Array.from(statsByDateAndHour.values(), tripVolume),
-  );
+/** Ponctualité de chaque journée (pastille de l'en-tête), hors heures de coupure. */
+function buildDailySummaries(
+  stats: HourlyStat[],
+  dates: string[],
+  statsByDateAndHour: Map<string, HourlyStat[]>,
+): Map<string, DailySummary> {
   const dailySummaries = new Map<string, DailySummary>();
 
   for (const date of dates) {
@@ -122,9 +131,40 @@ export default function HourlyGrid({
       collectionGaps,
     });
   }
+  return dailySummaries;
+}
 
-  const renderHourContent = (date: string, hour: number) => {
-    const hourStats = statsByDateAndHour.get(`${date}:${hour}`) ?? [];
+export default function HourlyGrid({
+  stats, loading, tooltipsEnabled, onOpenTrips, onOpenDay,
+  compareStats = null, compareOffsetDays = 0, compareLoading = false,
+}: HourlyGridProps) {
+  const dates = [...new Set(stats.map((stat) => stat.service_date))].sort((a, b) => b.localeCompare(a));
+  const statsByDateAndHour = groupByDateAndHour(stats);
+  const dailySummaries = buildDailySummaries(stats, dates, statsByDateAndHour);
+
+  // Comparaison : date affichée → date décalée, mêmes calculs sur l'autre période.
+  const comparing = Boolean(compareStats) && compareOffsetDays !== 0;
+  const comparedStats = comparing ? compareStats ?? [] : [];
+  const comparedDate = (date: string) => addDays(date, compareOffsetDays);
+  const comparedByDateAndHour = groupByDateAndHour(comparedStats);
+  const comparedSummaries = buildDailySummaries(
+    comparedStats, dates.map(comparedDate), comparedByDateAndHour,
+  );
+
+  // Même échelle de largeur pour les deux périodes : les volumes se comparent.
+  const maxTrips = Math.max(
+    0,
+    ...Array.from(statsByDateAndHour.values(), tripVolume),
+    ...Array.from(comparedByDateAndHour.values(), tripVolume),
+  );
+
+  const renderBar = (
+    date: string,
+    hour: number,
+    byDateAndHour: Map<string, HourlyStat[]>,
+    compared = false,
+  ) => {
+    const hourStats = byDateAndHour.get(`${date}:${hour}`) ?? [];
     return hourStats.length > 0 ? (
       <HourlyBar
         key={`${date}:${hour}:${hourStats[0].line_id}:${hourStats.map((stat) => stat.direction_id).join(',')}`}
@@ -135,19 +175,45 @@ export default function HourlyGrid({
         maxTrips={maxTrips}
         tooltipsEnabled={tooltipsEnabled}
         onOpenTrips={onOpenTrips}
+        compared={compared}
       />
-    ) : <span className="empty-cell" aria-label="Aucune donnée">—</span>;
+    ) : (
+      <span
+        className={`empty-cell${compared ? ' is-compared' : ''}`}
+        aria-label={`Aucune donnée${compared ? ` le ${formatServiceDate(date)}` : ''}`}
+      >
+        —
+      </span>
+    );
   };
 
-  const openDay = (date: string) => {
-    const summary = dailySummaries.get(date);
+  /** Cellule d'une heure : barre de la date affichée, puis celle de la date comparée. */
+  const renderHourContent = (date: string, hour: number, withComparison = comparing) => (
+    // Aucune donnée ni d'un côté ni de l'autre (la nuit) : un seul tiret.
+    withComparison && !(
+      !compareLoading
+      && !statsByDateAndHour.has(`${date}:${hour}`)
+      && !comparedByDateAndHour.has(`${comparedDate(date)}:${hour}`)
+    ) ? (
+      <div className="hour-pair">
+        {renderBar(date, hour, statsByDateAndHour)}
+        {compareLoading
+          ? <span className="empty-cell is-compared" aria-label="Chargement de la comparaison">…</span>
+          : renderBar(comparedDate(date), hour, comparedByDateAndHour, true)}
+      </div>
+    ) : renderBar(date, hour, statsByDateAndHour)
+  );
+
+  const openDay = (date: string, compared = false) => {
+    const summary = (compared ? comparedSummaries : dailySummaries).get(date);
     if (!onOpenDay || !summary) return;
-    const dayStats = stats.filter((stat) => stat.service_date === date);
+    const dayStats = (compared ? comparedStats : stats).filter((stat) => stat.service_date === date);
     onOpenDay({ lineId: dayStats[0]?.line_id ?? '', serviceDate: date, stats: dayStats, summary });
   };
 
-  const renderDailySummary = (date: string) => {
-    const summary = dailySummaries.get(date);
+  const renderDailySummary = (date: string, compared = false) => {
+    const summary = (compared ? comparedSummaries : dailySummaries).get(date);
+    const sourceStats = compared ? comparedStats : stats;
     if (!summary) return null;
 
     const dayDetail = summary.onTimePercentage === null
@@ -229,12 +295,36 @@ export default function HourlyGrid({
           // preventDefault : sur mobile, le clic ne replie pas la journée (<summary>).
           <span className="day-collection-gap" onClick={(event) => event.preventDefault()}>
             <CollectionGapBadge
-              stats={stats.filter((stat) => stat.service_date === date)}
+              stats={sourceStats.filter((stat) => stat.service_date === date)}
               tooltipsEnabled={tooltipsEnabled}
             />
           </span>
         ) : null}
       </>
+    );
+  };
+
+  /** Seconde ligne de l'en-tête : date comparée, sa pastille et ses coupures. */
+  const renderComparedHeading = (date: string) => {
+    const hasData = comparedSummaries.get(date)?.plannedTrips || comparedStats.some(
+      (stat) => stat.service_date === date,
+    );
+    return (
+      <div className="day-heading is-compared">
+        {onOpenDay && hasData ? (
+          <button
+            type="button"
+            className="day-open"
+            onClick={() => openDay(date, true)}
+            aria-label={`Comparaison : ${formatServiceDate(date)}, afficher le détail de la journée`}
+          >
+            <time dateTime={date}>{formatServiceDate(date)}</time>
+          </button>
+        ) : <time dateTime={date}>{formatServiceDate(date)}</time>}
+        {compareLoading ? null : hasData ? renderDailySummary(date, true) : (
+          <span className="day-heading-empty">sans données</span>
+        )}
+      </div>
     );
   };
 
@@ -268,6 +358,7 @@ export default function HourlyGrid({
                     ) : <time dateTime={date}>{formatServiceDate(date)}</time>}
                     {renderDailySummary(date)}
                   </div>
+                  {comparing ? renderComparedHeading(comparedDate(date)) : null}
                 </th>
               ))}
             </tr>
@@ -286,6 +377,9 @@ export default function HourlyGrid({
       </div>
 
       <div className="hourly-grid-mobile" role="region" aria-label="Grille horaire par journée">
+        {comparing ? (
+          <p className="status-message">La comparaison s’affiche sur un écran plus large.</p>
+        ) : null}
         {dates.map((date) => (
           <details className="mobile-day-card" key={date}>
             <summary>
@@ -302,7 +396,7 @@ export default function HourlyGrid({
                 {Array.from({ length: 24 }, (_, hour) => (
                   <tr key={hour}>
                     <th scope="row">{`${String(hour).padStart(2, '0')}:00`}</th>
-                    <td>{renderHourContent(date, hour)}</td>
+                    <td>{renderHourContent(date, hour, false)}</td>
                   </tr>
                 ))}
               </tbody>

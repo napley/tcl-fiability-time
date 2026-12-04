@@ -13,7 +13,15 @@ import {
   STATUS_LABELS,
   type DelayStatus,
 } from '@/lib/delays';
-import { MAX_PERIOD_DAYS, maxPeriodEnd, minPeriodStart } from '@/lib/period';
+import {
+  addDays,
+  COMPARE_PRESETS,
+  daysBetween,
+  MAX_PERIOD_DAYS,
+  maxPeriodEnd,
+  minPeriodStart,
+  parseCompareOffset,
+} from '@/lib/period';
 import type { HourlyStat, LineOption } from '@/types';
 
 const LEGEND_ORDER: DelayStatus[] = ['bleu', 'vert', 'orange', 'rouge', 'indisponible'];
@@ -51,7 +59,21 @@ function getInitialDateParameter(name: string) {
   return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? '' : value;
 }
 
-function updateFiltersInUrl(filters: { line: string; direction: string; from: string; to: string }) {
+/**
+ * Dates de service au format `AAAA-MM-JJ` : l'API les renvoie en horodatage
+ * (`2026-12-03T00:00:00.000Z`), ce qui fausserait l'appariement des dates comparées.
+ */
+function withPlainServiceDates(stats: HourlyStat[]): HourlyStat[] {
+  return stats.map((stat) => ({ ...stat, service_date: stat.service_date.slice(0, 10) }));
+}
+
+function formatShortDate(value: string): string {
+  return new Intl.DateTimeFormat('fr-FR').format(new Date(`${value}T12:00:00`));
+}
+
+function updateFiltersInUrl(
+  filters: { line: string; direction: string; from: string; to: string; compare: string },
+) {
   const url = new URL(window.location.href);
 
   for (const [parameter, value] of Object.entries(filters)) {
@@ -76,6 +98,12 @@ export default function Dashboard() {
   const [nativeFilterOpen, setNativeFilterOpen] = useState(false);
   const [endDatePickerOpen, setEndDatePickerOpen] = useState(false);
   const [stats, setStats] = useState<HourlyStat[]>([]);
+  // Comparaison : chaque date affichée face à la date décalée de compareOffset jours (0 : aucune).
+  const [compareOffset, setCompareOffset] = useState(0);
+  const [compareCustom, setCompareCustom] = useState(false);
+  const [compareStats, setCompareStats] = useState<HourlyStat[] | null>(null);
+  const [loadingCompare, setLoadingCompare] = useState(false);
+  const [compareError, setCompareError] = useState('');
   const [loadingLines, setLoadingLines] = useState(true);
   const [loadingStats, setLoadingStats] = useState(false);
   const [error, setError] = useState('');
@@ -95,6 +123,9 @@ export default function Dashboard() {
       const to = getInitialDateParameter('to');
       setDateFrom(from);
       setDateTo(from && to && to > maxPeriodEnd(from) ? maxPeriodEnd(from) : to);
+      const offset = parseCompareOffset(new URLSearchParams(window.location.search).get('compare'));
+      setCompareOffset(offset);
+      setCompareCustom(offset !== 0 && !COMPARE_PRESETS.some((preset) => preset.offset === offset));
     }
 
     async function loadLines() {
@@ -151,8 +182,9 @@ export default function Dashboard() {
       direction: selectedDirection,
       from: dateFrom,
       to: dateTo,
+      compare: compareOffset ? String(compareOffset) : '',
     });
-  }, [filtersInitialized, selectedLine, selectedDirection, dateFrom, dateTo]);
+  }, [filtersInitialized, selectedLine, selectedDirection, dateFrom, dateTo, compareOffset]);
 
   useEffect(() => {
     if (!selectedLine) {
@@ -177,7 +209,7 @@ export default function Dashboard() {
         if (!response.ok || !Array.isArray(data)) {
           throw new Error(!Array.isArray(data) ? data.error ?? 'Impossible de charger les statistiques.' : 'Réponse API invalide.');
         }
-        setStats(data);
+        setStats(withPlainServiceDates(data));
       } catch (loadError) {
         if (!controller.signal.aborted) {
           setStats([]);
@@ -194,6 +226,48 @@ export default function Dashboard() {
     return () => controller.abort();
   }, [selectedLine, dateFrom, dateTo]);
 
+  // Période de comparaison : les dates affichées, décalées de compareOffset jours.
+  const displayedDates = [...new Set(stats.map((stat) => stat.service_date))].sort();
+  const displayedFrom = displayedDates[0] ?? '';
+  const displayedTo = displayedDates[displayedDates.length - 1] ?? '';
+  const comparing = Boolean(selectedLine) && compareOffset !== 0 && displayedFrom !== '';
+  const compareFrom = comparing ? addDays(displayedFrom, compareOffset) : '';
+  const compareTo = comparing ? addDays(displayedTo, compareOffset) : '';
+
+  useEffect(() => {
+    if (!compareFrom || loadingStats) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const query = new URLSearchParams({ line: selectedLine, from: compareFrom, to: compareTo });
+
+    async function loadCompareStats() {
+      setLoadingCompare(true);
+      setCompareError('');
+      try {
+        const response = await fetch(`/api/stats?${query.toString()}`, { signal: controller.signal });
+        const data = await response.json() as HourlyStat[] | { error?: string };
+        if (!response.ok || !Array.isArray(data)) {
+          throw new Error(!Array.isArray(data) ? data.error ?? 'Impossible de charger la comparaison.' : 'Réponse API invalide.');
+        }
+        setCompareStats(withPlainServiceDates(data));
+      } catch (loadError) {
+        if (!controller.signal.aborted) {
+          setCompareStats([]);
+          setCompareError(loadError instanceof Error ? loadError.message : 'Erreur de chargement de la comparaison.');
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoadingCompare(false);
+        }
+      }
+    }
+
+    void loadCompareStats();
+    return () => controller.abort();
+  }, [selectedLine, compareFrom, compareTo, loadingStats]);
+
   // Statistiques de la ligne choisie (après réinitialisation, `stats` garde l'ancienne ligne).
   const lineStats = selectedLine ? stats : [];
   const availableDirections = [...new Set(lineStats.map((stat) => stat.direction_id))]
@@ -206,7 +280,11 @@ export default function Dashboard() {
     : lineStats;
   const showLineInvite = !loadingLines && !error && lines.length > 0 && !selectedLine;
   const alertCount = visibleStats.filter((stat) => stat.has_alert || stat.alerts?.length > 0).length;
-  const hasActiveFilters = selectedLine !== ''
+  const visibleCompareStats = comparing && compareStats
+    ? compareStats.filter((stat) => !selectedDirection || stat.direction_id === selectedDirection)
+    : null;
+  const hasActiveFilters = compareOffset !== 0
+    || selectedLine !== ''
     || selectedDirection !== ''
     || dateFrom !== ''
     || dateTo !== '';
@@ -222,6 +300,8 @@ export default function Dashboard() {
           onClick={() => {
             setSelectedLine('');
             setSelectedDirection('');
+            setCompareOffset(0);
+            setCompareCustom(false);
             setDateFrom('');
             setDateTo('');
           }}
@@ -266,10 +346,9 @@ export default function Dashboard() {
             ))}
           </select>
         </label>
-        <fieldset className="period-filter" aria-describedby="period-help">
-          <legend>Période de service</legend>
-          <label className="field">
-            Du
+        <div className="filter period-filter" role="group" aria-labelledby="period-label" aria-describedby="period-help">
+          <span id="period-label" className="filter-label">Période de service</span>
+          <div className="filter-controls">
             <input
               type="date"
               value={dateFrom}
@@ -291,11 +370,10 @@ export default function Dashboard() {
                 setEndDatePickerOpen(Boolean(startDate));
               }}
               aria-label="Date de début de la période"
+              title="Date de début"
               disabled={loadingLines}
             />
-          </label>
-          <label className="field">
-            Au
+            <span className="filter-separator" aria-hidden="true">→</span>
             <EndDatePicker
               key={dateFrom}
               value={dateTo}
@@ -306,13 +384,75 @@ export default function Dashboard() {
               onChange={setDateTo}
               onOpenChange={setEndDatePickerOpen}
             />
-          </label>
-          <span id="period-help" className="field-help">Bornes inclusives, {MAX_PERIOD_DAYS} jours au maximum (une date seule donne {MAX_PERIOD_DAYS} jours à partir d’elle ou jusqu’à elle). Laisser les deux dates vides pour afficher les {MAX_PERIOD_DAYS} dernières dates.</span>
-        </fieldset>
+          </div>
+        </div>
+        <div className="filter compare-filter" role="group" aria-labelledby="compare-label" aria-describedby="compare-help">
+          <span id="compare-label" className="filter-label">Comparer avec</span>
+          <div className="filter-controls">
+            <select
+              aria-labelledby="compare-label"
+              value={compareCustom ? 'custom' : String(compareOffset)}
+              onFocus={() => setNativeFilterOpen(true)}
+              onBlur={() => setNativeFilterOpen(false)}
+              onChange={(event) => {
+                const { value } = event.target;
+                setNativeFilterOpen(false);
+                if (value === 'custom') {
+                  setCompareCustom(true);
+                  setCompareOffset((offset) => offset || -7);
+                  return;
+                }
+                setCompareCustom(false);
+                setCompareOffset(Number(value));
+              }}
+              disabled={loadingLines || !selectedLine}
+            >
+              <option value="0">Aucune comparaison</option>
+              {COMPARE_PRESETS.map((preset) => (
+                <option key={preset.offset} value={preset.offset}>{preset.label}</option>
+              ))}
+              <option value="custom">Autre date…</option>
+            </select>
+            {compareCustom && displayedFrom ? (
+              <input
+                type="date"
+                value={addDays(displayedFrom, compareOffset)}
+                max={addDays(displayedFrom, -1)}
+                onFocus={() => setNativeFilterOpen(true)}
+                onBlur={() => setNativeFilterOpen(false)}
+                onChange={(event) => {
+                  const offset = event.target.value ? daysBetween(displayedFrom, event.target.value) : 0;
+                  if (offset < 0) setCompareOffset(offset);
+                }}
+                aria-label="Date de début de la période de comparaison"
+                title="Début de la comparaison"
+              />
+            ) : null}
+          </div>
+        </div>
+        <div className="filter-hints">
+          <span id="period-help">
+            Période : {MAX_PERIOD_DAYS} jours au maximum, bornes incluses ; une seule date donne
+            {' '}{MAX_PERIOD_DAYS} jours à partir d’elle (ou jusqu’à elle) ; sans date, les
+            {' '}{MAX_PERIOD_DAYS} dernières dates.
+          </span>
+          <span id="compare-help">
+            {comparing
+              ? `Comparaison : barre pâle, même heure du ${formatShortDate(compareFrom)}`
+                + `${compareFrom !== compareTo ? ` au ${formatShortDate(compareTo)}` : ''}.`
+                + (compareOffset % 7 !== 0
+                  ? ` Décalage de ${-compareOffset} jours : les jours de la semaine ne correspondent pas.`
+                  : '')
+              : 'Comparaison : chaque jour affiché face au même jour d’une autre période.'}
+          </span>
+        </div>
       </div>
 
       {loadingLines ? <p className="status-message" role="status">Chargement des lignes…</p> : null}
       {error ? <p className="status-message status-error" role="alert">{error}</p> : null}
+      {comparing && compareError ? (
+        <p className="status-message status-error" role="alert">Comparaison : {compareError}</p>
+      ) : null}
       {!loadingLines && lines.length === 0 && !error ? (
         <p className="status-message">Aucune ligne disponible. Importez d’abord des statistiques dans PostgreSQL.</p>
       ) : null}
@@ -378,6 +518,12 @@ export default function Dashboard() {
               <span className="legend-icon" aria-hidden="true">{'\u26A0\uFE0F'}</span>
               Alerte trafic ({alertCount} créneau{alertCount > 1 ? 'x' : ''})
             </li>
+            {comparing ? (
+              <li className="legend-item" title="Même heure de la période de comparaison, sous la barre de la date affichée">
+                <span className="legend-swatch is-compared" style={{ backgroundColor: STATUS_COLORS.vert }} aria-hidden="true" />
+                Barre pâle : comparaison (−{-compareOffset} j)
+              </li>
+            ) : null}
             <li
               className="legend-item"
               title="Courses prévues, ou vues dans le flux si elles sont plus nombreuses"
@@ -396,6 +542,9 @@ export default function Dashboard() {
           && tripsPanel === null && dayPanel === null}
         onOpenTrips={setTripsPanel}
         onOpenDay={setDayPanel}
+        compareStats={visibleCompareStats}
+        compareOffsetDays={comparing ? compareOffset : 0}
+        compareLoading={loadingCompare}
       />}
       {tripsPanel ? (
         <TripsPanel

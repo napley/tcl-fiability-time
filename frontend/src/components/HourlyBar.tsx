@@ -20,6 +20,8 @@ interface HourlyBarProps {
   tooltipsEnabled: boolean;
   /** Ouvre le panneau latéral des courses du créneau (état tenu par Dashboard). */
   onOpenTrips?: (target: TripsPanelTarget) => void;
+  /** Barre de la période de comparaison : plus pâle et plus fine, sous celle de la date affichée. */
+  compared?: boolean;
 }
 
 /**
@@ -27,7 +29,7 @@ interface HourlyBarProps {
  * pour ouvrir le panneau des courses. Pas de popover : le panneau porte le détail.
  */
 export default function HourlyBar({
-  lineId, serviceDate, hour, stats, maxTrips, tooltipsEnabled, onOpenTrips,
+  lineId, serviceDate, hour, stats, maxTrips, tooltipsEnabled, onOpenTrips, compared = false,
 }: HourlyBarProps) {
   const tripCount = stats.reduce((total, stat) => total + Number(stat.trip_count), 0);
   const scheduledTripCount = stats.reduce(
@@ -53,13 +55,14 @@ export default function HourlyBar({
 
   return (
     <div
-      className={`hour-profile${!hasObservations && scheduledTripCount > 0 ? ' hour-profile-scheduled-only' : ''}`}
+      className={`hour-profile${!hasObservations && scheduledTripCount > 0 ? ' hour-profile-scheduled-only' : ''}${compared ? ' is-compared' : ''}`}
     >
       <span className="bar-track">
         <button
           type="button"
           className={`bar-fill trip-count${partialNote ? ' is-partial' : ''}`}
-          aria-label={(hasObservations
+          aria-label={(compared ? `Comparaison, ${serviceDate.split('-').reverse().join('/')} : ` : '')
+            + (hasObservations
             ? `${fullyEstimatedCount} course(s) entièrement estimée(s) sur ${plannedCount} prévue(s), `
               + `${partialNote ? `${partialNote} ` : ''}`
             : `${scheduledTripCount} départ(s) planifié(s), `)
