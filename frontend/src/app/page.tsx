@@ -11,6 +11,11 @@ export default function HomePage() {
         </p>
       </header>
       <Dashboard />
+      <footer className="page-footer">
+        Données : SYTRAL Mobilités et Métropole de Lyon,{' '}
+        <a href="https://data.grandlyon.com" rel="noreferrer">data.grandlyon.com</a>.
+        {' '}Projet indépendant, sans lien avec SYTRAL Mobilités, Keolis Lyon ou TCL.
+      </footer>
     </main>
   );
 }

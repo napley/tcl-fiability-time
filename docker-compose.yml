@@ -8,7 +8,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tclpass}
       POSTGRES_DB: ${POSTGRES_DB:-tclfiability}
     ports:
-      - "5432:5432"
+      # Base accessible depuis la machine seulement (importeur, make db-shell) : jamais
+      # publiée sur le réseau, le mot de passe par défaut de ce fichier étant public.
+      - "127.0.0.1:5432:5432"
     volumes:
       - tcl-fiability-postgres-data:/var/lib/postgresql/data
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro

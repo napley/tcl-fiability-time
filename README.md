@@ -30,6 +30,7 @@ Le projet collecte toutes les 2 minutes les prochains passages temps réel publi
 13. [Déploiement sur le serveur](#déploiement-sur-le-serveur)
 14. [Configuration](#configuration)
 15. [Tests et vérifications](#tests-et-vérifications)
+16. [Licence](#licence)
 
 ## État du projet
 
@@ -98,7 +99,7 @@ tcl-fiability-time/
 ├── tests/                            # unittest (données au format réel)
 └── data/                             # Données locales, ignorées par Git
 
-$TCL_DATA_DIR/                        # Dossier unique des données collectées (serveur : /srv/tcl/…)
+$TCL_DATA_DIR/                        # Dossier unique des données collectées (serveur : par ex. /srv/tcl/data)
 ├── AAAAMMJJTHHMMSS.ffffffZ.json      # Captures, .error, .alerts.json du jour
 ├── AAAA-MM-JJ.tar.xz                 # Archives quotidiennes (captures, marqueurs, alertes)
 ├── gtfs/GTFS_TCL.ZIP, gtfs/versions/ # GTFS courant et versions archivées
@@ -126,6 +127,8 @@ Le `Makefile` détecte automatiquement le moteur Compose disponible : il privil�
 Les commandes frontend (`frontend-install`, `frontend-lint`, `frontend-typecheck` et `frontend-build`) s’exécutent dans des conteneurs Compose ponctuels; `frontend-dev` lance le service Next.js dans Compose. Node.js/npm n’ont donc pas besoin d’être installés sur l’hôte. `make install` ne prépare que l’environnement Python. Les vérifications frontend ne nécessitent pas que le serveur Next.js tourne déjà; le build utilise temporairement `.next-make-build`, séparé de `.next`, pour ne pas perturber le serveur de développement.
 
 ## Sources de données
+
+**Données** : SYTRAL Mobilités et Métropole de Lyon, via [data.grandlyon.com](https://data.grandlyon.com) (prochains passages, alertes trafic, horaires théoriques GTFS, positions des véhicules), sous les conditions d’utilisation du portail (citation de la source obligatoire, rappelée en pied de page du site). Projet indépendant, sans lien avec SYTRAL Mobilités, Keolis Lyon ou TCL.
 
 Les trois sources utilisées exigent une authentification HTTP Basic (`GRANDLYON_API_USERNAME`, `GRANDLYON_API_PASSWORD`). Leur format réel, avec extraits, est décrit dans [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md), avec les sources étudiées mais pas encore utilisées : tracés WFS, SIRI Lite (dont les positions des véhicules), NeTEx, GTFS enrichi de tracés.
 
@@ -497,3 +500,7 @@ Les dates sont celles des captures (UTC). `--csv` écrit le détail par course.
 Les tests couvrent la collecte (écriture atomique, marqueurs, archivage), la lecture et le dédoublonnage, le rapprochement GTFS, les retards au départ et à l’arrivée et les durées, les courses prévues, les versions du GTFS et leur période, les coupures et leur cause, le rattrapage, les alertes, l’import et les migrations. Leurs jeux de données reprennent le format réel des API.
 
 Prérequis : Python 3.10+ (bibliothèque standard, plus `psycopg` pour l’import), et Podman Compose ou Docker Compose pour les commandes frontend et PostgreSQL. Node.js/npm ne sont requis ni sur l’hôte ni pour les tests frontend.
+
+## Licence
+
+Code sous licence MIT (voir [`LICENSE`](LICENSE)). Les données restent soumises aux conditions de data.grandlyon.com (voir [Sources de données](#sources-de-données)).
