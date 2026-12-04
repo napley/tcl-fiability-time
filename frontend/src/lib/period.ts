@@ -2,7 +2,7 @@
  * Période de service affichée : une colonne par jour dans la grille, donc une largeur
  * bornée. Même limite que la vue par défaut (dernières dates), côté interface et API.
  */
-export const MAX_PERIOD_DAYS = 7;
+export const MAX_PERIOD_DAYS = 8;
 
 /** Date `AAAA-MM-JJ` décalée de `days` jours (calcul en UTC, sans effet d'heure d'été). */
 export function addDays(value: string, days: number): string {
