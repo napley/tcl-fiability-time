@@ -12,22 +12,23 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
 - **Calculs** : retards au départ et à l’arrivée = dernière estimation temps réel (`E`) près de chaque terminus − horaire GTFS du même arrêt (passages théoriques `T` écartés, disparition du flux non utilisée) ; durée complète et écart à la durée prévue par course.
 - **GTFS chargé en flux** : 320 Mo au lieu de 3,5 Go pour le GTFS TCL complet, horaires de tous les arrêts disponibles.
 - **Coupures de collecte** détectées et classées par cause (serveur ou collecteur arrêté, API indisponible).
-- **Frontend** Next.js (grille « pyramide horaire », détails par course, alertes, coupures) et PostgreSQL 16 sous Docker Compose.
+- **Frontend** Next.js (grille « pyramide horaire », panneaux d’un créneau et d’une journée avec courses par terminus, alertes et coupures ; invitation à choisir une ligne, lignes sans temps réel en fin de sélecteur) et PostgreSQL 16 sous Docker Compose.
 
-**Validé** : tests unitaires Python (collecte, agrégation, GTFS et versions, coupures, rattrapage, import), typecheck et lint du frontend, banc d’essai synthétique au format réel de l’API (pipeline environ deux fois plus rapide qu’avant optimisation). Une agrégation réelle sur la ligne 115 (20–24/11) avait été contrôlée avec l’ancien calcul du retard au départ.
+**Validé** : première agrégation quotidienne et import PostgreSQL réussis sur le serveur le 03/12/2026 ; tests unitaires Python (collecte, agrégation, GTFS et versions, coupures, rattrapage, import), typecheck et lint du frontend, banc d’essai synthétique au format réel de l’API (pipeline environ deux fois plus rapide qu’avant optimisation). Une agrégation réelle sur la ligne 115 (20–24/11) avait été contrôlée avec l’ancien calcul du retard au départ.
 
 ## Prochaines étapes
 
-1. **Déployer sur le serveur** : `make install`, `sudo bash deployment/install.sh` (fuseau du serveur : Europe/Paris), puis suivre la première agrégation (`journalctl -u tcl-aggregate.service`).
-2. **Recalculer l’historique** : les journées importées avant le 01/12/2026 utilisent les anciens calculs (retards, journée 03:01 → 03:00). Vérifier la couverture du GTFS (`make gtfs-list`), puis relancer `make pipeline` sur **toute la plage** de dates d’un coup (les courses de 00:00 à 03:00 changent de date de service ; un ancien sous-dossier `processed_archives/` est relu sur place).
+1. ~~**Déployer sur le serveur**~~ : fait. La première agrégation automatique (`tcl-aggregate.timer`) et l’import PostgreSQL ont réussi le 03/12/2026 ; suivi avec `journalctl -u tcl-aggregate.service`.
+2. ~~**Recalculer l’historique**~~ : fait le 03/12/2026 (couverture du GTFS vérifiée avec `make gtfs-list`, puis `make pipeline` relancé sur toute la plage de dates avec les nouveaux calculs).
 3. **Suivre la couverture des retards** avec `make diagnose` sur les nouvelles journées (référence au 01/12/2026 : départ 69 % des courses, arrivée 67 % avec le repli à 20 min, durée 65 %). Hypothèses tranchées le 01/12/2026 : `T` = horaire théorique ; la disparition d’un passage ne date pas son passage réel.
-   - l’identifiant `n` des alertes est-il stable d’un appel à l’autre (clé primaire de `service_alerts`) ? Les relevés `.alerts.json` archivés par la collecte depuis le 01/12/2026 permettent de le vérifier.
-4. **Recompresser les anciennes archives `.tar.gz` en `.tar.xz`** : `make recompress-archives` (ajouté le 02/12/2026, environ 8 min et 200 Mo gagnés par journée). Lancer d’abord avec `RECOMPRESS_ARGS="--dry-run"`, de préférence hors des heures d’agrégation.
-5. **Améliorations envisagées pour les coupures et données manquantes** :
+   - ~~l’identifiant `n` des alertes est-il stable d’un appel à l’autre ?~~ Tranché le 04/12/2026 sur les relevés `.alerts.json` du 02/12 : **non**, `n` est le rang de l’alerte dans la réponse (une même alerte de la 115 porte les `n` 167 à 177 dans la journée). Voir l’étape suivante.
+4. **Clé stable pour les alertes** : `alert_id` (= `n`) sert de clé primaire à `service_alerts` et à `AlertBook` ; une même alerte est donc enregistrée plusieurs fois, et deux alertes passées par le même rang peuvent s’écraser. Le frontend dédoublonne déjà par contenu (titre, cause, sévérité, période) depuis le 04/12/2026. Reste à calculer `alert_id` à partir du contenu dans le pipeline (`scripts/alerts_loader.py`), avec des tests au format réel, puis à relancer l’agrégation pour nettoyer `service_alerts`.
+5. **Recompresser les anciennes archives `.tar.gz` en `.tar.xz`** : `make recompress-archives` (ajouté le 02/12/2026, environ 8 min et 200 Mo gagnés par journée). Lancer d’abord avec `RECOMPRESS_ARGS="--dry-run"`, de préférence hors des heures d’agrégation.
+6. **Améliorations envisagées pour les coupures et données manquantes** :
    - ~~afficher les lignes sans aucune observation d’une journée~~ : fait le 02/12/2026 dans le pipeline journalier (départs GTFS prévus en gris) ;
    - signaler les captures anormalement pauvres (flux dégradé) pour ne pas les confondre avec des lignes sans données.
-6. **Préparer la production** : frontend en `next start` plutôt qu’en mode développement, hébergement, secrets, authentification si nécessaire, éventuelle base PostgreSQL managée (Neon, Supabase).
-7. **Développer la V2** (ci-dessous).
+7. **Préparer la production** : frontend en `next start` plutôt qu’en mode développement, hébergement, secrets, authentification si nécessaire, éventuelle base PostgreSQL managée (Neon, Supabase).
+8. **Développer la V2** (ci-dessous).
 
 ## Choix de conception V1 conservés
 
@@ -49,11 +50,11 @@ Une date de service est le jour civil du départ prévu (00:00 → 23:59, Europe
 
 **Plan d’implémentation détaillé, étape par étape : [`doc/plan-v2.md`](doc/plan-v2.md).** Les éléments ci-dessous en donnent le contexte.
 
-**Objectif** : depuis une course listée dans le popover V1, afficher son déroulé arrêt par arrêt et la dérive de retard sur chaque tronçon.
+**Objectif** : depuis une course listée dans le panneau d’un créneau (V1), afficher son déroulé arrêt par arrêt et la dérive de retard sur chaque tronçon.
 
 ### Parcours utilisateur
 
-1. Survol d’une tranche V1 → courses et comparaison des durées prévue/estimée (existant).
+1. Clic sur une tranche V1 → panneau latéral : courses groupées par terminus, comparaison des durées prévue/estimée, alertes et coupures du créneau (existant).
 2. Clic sur une course → schéma « thermomètre » : liste des arrêts, chacun coloré selon son retard (avance, à l’heure, retard), reliés par des segments colorés selon la dérive du tronçon. La carte est reportée en V3.
 
 ### Mesure
