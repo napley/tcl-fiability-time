@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS service_alerts (
     title TEXT NOT NULL DEFAULT '',
     affected_lines TEXT[] NOT NULL DEFAULT '{}',
     severity TEXT NOT NULL DEFAULT '',
+    message TEXT NOT NULL DEFAULT '',
     CHECK (starts_at IS NULL OR ends_at IS NULL OR ends_at >= starts_at)
 );
 

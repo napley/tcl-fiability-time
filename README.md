@@ -285,7 +285,7 @@ Structure du JSON exporté (extrait) :
   },
   "service_alerts": [{"alert_id": "a5094b4fdd45dd922", "starts_at": "2026-10-25 20:30:00", "ends_at": "2026-11-25 01:30:00",
                       "cause": "travaux", "title": "Travaux T10", "affected_lines": ["T4"],
-                      "severity": "SIGNIFICANT_DELAYS"}],
+                      "severity": "SIGNIFICANT_DELAYS", "message": "La ligne T4 est déviée entre…"}],
   "hourly_line_stats": [{"service_date": "2026-11-21", "line_id": "T4", "direction_id": "Hôp. Feyzin Vénissieux",
                          "hour_slot": 8, "trip_count": 1, "scheduled_trip_count": 1, "observation_count": 4,
                          "median_delay_sec": 60, "p90_delay_sec": 60, "on_time_ratio": 1.0,
@@ -321,11 +321,13 @@ Les statistiques déjà en base ne dépendent plus du GTFS : une nouvelle versio
 La collecte relève les alertes toutes les 15 minutes et archive ces relevés (`.alerts.json`) avec les captures du jour, dans le dossier des données puis dans l’archive quotidienne. L’agrégation les relit en même temps que les captures : pour chaque date de service, elle connaît les alertes **réellement publiées ce jour-là**, même terminées et retirées du flux depuis. Elle y ajoute le flux actuel (`scripts/alerts_loader.py`, pages de 1 000), utile pour les journées antérieures aux relevés. Une alerte est identifiée par `alert_key` : empreinte de sa ligne commerciale et d’exploitation, de son type d’objet, de son titre et de son début, préfixée par `a` (ex. `a5094b4fdd45dd922`). Le champ `n` de l’API n’est que le rang de l’alerte dans la réponse : il change au fil de la journée et désigne ensuite d’autres alertes (voir [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md)) ; jusqu’au 04/12/2026, il servait de clé, d’où des doublons et des alertes écrasées (58 sur 354 le 02/12/2026). La fin et le message ne font pas partie de la clé, TCL les modifiant sur une alerte publiée : pour une même alerte, la version la plus récente l’emporte (`AlertBook`). L’import supprime les anciennes alertes à identifiant numérique et ignore celles d’anciens exports ; le frontend dédoublonne en plus par contenu (titre, cause, sévérité, période). Puis elle :
 
 - **annote les créneaux** (`has_alert`, `alert_label`) qui chevauchent une alerte de la ligne ;
-- **alimente `service_alerts`** (`extract_service_alerts`).
+- **alimente `service_alerts`** (`extract_service_alerts`), avec le texte détaillé de l’alerte (`message`, espaces insécables et tabulations normalisés par `clean_alert_message` ; colonne ajoutée le 04/12/2026, vide pour les alertes importées avant).
 
 Un recalcul retrouve donc les alertes de l’époque. Les journées collectées avant le 01/12/2026 n’ont pas de relevés : seules les alertes encore publiées au moment du calcul, ou déjà présentes dans `service_alerts`, s’y appliquent.
 
 Une alerte concerne une ligne par son code commercial (`ligne_cli`), son code d’exploitation (`ligne_com`) ou `listeobjet` quand `typeobjet` = `line` (pour `stop_point`, `listeobjet` contient des arrêts). `niveauseverite` : plus la valeur est basse, plus c’est grave (20 = perturbation). Le frontend affiche ⚠️ sur les créneaux concernés.
+
+**Affichage dans le frontend** (`frontend/src/lib/alerts.ts`) : pastille « Perturbation » (`SIGNIFICANT_DELAYS`, en rouge) ou « Information » (`OTHER_EFFECT`, en neutre) ; titre sans le tiret final que TCL ajoute (« Déviée deux sens - » → « Déviée deux sens », « Travaux de voirie -  jusqu'au 04/01/27 » → « Travaux de voirie · jusqu'au 04/01/27 ») ; cause avec une majuscule et période lisible (« Du 16/11/2026 04:30 au 01/03/2027 01:30 », « Le 02/12/2026 de 10:31 à 15:30 ») ; puis le message, coupé à trois lignes dans le popover du badge ⚠️ (texte complet au survol) et complet dans les panneaux.
 
 ## Coupures de collecte
 

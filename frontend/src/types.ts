@@ -9,6 +9,8 @@ export interface ServiceAlert {
   title: string;
   cause: string;
   severity: string;
+  /** Texte détaillé de l'alerte (vide pour les alertes importées avant le 04/12/2026). */
+  message?: string;
   starts_at: string | null;
   ends_at: string | null;
 }

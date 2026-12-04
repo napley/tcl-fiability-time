@@ -67,6 +67,16 @@ def alert_key(alert: dict) -> str:
     return f"a{digest[:16]}"
 
 
+def clean_alert_message(message: object) -> str:
+    """Texte détaillé d'une alerte, espaces normalisés.
+
+    L'API le publie sans balises, mais avec des espaces insécables et des tabulations à
+    la place des retours à la ligne. Les renvois à un lien (« en cliquant ici ») restent
+    tels quels : le lien n'est pas dans le flux.
+    """
+    return " ".join(str(message or "").replace("\xa0", " ").split())
+
+
 def alert_line_ids(alert: dict) -> list[str]:
     """Codes de ligne visés par une alerte : commercial, d'exploitation et objets `line`."""
     line_ids: list[str] = []
@@ -359,6 +369,7 @@ def extract_service_alerts(
             "title": "titre court",
             "affected_lines": ["T4", "T4A"],
             "severity": "SIGNIFICANT_DELAYS",
+            "message": "texte détaillé, espaces normalisés",
         },
         ...
     ]
@@ -427,6 +438,7 @@ def extract_service_alerts(
             "title": alert.get("titre", ""),
             "affected_lines": affected_lines,
             "severity": alert.get("typeseverite", ""),
+            "message": clean_alert_message(alert.get("message")),
         })
 
     return service_alerts

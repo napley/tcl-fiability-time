@@ -56,15 +56,16 @@ LEGACY_ALERT_DELETE = "DELETE FROM service_alerts WHERE alert_id ~ '^[0-9]+$'"
 
 ALERT_UPSERT = """
     INSERT INTO service_alerts (
-        alert_id, starts_at, ends_at, cause, title, affected_lines, severity
-    ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+        alert_id, starts_at, ends_at, cause, title, affected_lines, severity, message
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
     ON CONFLICT (alert_id) DO UPDATE SET
         starts_at = EXCLUDED.starts_at,
         ends_at = EXCLUDED.ends_at,
         cause = EXCLUDED.cause,
         title = EXCLUDED.title,
         affected_lines = EXCLUDED.affected_lines,
-        severity = EXCLUDED.severity
+        severity = EXCLUDED.severity,
+        message = EXCLUDED.message
 """
 TRIP_JOURNEY_CREATE = """
     CREATE TABLE IF NOT EXISTS trip_journeys (
@@ -114,6 +115,11 @@ TRIP_JOURNEY_DELAY_LEAD_MIGRATION = """
 TRIP_JOURNEY_SUSPECT_MIGRATION = """
     ALTER TABLE trip_journeys
     ADD COLUMN IF NOT EXISTS is_suspect BOOLEAN NOT NULL DEFAULT FALSE
+"""
+# Texte détaillé de l'alerte (champ `message` de l'API), affiché dans le frontend.
+SERVICE_ALERT_MESSAGE_MIGRATION = """
+    ALTER TABLE service_alerts
+    ADD COLUMN IF NOT EXISTS message TEXT NOT NULL DEFAULT ''
 """
 STATUS_COLOR_MIGRATION = """
     ALTER TABLE hourly_line_stats
@@ -166,7 +172,7 @@ SCHEMA_STATE_QUERY = f"""
     SELECT 'column', table_name || '.' || column_name
     FROM information_schema.columns
     WHERE table_schema = current_schema()
-      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps')
+      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts')
     UNION ALL
     SELECT 'index', indexname
     FROM pg_indexes
@@ -220,6 +226,8 @@ def pending_schema_migrations(state_rows) -> list[str]:
         pending.append(COLLECTION_GAP_CREATE)
     if "collection_gaps.cause" not in columns:
         pending.append(COLLECTION_GAP_CAUSE_MIGRATION)
+    if has_table("service_alerts") and "service_alerts.message" not in columns:
+        pending.append(SERVICE_ALERT_MESSAGE_MIGRATION)
     return pending
 
 
@@ -437,14 +445,14 @@ def _validate_alerts(alerts):
         ):
             raise ValueError(f"{location}.affected_lines must be a list of non-empty strings")
         text_fields = []
-        for field in ("cause", "title", "severity"):
+        for field in ("cause", "title", "severity", "message"):
             value = alert.get(field, "")
             if not isinstance(value, str):
                 raise ValueError(f"{location}.{field} must be a string")
             text_fields.append(value)
 
-        cause, title, severity = text_fields
-        normalized.append((alert_id, starts_at, ends_at, cause, title, affected_lines, severity))
+        cause, title, severity, message = text_fields
+        normalized.append((alert_id, starts_at, ends_at, cause, title, affected_lines, severity, message))
 
     return normalized
 

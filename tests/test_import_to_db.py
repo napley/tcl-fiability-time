@@ -8,12 +8,14 @@ from unittest.mock import patch
 from scripts.import_to_db import (
     COLLECTION_GAP_UPSERT,
     LEGACY_ALERT_DELETE,
+    SERVICE_ALERT_MESSAGE_MIGRATION,
     SCHEMA_STATE_QUERY,
     STATUS_COLOR_MIGRATION,
     database_config,
     ensure_schema,
     import_collection_gaps,
     import_rows,
+    pending_schema_migrations,
     validate_collection_gaps,
     validate_data,
 )
@@ -32,6 +34,8 @@ COMPLETE_SCHEMA_STATE = [
     ("column", "trip_journeys.is_suspect"),
     ("column", "collection_gaps.gap_start_at"),
     ("column", "collection_gaps.cause"),
+    ("column", "service_alerts.alert_id"),
+    ("column", "service_alerts.message"),
     ("index", "idx_trip_journeys_lookup"),
     (
         "constraint",
@@ -252,7 +256,7 @@ class ImportValidationTests(unittest.TestCase):
         self.assertEqual(alerts[0][0], "alert-1")
         self.assertEqual(alerts[0][1].isoformat(sep=" "), "2026-11-21 08:00:00")
         self.assertEqual(alerts[0][3:5], ("travaux", "Travaux T4"))
-        self.assertEqual(alerts[0][5:], (["T4"], "SIGNIFICANT_DELAYS"))
+        self.assertEqual(alerts[0][5:], (["T4"], "SIGNIFICANT_DELAYS", ""))
         self.assertEqual(len(journeys), 1)
         self.assertEqual(journeys[0][0:5], (date(2026, 11, 21), "T4", "0", 8, "trip-1"))
         self.assertEqual(journeys[0][8:11], (2400, 2700, 300))
@@ -508,6 +512,26 @@ class SchemaMigrationTests(unittest.TestCase):
         ddl = [query for query in database.queries() if query.lstrip().startswith(("ALTER", "CREATE"))]
         self.assertEqual(ddl, [])
         self.assertEqual(database.queries()[0], SCHEMA_STATE_QUERY)
+
+    def test_alert_message_column_is_added_to_an_existing_table(self):
+        state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "service_alerts.message")]
+
+        self.assertEqual(pending_schema_migrations(state), [SERVICE_ALERT_MESSAGE_MIGRATION])
+
+    def test_alert_message_is_imported_and_optional_in_old_exports(self):
+        document = sample_document()
+        document["service_alerts"][0]["message"] = "La ligne T4 est déviée entre Jet d'eau et Lycée Lumière."
+        old_alert = document["service_alerts"][0].copy()
+        old_alert["alert_id"] = "alert-2"
+        del old_alert["message"]
+        document["service_alerts"].append(old_alert)
+
+        _, alerts, _ = validate_data(document)
+
+        self.assertEqual(
+            [alert[7] for alert in alerts],
+            ["La ligne T4 est déviée entre Jet d'eau et Lycée Lumière.", ""],
+        )
 
     def test_missing_migration_is_committed_before_the_import(self):
         state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "trip_journeys.is_observed")]

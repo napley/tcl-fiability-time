@@ -6,6 +6,7 @@ from scripts.alerts_loader import (
     AlertBook,
     alert_key,
     alert_line_ids,
+    clean_alert_message,
     check_alert_overlap,
     extract_service_alerts,
     load_alerts,
@@ -156,6 +157,28 @@ class ServiceAlertDeduplicationTests(unittest.TestCase):
                 ("Déviée deux sens -", "2026-12-01 04:30:00"),
             ],
         )
+
+
+class AlertMessageTests(unittest.TestCase):
+    def test_message_spacing_is_normalized(self):
+        # Forme réelle (relevé du 02/12/2026) : insécables et tabulations à la place des retours.
+        raw = (
+            "A l'occasion des Salons AUTOCAR EXPO\xa0et EUROPEAN ROTORS\xa0la ligne T5 est renforcée. "
+            "Derniers départs d'Eurexpo direction Grange Blanche:\tMardi, mercredi et vendredi à 21h55.\tJeudi à 00h00."
+        )
+
+        self.assertEqual(
+            clean_alert_message(raw),
+            "A l'occasion des Salons AUTOCAR EXPO et EUROPEAN ROTORS la ligne T5 est renforcée. "
+            "Derniers départs d'Eurexpo direction Grange Blanche: Mardi, mercredi et vendredi à 21h55. "
+            "Jeudi à 00h00.",
+        )
+        self.assertEqual(clean_alert_message(None), "")
+
+    def test_exported_alert_carries_its_message(self):
+        extracted = extract_service_alerts([DEVIATION_115], "2026-12-02", datetime(2026, 12, 2))
+
+        self.assertEqual(extracted[0]["message"], "La ligne est déviée dans les deux sens.")
 
 
 class AlertBookTests(unittest.TestCase):

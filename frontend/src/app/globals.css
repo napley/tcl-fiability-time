@@ -1235,10 +1235,59 @@ h1 {
   background: #fff7f7;
 }
 
-.hour-tooltip-alert > strong {
+.hour-tooltip-alert-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+
+.hour-tooltip-alert-heading > strong {
   color: #9f1239;
   font-size: 0.72rem;
   line-height: 1.35;
+}
+
+/* Nature de l'alerte : « Perturbation » (rouge) ou « Information » (neutre). */
+.hour-tooltip-alert-kind {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ffe4e6;
+  color: #9f1239;
+  font-size: 0.6rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.hour-tooltip-alert.is-information {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.hour-tooltip-alert.is-information .hour-tooltip-alert-heading > strong {
+  color: #1e293b;
+}
+
+.hour-tooltip-alert.is-information .hour-tooltip-alert-kind {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.hour-tooltip-alert-message {
+  margin: 5px 0 0;
+  color: #334155;
+  font-size: 0.7rem;
+  line-height: 1.45;
+}
+
+/* Popover du badge : message coupé à trois lignes (texte complet au survol et dans les panneaux). */
+.hour-tooltip-alert-message.is-compact {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
 }
 
 

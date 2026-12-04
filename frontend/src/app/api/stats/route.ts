@@ -115,6 +115,8 @@ export async function GET(request: Request) {
              'title', alerts.title,
              'cause', alerts.cause,
              'severity', alerts.severity,
+             -- Via to_jsonb : vide (et pas d'erreur) tant que l'import n'a pas ajouté la colonne.
+             'message', COALESCE(to_jsonb(alerts) ->> 'message', ''),
              'starts_at', alerts.starts_at,
              'ends_at', alerts.ends_at
            ) ORDER BY alerts.starts_at NULLS FIRST, alerts.alert_id

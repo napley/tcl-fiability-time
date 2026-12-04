@@ -1,5 +1,11 @@
 'use client';
 
+import {
+  alertDetailLine,
+  alertSeverityLabel,
+  cleanAlertTitle,
+  isDisruption,
+} from '@/lib/alerts';
 import HoverPopover from './HoverPopover';
 import type { HourlyStat, ServiceAlert } from '@/types';
 
@@ -30,33 +36,44 @@ export function collectAlerts(stats: HourlyStat[]) {
   return { alerts, fallbackLabels, count: alerts.length + fallbackLabels.length };
 }
 
-function renderAlert(alert: ServiceAlert) {
+function renderAlert(alert: ServiceAlert, compact: boolean) {
+  const detail = alertDetailLine(alert);
+  const message = alert.message?.trim();
   return (
-    <div className="hour-tooltip-alert" key={alertContentKey(alert)}>
-      <strong>{alert.title}</strong>
-      {alert.cause || alert.severity || alert.starts_at || alert.ends_at ? (
-        <p className="hour-tooltip-alert-detail">
-          {[
-            alert.cause,
-            alert.severity,
-            alert.starts_at || alert.ends_at
-              ? `Période : ${alert.starts_at ?? 'début inconnu'} — ${alert.ends_at ?? 'fin inconnue'}`
-              : null,
-          ].filter(Boolean).join(' · ')}
+    <div
+      className={`hour-tooltip-alert${isDisruption(alert.severity) ? '' : ' is-information'}`}
+      key={alertContentKey(alert)}
+    >
+      <div className="hour-tooltip-alert-heading">
+        <span className="hour-tooltip-alert-kind">{alertSeverityLabel(alert.severity)}</span>
+        <strong>{cleanAlertTitle(alert.title) || 'Alerte sans titre'}</strong>
+      </div>
+      {detail ? <p className="hour-tooltip-alert-detail">{detail}</p> : null}
+      {message ? (
+        <p
+          className={`hour-tooltip-alert-message${compact ? ' is-compact' : ''}`}
+          title={compact ? message : undefined}
+        >
+          {message}
         </p>
       ) : null}
     </div>
   );
 }
 
-/** Liste des alertes (popover du badge ⚠️ et panneaux latéraux). */
-export function AlertList({ stats }: { stats: HourlyStat[] }) {
+/**
+ * Liste des alertes : popover du badge ⚠️ (`compact`, message coupé à trois lignes)
+ * et panneaux latéraux (message complet).
+ */
+export function AlertList({ stats, compact = false }: { stats: HourlyStat[]; compact?: boolean }) {
   const { alerts, fallbackLabels } = collectAlerts(stats);
   return (
     <div className="hour-tooltip-alerts alert-tooltip-alerts">
-      {alerts.map(renderAlert)}
+      {alerts.map((alert) => renderAlert(alert, compact))}
       {fallbackLabels.map((label) => (
-        <div className="hour-tooltip-alert" key={label}><strong>{label}</strong></div>
+        <div className="hour-tooltip-alert" key={label}>
+          <div className="hour-tooltip-alert-heading"><strong>{cleanAlertTitle(label)}</strong></div>
+        </div>
       ))}
     </div>
   );
@@ -83,7 +100,7 @@ export default function AlertBadge({ stats, tooltipsEnabled }: AlertBadgeProps) 
           <strong>{alertCount} alerte(s)</strong>
         </div>
       </div>
-      <AlertList stats={stats} />
+      <AlertList stats={stats} compact />
     </HoverPopover>
   );
 }
