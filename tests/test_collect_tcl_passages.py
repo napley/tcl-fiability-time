@@ -79,6 +79,44 @@ class ArchiveCompletedDaysTests(unittest.TestCase):
                 path = collect_alerts(output_dir, "u", "p")
             self.assertTrue(path.name.endswith(".alerts.json"))
 
+    def test_unchanged_alerts_are_not_written_again(self):
+        # Forme réelle (relevés du 02/12/2026) : `n` et `last_update_fme` changent d'un
+        # relevé à l'autre sans que l'alerte change.
+        deviation = {
+            "n": 167, "type": "Perturbation", "niveauseverite": 20, "ligne_cli": "115",
+            "ligne_com": "115", "typeobjet": "line", "listeobjet": "115",
+            "debut": "2026-11-16 04:30:00", "fin": "2027-03-01 01:30:00",
+            "titre": "Déviée deux sens -", "cause": "travaux", "typeseverite": "SIGNIFICANT_DELAYS",
+            "message": "La ligne est déviée.", "last_update_fme": "2026-12-02 06:05:05",
+        }
+        renumbered = {**deviation, "n": 171, "last_update_fme": "2026-12-02 06:07:05"}
+        resumed = {
+            **deviation, "n": 12, "ligne_cli": "31", "ligne_com": "31", "listeobjet": "31",
+            "titre": "Reprise de la circulation", "debut": "2026-12-02 09:13:00", "fin": "2026-12-02 09:31:00",
+        }
+        state = {}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+
+            def fetch(alerts, moment):
+                with (
+                    patch("scripts.collect_tcl_passages.load_alerts", return_value=alerts),
+                    patch("scripts.collect_tcl_passages.datetime") as clock,
+                ):
+                    clock.now.return_value = moment
+                    return collect_alerts(output_dir, "u", "p", state)
+
+            first = fetch([deviation], datetime(2026, 12, 2, 8, 0, tzinfo=timezone.utc))
+            same = fetch([renumbered], datetime(2026, 12, 2, 8, 2, tzinfo=timezone.utc))
+            changed = fetch([renumbered, resumed], datetime(2026, 12, 2, 8, 4, tzinfo=timezone.utc))
+            next_day = fetch([renumbered, resumed], datetime(2026, 12, 3, 0, 0, 30, tzinfo=timezone.utc))
+
+            self.assertIsNotNone(first)
+            self.assertIsNone(same)  # même contenu : rien d'écrit
+            self.assertIsNotNone(changed)  # nouvelle alerte : relevé écrit
+            self.assertIsNotNone(next_day)  # premier relevé du jour, même inchangé
+            self.assertEqual(len(list(output_dir.glob("*.alerts.json"))), 3)
+
     def test_snapshot_write_leaves_no_partial_json(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             output_dir = Path(temp_dir)

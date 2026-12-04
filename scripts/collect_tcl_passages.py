@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+import hashlib
 from http.client import HTTPException
 from concurrent.futures import Future, ThreadPoolExecutor
 import json
@@ -44,7 +45,12 @@ FAILURE_MARKER_SUFFIX = ".error"
 # Relevés des alertes trafic, archivés avec les captures de la journée : l'agrégation
 # retrouve ainsi les alertes réellement publiées le jour traité, même terminées depuis.
 ALERTS_SUFFIX = ".alerts.json"
-DEFAULT_ALERTS_INTERVAL = 900
+# Relevé à chaque cycle de collecte (2 min) : une alerte courte (« Reprise de la circulation »,
+# 18 à 30 min) n'échappe plus aux relevés, autrefois espacés de 15 min. Seuls les relevés
+# dont le contenu a changé sont écrits (voir alerts_fingerprint).
+DEFAULT_ALERTS_INTERVAL = 120
+# Champs qui changent sans que l'alerte change : rang dans la réponse, date de génération.
+VOLATILE_ALERT_FIELDS = ("n", "last_update_fme")
 # Archives quotidiennes en xz niveau 7 : 5 fois plus petites que gzip sur les
 # captures réelles (environ 50 Mo par jour au lieu de 257 Mo), avec environ
 # 190 Mo de mémoire pour la compression. Le niveau 9 ne gagne rien de plus.
@@ -122,8 +128,32 @@ def write_alerts_snapshot(output_dir: Path, timestamp: datetime, alerts: list[di
     )
 
 
-def collect_alerts(output_dir: Path, username: str, password: str) -> Path | None:
-    """Relève les alertes ; un échec n'interrompt jamais la collecte des passages."""
+def alerts_fingerprint(alerts: list[dict]) -> str:
+    """Empreinte du contenu des alertes, sans les champs volatils ni l'ordre de la réponse."""
+    entries = sorted(
+        json.dumps(
+            {key: value for key, value in alert.items() if key not in VOLATILE_ALERT_FIELDS},
+            sort_keys=True,
+            ensure_ascii=False,
+        )
+        for alert in alerts
+    )
+    return hashlib.sha256(json.dumps(entries, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def collect_alerts(
+    output_dir: Path,
+    username: str,
+    password: str,
+    last_written: dict | None = None,
+) -> Path | None:
+    """Relève les alertes ; un échec n'interrompt jamais la collecte des passages.
+
+    Avec `last_written` (état tenu par la boucle de collecte), un relevé identique au
+    dernier écrit n'est pas enregistré, sauf s'il est le premier de la journée (UTC) :
+    chaque archive quotidienne garde ainsi l'état des alertes. Renvoie le fichier écrit,
+    ou None (échec, ou contenu inchangé).
+    """
     try:
         alerts = load_alerts(username=username, password=password)
     except (OSError, ValueError, HTTPException, TimeoutError) as error:
@@ -131,7 +161,16 @@ def collect_alerts(output_dir: Path, username: str, password: str) -> Path | Non
         return None
     if alerts is None:
         return None
-    return write_alerts_snapshot(output_dir, datetime.now(timezone.utc), alerts)
+    timestamp = datetime.now(timezone.utc)
+    if last_written is not None:
+        fingerprint = alerts_fingerprint(alerts)
+        if (
+            last_written.get("fingerprint") == fingerprint
+            and last_written.get("date") == timestamp.date()
+        ):
+            return None
+        last_written.update(fingerprint=fingerprint, date=timestamp.date())
+    return write_alerts_snapshot(output_dir, timestamp, alerts)
 
 
 def write_failure_marker(output_dir: Path, timestamp: datetime, reason: str) -> Path:
@@ -220,6 +259,7 @@ def collect(
     archive_future: Future[list[Path]] | None = None
     last_archive_check = 0.0
     last_alerts_check: float | None = None
+    last_alerts_written: dict = {}
     with ThreadPoolExecutor(max_workers=1) as archive_executor:
         while True:
             if archive_future is not None and archive_future.done():
@@ -275,7 +315,7 @@ def collect(
                 last_alerts_check is None or time.monotonic() - last_alerts_check >= alerts_interval
             ):
                 last_alerts_check = time.monotonic()
-                alerts_path = collect_alerts(output_dir, username, password)
+                alerts_path = collect_alerts(output_dir, username, password, last_alerts_written)
                 if alerts_path is not None:
                     print(f"Alertes enregistrées dans {alerts_path}")
 
