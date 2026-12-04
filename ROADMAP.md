@@ -26,7 +26,8 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
 5. **Recompresser les anciennes archives `.tar.gz` en `.tar.xz`** : `make recompress-archives` (ajouté le 02/12/2026, environ 8 min et 200 Mo gagnés par journée). Lancer d’abord avec `RECOMPRESS_ARGS="--dry-run"`, de préférence hors des heures d’agrégation.
 6. **Améliorations envisagées pour les coupures et données manquantes** :
    - ~~afficher les lignes sans aucune observation d’une journée~~ : fait le 02/12/2026 dans le pipeline journalier (départs GTFS prévus en gris) ;
-   - signaler les captures anormalement pauvres (flux dégradé) pour ne pas les confondre avec des lignes sans données.
+   - ~~signaler les captures vides alors que des courses sont prévues~~ : fait le 04/12/2026, cause `flux_vide`, incidents fusionnés (voir README, « Coupures de collecte ») ;
+   - signaler les captures anormalement pauvres sans être vides (flux dégradé : à 00:50 le 03/12, 4 passages pour 53 courses prévues).
 7. **Préparer la production** : frontend en `next start` plutôt qu’en mode développement, hébergement, secrets, authentification si nécessaire, éventuelle base PostgreSQL managée (Neon, Supabase).
 8. **Développer la V2** (ci-dessous).
 

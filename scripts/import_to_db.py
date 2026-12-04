@@ -161,7 +161,8 @@ COLLECTION_GAP_CREATE = """
         gap_start_at TIMESTAMPTZ NOT NULL,
         gap_end_at TIMESTAMPTZ NOT NULL,
         duration_seconds INTEGER NOT NULL CHECK (duration_seconds > 0),
-        cause TEXT NOT NULL DEFAULT 'collecte' CHECK (cause IN ('collecte', 'api')),
+        cause TEXT NOT NULL DEFAULT 'collecte'
+            CONSTRAINT collection_gaps_cause_check CHECK (cause IN ('collecte', 'api', 'flux_vide')),
         PRIMARY KEY (gap_start_at, gap_end_at),
         CHECK (gap_end_at > gap_start_at)
     )
@@ -170,6 +171,14 @@ COLLECTION_GAP_CREATE = """
 COLLECTION_GAP_CAUSE_MIGRATION = """
     ALTER TABLE collection_gaps
     ADD COLUMN IF NOT EXISTS cause TEXT NOT NULL DEFAULT 'collecte'
+"""
+# Cause « flux_vide » (04/12/2026) : flux temps réel vide alors que des courses sont prévues.
+COLLECTION_GAP_CAUSE_CONSTRAINT_NAME = "collection_gaps_cause_check"
+COLLECTION_GAP_CAUSE_CHECK_MIGRATION = f"""
+    ALTER TABLE collection_gaps
+    DROP CONSTRAINT IF EXISTS {COLLECTION_GAP_CAUSE_CONSTRAINT_NAME},
+    ADD CONSTRAINT {COLLECTION_GAP_CAUSE_CONSTRAINT_NAME}
+    CHECK (cause IN ('collecte', 'api', 'flux_vide'))
 """
 # Une coupure nouvellement détectée fait foi sur toute sa durée : elle remplace
 # les enregistrements qui la chevauchent (découpage ou cause différents).
@@ -202,6 +211,11 @@ SCHEMA_STATE_QUERY = f"""
     FROM pg_constraint
     WHERE conname = '{STATUS_COLOR_CONSTRAINT_NAME}'
       AND conrelid = to_regclass('hourly_line_stats')
+    UNION ALL
+    SELECT 'gap_cause_constraint', pg_get_constraintdef(oid)
+    FROM pg_constraint
+    WHERE conname = '{COLLECTION_GAP_CAUSE_CONSTRAINT_NAME}'
+      AND conrelid = to_regclass('collection_gaps')
 """
 
 
@@ -246,6 +260,11 @@ def pending_schema_migrations(state_rows) -> list[str]:
         pending.append(COLLECTION_GAP_CREATE)
     if "collection_gaps.cause" not in columns:
         pending.append(COLLECTION_GAP_CAUSE_MIGRATION)
+    gap_cause_constraints = [
+        definition for kind, definition in state_rows if kind == "gap_cause_constraint"
+    ]
+    if not any("flux_vide" in definition for definition in gap_cause_constraints):
+        pending.append(COLLECTION_GAP_CAUSE_CHECK_MIGRATION)
     if has_table("service_alerts") and "service_alerts.message" not in columns:
         pending.append(SERVICE_ALERT_MESSAGE_MIGRATION)
     return pending

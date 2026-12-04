@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from scripts.alerts_loader import extract_service_alerts
-from scripts.collection_gaps import detect_capture_gaps
+from scripts.collection_gaps import detect_capture_gaps, detect_collection_incidents
 from scripts.aggregation.hourly import aggregate_by_hour, annotate_stats_with_alerts
 from scripts.aggregation.reporting import display_service_date_summary
 from scripts.aggregation.service_dates import (
@@ -16,6 +16,7 @@ from scripts.aggregation.service_dates import (
     service_date_for_observation,
 )
 from scripts.aggregation.store import DailyPassageBucket, DeduplicatedPassageStore
+from scripts.planned_service import PlannedService
 
 
 def aggregate_and_import_by_service_date(
@@ -84,32 +85,44 @@ def aggregate_and_import_by_service_date(
     # le début de la lecture est ainsi détectée dès la première capture.
     previous_snapshot_time = previous_capture_time
     collection_gaps = []
-    gap_capture_pairs = []
+    # Captures lues : (horodatage, vide alors que des courses sont prévues). La capture
+    # antérieure à la lecture compte comme normale (contenu non relu).
+    capture_states = [(previous_capture_time, False)] if previous_capture_time else []
+    planned_service = PlannedService(lambda _calendar_date: gtfs)
+    persisted_incidents = set()
     if replace_full_service_dates is None:
         replace_full_service_dates = bool(
             (service_date_filter or service_date_from_filter or service_date_to_filter)
             and not line_filter
         )
     started_at = time.perf_counter()
-    persisted_gap_pairs = 0
+
+    def detected_incidents() -> list[dict]:
+        return detect_collection_incidents(capture_states, gap_threshold, failure_times or ())
 
     def persist_detected_gaps() -> None:
-        """Enregistre les coupures détectées depuis le dernier enregistrement.
+        """Enregistre les incidents (coupures et flux vides, fusionnés) nouveaux ou modifiés.
 
         Appelé après chaque date importée, puis en fin de lecture : un pipeline
-        interrompu ne perd pas les coupures déjà vues. Les marqueurs d'échec d'un
+        interrompu ne perd pas les incidents déjà vus. Les marqueurs d'échec d'un
         intervalle sont lus avant la capture qui le clôt (sources parcourues dans
         l'ordre chronologique) : la cause est donc connue au moment de l'enregistrement.
+        Un incident encore en cours est enregistré tel quel puis remplacé par sa version
+        prolongée : en base, un incident remplace ceux qui le chevauchent.
         """
-        nonlocal persisted_gap_pairs
-        if import_gaps is None or persisted_gap_pairs == len(gap_capture_pairs):
+        if import_gaps is None:
             return
-        gaps = []
-        for previous, following in gap_capture_pairs[persisted_gap_pairs:]:
-            gaps.extend(detect_capture_gaps((previous, following), gap_threshold, failure_times or ()))
-        persisted_gap_pairs = len(gap_capture_pairs)
-        if gaps:
-            import_gaps(gaps)
+        new_incidents = [
+            incident for incident in detected_incidents()
+            if (incident["gap_start_at"], incident["gap_end_at"], incident["cause"])
+            not in persisted_incidents
+        ]
+        if new_incidents:
+            import_gaps(new_incidents)
+            persisted_incidents.update(
+                (incident["gap_start_at"], incident["gap_end_at"], incident["cause"])
+                for incident in new_incidents
+            )
 
     def flush_service_date(service_date: str) -> None:
         nonlocal imported_stats_count, imported_journeys_count
@@ -173,8 +186,6 @@ def aggregate_and_import_by_service_date(
                 new_gaps = detect_capture_gaps(
                     (previous_snapshot_time, snapshot_time), gap_threshold
                 )
-                if new_gaps:
-                    gap_capture_pairs.append((previous_snapshot_time, snapshot_time))
                 for gap in new_gaps:
                     local_start = capture_time_in_paris(gap["gap_start_at"])
                     local_end = capture_time_in_paris(gap["gap_end_at"])
@@ -185,6 +196,13 @@ def aggregate_and_import_by_service_date(
                         flush=True,
                     )
             previous_snapshot_time = snapshot_time
+            capture_states.append((
+                snapshot_time,
+                not passages
+                and planned_service.is_running(
+                    capture_time_in_paris(snapshot_time).replace(tzinfo=None)
+                ) is True,
+            ))
             if verbose or snapshots_count == 1 or snapshots_count % 100 == 0:
                 print(
                     f"  Instantanés lus : {snapshots_count} (dernier : {source_label})",
@@ -232,12 +250,9 @@ def aggregate_and_import_by_service_date(
 
         for service_date in sorted(buckets):
             flush_service_date(service_date)
-        # Toutes les coupures de la lecture (résultat), puis enregistrement de celles
+        # Tous les incidents de la lecture (résultat), puis enregistrement de ceux
         # qui ne l'ont pas encore été avec une date importée.
-        for previous, following in gap_capture_pairs:
-            collection_gaps.extend(
-                detect_capture_gaps((previous, following), gap_threshold, failure_times or ())
-            )
+        collection_gaps.extend(detected_incidents())
         persist_detected_gaps()
     except Exception:
         for bucket in buckets.values():

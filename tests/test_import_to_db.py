@@ -42,6 +42,10 @@ COMPLETE_SCHEMA_STATE = [
         "CHECK ((status_color = ANY (ARRAY['bleu'::text, 'vert'::text, 'orange'::text, "
         "'rouge'::text, 'indisponible'::text])))",
     ),
+    (
+        "gap_cause_constraint",
+        "CHECK ((cause = ANY (ARRAY['collecte'::text, 'api'::text, 'flux_vide'::text])))",
+    ),
 ]
 
 

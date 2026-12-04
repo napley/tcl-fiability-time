@@ -331,20 +331,22 @@ Une alerte concerne une ligne par son code commercial (`ligne_cli`), son code d�
 
 ## Coupures de collecte
 
-Une coupure est un intervalle de plus de 5 min (`--snapshot-gap-threshold-minutes`) entre deux captures consécutives, d’après les horodatages des noms de fichiers. Elle est enregistrée dans `collection_gaps` avec une **cause** :
+Une coupure est un intervalle de plus de 5 min (`--snapshot-gap-threshold-minutes`) pendant lequel les données manquent : soit aucune capture entre deux captures consécutives (d’après les horodatages des noms de fichiers), soit des captures **vides alors que le GTFS prévoit des courses en circulation**. Elle est enregistrée dans `collection_gaps` avec une **cause** :
 
 | Cause | Signification | Comment on la reconnaît |
 |---|---|---|
 | `collecte` | Serveur ou collecteur arrêté | Aucune tentative pendant l’intervalle |
 | `api` | API Grand Lyon indisponible | Le collecteur a laissé des marqueurs `.error` |
+| `flux_vide` | Flux temps réel vide alors que des courses sont prévues | Captures sans aucun passage pendant qu’au moins une course du GTFS en vigueur circule (entre son départ et son arrivée prévus, `scripts/planned_service.py`) |
 
-- Une même panne peut être découpée (serveur arrêté puis API en échec au redémarrage) ; un morceau de moins de 5 min est rattaché à son voisin.
+- **Un incident par panne** : les intervalles qui se chevauchent ou se touchent sont fusionnés, avec la cause la plus grave (`collecte`, puis `api`, puis `flux_vide`). Nuit du 03/12/2026 : flux vide dès 00:54 alors que 32 courses étaient prévues à 01:00, appels en échec entre 01:02 et 01:36, dernière course prévue vers 01:42 : un seul incident `api` de 00:52 à 01:42 (auparavant trois coupures, séparées par des captures réussies mais vides).
+- Un flux vide va de la dernière capture normale à la première capture normale suivante (non vide, ou vide sans course prévue). Un flux vide sans course prévue (de 01:45 à 03:10 environ en semaine) n’est pas une coupure. Le flux s’éteint vers 00:46–00:54 en semaine alors que des courses circulent jusque vers 01:45 : un incident `flux_vide` est donc attendu presque chaque nuit.
 - La pause planifiée 01:00–04:30 (Paris) est ignorée jusqu’à la date `COLLECTION_PAUSE_UNTIL` (bascule en 24 h/24), puis tout trou de nuit est une coupure. Sans cette variable, la pause est supposée chaque nuit.
 - La lecture d’une période part de la dernière capture antérieure (archives traitées comprises) : une panne commencée avant la période est bien enregistrée. Une coupure nouvellement détectée remplace en base celles qui la chevauchent. Le pipeline journalier enregistre les coupures **au fil des dates importées** (les dernières en fin de lecture) : un traitement interrompu garde les coupures déjà vues.
 - **Une ligne sans passage alors que les captures existent n’est pas une coupure** : ses créneaux apparaissent en gris « prévu », sans badge.
-- Audit des sources (y compris `processed_archives/`, dates en heure de Paris) : `make detect-gaps DETECT_GAPS_ARGS="--date-from 2026-11-28 --date-to 2026-11-28"`, avec `--register-in-database` pour synchroniser PostgreSQL.
+- Audit des sources (y compris `processed_archives/`, dates en heure de Paris) : `make detect-gaps DETECT_GAPS_ARGS="--date-from 2026-11-28 --date-to 2026-11-28"`, avec `--register-in-database` pour synchroniser PostgreSQL. Pour repérer les flux vides, l’audit lit le début de chaque capture (`nb_results`) et la version du GTFS en vigueur à chaque date (`--gtfs-dir`, jamais le GTFS courant par défaut : une date sans version n’a pas de détection de flux vide) ; `--no-empty-feed` ne cherche que les trous, sans lire les captures (plus rapide, mais n’utilisez pas `--register-in-database` avec : les incidents fusionnés seraient remplacés par les seuls trous).
 
-Dans la grille, les heures touchées affichent un badge avec la cause et sont exclues du résumé journalier, sans changer leur couleur. Les coupures enregistrées avant le 01/12/2026 sont toutes classées `collecte` (pas de marqueurs à l’époque).
+Dans la grille, les heures touchées affichent un badge ⏸️ avec la cause (la note « statistiques incomplètes » n’apparaît qu’une fois sous la liste) et sont exclues du résumé journalier, sans changer leur couleur. La cause `flux_vide` date du 04/12/2026 : les journées antérieures n’en ont qu’après un recalcul (`make pipeline`). Les coupures enregistrées avant le 01/12/2026 sont toutes classées `collecte` (pas de marqueurs à l’époque).
 
 ## Base de données
 

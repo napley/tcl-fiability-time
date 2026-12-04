@@ -56,9 +56,9 @@ export function CollectionGapList({ stats, scope = 'ce créneau' }: { stats: Hou
             Du {formatCaptureTime(gap.gap_start_at)} au {formatCaptureTime(gap.gap_end_at)}
           </span>
           <span>Durée : {formatGapDuration(gap.duration_seconds)}</span>
-          <span>Les statistiques de {scope} peuvent être incomplètes.</span>
         </div>
       ))}
+      <p className="collection-gap-note">Les statistiques de {scope} peuvent être incomplètes.</p>
     </div>
   );
 }
@@ -71,7 +71,7 @@ export default function CollectionGapBadge({ stats, tooltipsEnabled }: Collectio
   return (
     <HoverPopover
       triggerClassName="collection-gap-badge"
-      triggerLabel={`Collecte interrompue : ${gapCount} interruption(s), afficher les détails`}
+      triggerLabel={`Données incomplètes : ${gapCount} interruption(s), afficher les détails`}
       triggerContent={`${'\u23F8\uFE0F'} ${gapCount}`}
       popoverClassName="collection-gap-popover"
       tooltipsEnabled={tooltipsEnabled}

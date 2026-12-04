@@ -359,7 +359,7 @@ export default function Dashboard() {
           <ul className="legend-items">
             <li className="legend-item">
               <span className="legend-icon" aria-hidden="true">{'\u23F8\uFE0F'}</span>
-              Collecte interrompue
+              Collecte interrompue ou flux vide
             </li>
             <li className="legend-item">
               <span className="legend-icon" aria-hidden="true">{'\u26A0\uFE0F'}</span>

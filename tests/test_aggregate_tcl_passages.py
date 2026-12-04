@@ -526,8 +526,10 @@ class SnapshotIterationTests(unittest.TestCase):
                 )
 
         # Le 20/11 a été importé : ses coupures sont enregistrées malgré l'échec du 21/11.
+        # Les deux coupures (21:55 → 22:03, puis 22:03 → début de la pause) se touchent :
+        # elles forment un seul incident.
         self.assertIn(
-            (datetime(2026, 11, 20, 21, 55, tzinfo=timezone.utc), datetime(2026, 11, 20, 22, 3, tzinfo=timezone.utc)),
+            (datetime(2026, 11, 20, 21, 55, tzinfo=timezone.utc), datetime(2026, 11, 21, 0, 0, tzinfo=timezone.utc)),
             [(gap["gap_start_at"], gap["gap_end_at"]) for gap in persisted],
         )
 
