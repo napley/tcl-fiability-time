@@ -155,7 +155,7 @@ Il y a **plus de 100 alertes** (identifiants `n` jusqu'à 207 dans l'échantillo
 
 | Champ | Type | Exemple | Signification |
 |---|---|---|---|
-| `n` | entier | `3` | Identifiant de l'alerte. Stabilité entre deux appels non vérifiée. |
+| `n` | entier | `3` | **Rang** de l'alerte dans la réponse, pas un identifiant stable : relevés du 02/12/2026, une même alerte de la 115 (« Déviée deux sens », 16/11/2026 → 01/03/2027) porte successivement les `n` 167 à 177 au fil de la journée. |
 | `type` | texte | `Perturbation`, `Information`, `Information ligne` | Catégorie. |
 | `typeseverite` | texte | `SIGNIFICANT_DELAYS`, `OTHER_EFFECT` | Effet, au sens GTFS-RT. |
 | `niveauseverite` | entier | `20`, `30`, `40` | Niveau de gravité : **plus la valeur est basse, plus c'est grave**. |
@@ -335,5 +335,5 @@ Corrigés :
 
 Restent à vérifier :
 
-- **Stabilité de `n`**, clé primaire de `service_alerts` : comparer deux appels successifs.
+- ~~**Stabilité de `n`**~~ : tranché le 04/12/2026, `n` n'est **pas** stable (voir le tableau des champs). Une même alerte est enregistrée sous plusieurs `alert_id` et deux alertes peuvent s'écraser dans `AlertBook` ; le frontend dédoublonne par contenu en attendant une clé stable côté pipeline.
 Vérifiés le 01/12/2026 (voir plus haut) : `type` = `T` est théorique ; la disparition d'un passage ne date pas son passage réel. L'arrivée est désormais estimée par la dernière annonce `E` près du terminus (voir README, « Calculs ») ; `make diagnose` suit ces indicateurs.

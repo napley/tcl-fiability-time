@@ -33,13 +33,38 @@ function formatGapDuration(seconds: number): string {
   return minutes === 0 ? `${hours} h` : `${hours} h ${minutes} min`;
 }
 
-export default function CollectionGapBadge({ stats, tooltipsEnabled }: CollectionGapBadgeProps) {
-  const gaps = [...new Map(
+/** Coupures distinctes des statistiques, dans l'ordre chronologique. */
+export function collectGaps(stats: HourlyStat[]): CollectionGap[] {
+  return [...new Map(
     stats
       .flatMap((stat) => stat.collection_gaps ?? [])
       .map((gap) => [`${gap.gap_start_at}:${gap.gap_end_at}`, gap]),
   ).values()].sort((first, second) => first.gap_start_at.localeCompare(second.gap_start_at));
-  const gapCount = gaps.length;
+}
+
+/** Liste des coupures (popover du badge ⏸️ et panneaux latéraux). */
+export function CollectionGapList({ stats, scope = 'ce créneau' }: { stats: HourlyStat[]; scope?: string }) {
+  return (
+    <div className="collection-gap-popover-list">
+      {collectGaps(stats).map((gap) => (
+        <div
+          className="hour-tooltip-collection-gap"
+          key={`${gap.gap_start_at}:${gap.gap_end_at}`}
+        >
+          <strong>{collectionGapCauseLabel(gap)}</strong>
+          <span>
+            Du {formatCaptureTime(gap.gap_start_at)} au {formatCaptureTime(gap.gap_end_at)}
+          </span>
+          <span>Durée : {formatGapDuration(gap.duration_seconds)}</span>
+          <span>Les statistiques de {scope} peuvent être incomplètes.</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function CollectionGapBadge({ stats, tooltipsEnabled }: CollectionGapBadgeProps) {
+  const gapCount = collectGaps(stats).length;
 
   if (gapCount === 0) return null;
 
@@ -57,21 +82,7 @@ export default function CollectionGapBadge({ stats, tooltipsEnabled }: Collectio
           <strong>{gapCount} interruption{gapCount > 1 ? 's' : ''}</strong>
         </div>
       </div>
-      <div className="collection-gap-popover-list">
-        {gaps.map((gap: CollectionGap) => (
-          <div
-            className="hour-tooltip-collection-gap"
-            key={`${gap.gap_start_at}:${gap.gap_end_at}`}
-          >
-            <strong>{collectionGapCauseLabel(gap)}</strong>
-            <span>
-              Du {formatCaptureTime(gap.gap_start_at)} au {formatCaptureTime(gap.gap_end_at)}
-            </span>
-            <span>Durée : {formatGapDuration(gap.duration_seconds)}</span>
-            <span>Les statistiques de ce créneau peuvent être incomplètes.</span>
-          </div>
-        ))}
-      </div>
+      <CollectionGapList stats={stats} />
     </HoverPopover>
   );
 }

@@ -397,7 +397,7 @@ h1 {
 .line-selector-search input {
   width: 100%;
   min-height: 38px;
-  padding: 8px 10px;
+  padding: 8px 34px 8px 10px;
   border: 1px solid #cbd5e1;
   border-radius: 7px;
   background: #fff;
@@ -408,6 +408,43 @@ h1 {
 .line-selector-search input:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 1px;
+}
+
+/* Croix native de Chrome/Safari masquée : remplacée par .line-selector-search-clear. */
+.line-selector-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.line-selector-search-clear {
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.line-selector-search-clear svg {
+  width: 14px;
+  height: 14px;
+}
+
+.line-selector-search-clear:hover,
+.line-selector-search-clear:focus-visible {
+  color: #1d4ed8;
+}
+
+.line-selector-search-clear:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: -4px;
+  border-radius: 6px;
 }
 
 .line-selector-empty {
@@ -1057,9 +1094,12 @@ h1 {
   font-size: 0.72rem;
 }
 
-.hour-tooltip-alerts,
-
-
+.hour-tooltip-alerts {
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top-color: #e2e8f0;
+}
 
 .hour-tooltip-journey {
   display: grid;
@@ -1710,6 +1750,29 @@ h1 {
   margin: 0;
   color: #94a3b8;
   font-size: 0.7rem;
+}
+
+/* Alertes et coupures dans un panneau latéral (mêmes cartes que les popovers des badges). */
+.panel-notices {
+  display: grid;
+  gap: 10px;
+}
+
+.panel-notice {
+  display: grid;
+  gap: 6px;
+}
+
+.panel-notice-title {
+  margin: 0;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.panel-notice .alert-tooltip-alerts {
+  margin-top: 0;
+  padding-top: 0;
 }
 
 .trips-panel .trip-table {

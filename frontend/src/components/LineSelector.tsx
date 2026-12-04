@@ -158,6 +158,22 @@ export default function LineSelector({
             value={searchTerm}
             onChange={(event) => setSearchTerm(event.target.value)}
           />
+          {searchTerm ? (
+            <button
+              type="button"
+              className="line-selector-search-clear"
+              aria-label="Effacer la recherche"
+              title="Effacer la recherche"
+              onClick={() => {
+                setSearchTerm('');
+                searchInputRef.current?.focus();
+              }}
+            >
+              <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          ) : null}
         </div>
         {filteredGroups.length === 0 ? <p className="line-selector-empty">Aucune ligne trouvée.</p> : null}
         {filteredGroups.map((group) => (

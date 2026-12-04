@@ -3,6 +3,7 @@
 import { formatLongServiceDate, partialColorNote } from '@/lib/journeys';
 import type { HourlyStat } from '@/types';
 import HourTrips from './HourTrips';
+import PanelNotices from './PanelNotices';
 import SidePanel from './SidePanel';
 import { TripStateLegend } from './TripTable';
 
@@ -38,6 +39,7 @@ export default function TripsPanel({ lineId, serviceDate, hour, stats, onClose }
       {partialNote ? (
         <span className="hour-tooltip-partial-note">{partialNote} Couleur peu fiable.</span>
       ) : null}
+      <PanelNotices stats={stats} scope="ce créneau" />
       <TripStateLegend />
       <HourTrips
         lineId={lineId}

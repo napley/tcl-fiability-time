@@ -6,6 +6,7 @@ import { formatLongServiceDate, plannedTrips } from '@/lib/journeys';
 import type { HourlyStat } from '@/types';
 import type { DailySummary } from './HourlyGrid';
 import HourTrips from './HourTrips';
+import PanelNotices from './PanelNotices';
 import SidePanel from './SidePanel';
 import { TripStateLegend } from './TripTable';
 
@@ -84,6 +85,7 @@ export default function DayPanel({ lineId, serviceDate, stats, summary, onClose 
         estimées. ⏸ heure touchée par une coupure de collecte (exclue du pourcentage du jour).
         Cliquez une heure pour ses courses.
       </p>
+      <PanelNotices stats={stats} scope="cette journée" />
       <table className="day-table">
         <thead>
           <tr>
