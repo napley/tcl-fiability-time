@@ -87,8 +87,8 @@ export default function HourlyGrid({
     const dailyHours = observedDailyHours.filter((hourStats) =>
       !hourStats.some((stat) => (stat.collection_gaps ?? []).length > 0),
     );
-    // Part de courses, pas d'heures : un sens sans arrivée estimée (terminus sans
-    // temps réel) ne fait plus échouer toute l'heure.
+    // Part de courses, pas d'heures : un terminus sans arrivée estimée (derniers arrêts
+    // sans temps réel) ne fait plus échouer toute l'heure.
     const dailyStats = dailyHours.flat();
     const arrivalEstimatedTrips = dailyStats.reduce(
       (total, stat) => total + Number(stat.arrival_estimated_trip_count), 0,

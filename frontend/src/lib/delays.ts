@@ -1,5 +1,5 @@
 /**
- * Seuils et couleurs des retards : seule définition côté frontend (grille, popover,
+ * Seuils et couleurs des retards : seule définition côté frontend (grille, panneaux,
  * légende, /api/stats). Mêmes seuils que `status_color_for_duration_delta` côté
  * Python (scripts/aggregation/hourly.py) pour le champ `status_color` de l'export.
  */
@@ -54,7 +54,7 @@ export const STATUS_RANK: Record<DelayStatus, number> = {
   rouge: 3,
 };
 
-/** Couleur d'un créneau : le pire statut de ses sens (« indisponible » ne l'emporte jamais). */
+/** Couleur d'un créneau : le pire statut de ses terminus (« indisponible » ne l'emporte jamais). */
 export function worstStatus(statuses: DelayStatus[]): DelayStatus {
   return statuses.reduce(
     (worst, status) => (STATUS_RANK[status] > STATUS_RANK[worst] ? status : worst),

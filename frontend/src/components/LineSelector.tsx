@@ -9,26 +9,30 @@ interface LineSelectorProps {
   onChange: (lineId: string) => void;
   onOpenChange?: (isOpen: boolean) => void;
   disabled?: boolean;
+  /** Aucune ligne choisie : le bouton est mis en évidence pour inviter à en choisir une. */
+  invite?: boolean;
 }
 
-// Ordre d'affichage : réseau lourd d'abord, puis bus, lignes spéciales, et en dernier les
-// lignes sans temps réel les plus nombreuses (cars, scolaires : près de 600 lignes JD).
+// Ordre d'affichage : d'abord les familles qui publient des estimations temps réel (réseau
+// lourd, bus, puis lignes spéciales), en dernier celles dont on sait que le flux n'en publie
+// aucune (relevé du 27 et du 28/11/2026) : métro, funiculaire et Pleine Lune n'y ont que
+// l'horaire théorique (`type` = `T`) ; navette fluviale et scolaires n'y figurent pas.
 const LINE_GROUPS = [
-  { id: 'metro', label: 'Métro' },
-  { id: 'funicular', label: 'Funiculaire' },
   { id: 'tramway', label: 'Tramway' },
   { id: 'rhonexpress', label: 'Rhônexpress' },
   { id: 'c-lines', label: 'Lignes C (Chrono)' },
   { id: 'tb-lines', label: 'Trolleybus TB' },
   { id: 'bus', label: 'Bus' },
-  { id: 'full-moon', label: 'Pleine Lune (nuit)' },
   { id: 'shuttles', label: 'Navettes' },
-  { id: 'river-shuttle', label: 'Navette fluviale' },
   { id: 'replacement-bus', label: 'Bus relais' },
   { id: 'coaches', label: 'Cars (codes d’exploitation)' },
-  { id: 'school', label: 'Lignes scolaires' },
   { id: 'other', label: 'Autres lignes' },
-] as const;
+  { id: 'metro', label: 'Métro', noRealtime: true },
+  { id: 'funicular', label: 'Funiculaire', noRealtime: true },
+  { id: 'full-moon', label: 'Pleine Lune (nuit)', noRealtime: true },
+  { id: 'river-shuttle', label: 'Navette fluviale', noRealtime: true },
+  { id: 'school', label: 'Lignes scolaires', noRealtime: true },
+] as const satisfies readonly { id: string; label: string; noRealtime?: boolean }[];
 
 type LineGroupId = (typeof LINE_GROUPS)[number]['id'];
 
@@ -54,7 +58,9 @@ function getLineGroupId(lineId: string): LineGroupId {
   return 'other';
 }
 
-export default function LineSelector({ lines, value, onChange, onOpenChange, disabled = false }: LineSelectorProps) {
+export default function LineSelector({
+  lines, value, onChange, onOpenChange, disabled = false, invite = false,
+}: LineSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [expandedGroup, setExpandedGroup] = useState<LineGroupId | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -132,7 +138,7 @@ export default function LineSelector({ lines, value, onChange, onOpenChange, dis
       <button
         ref={triggerRef}
         type="button"
-        className="line-selector-trigger"
+        className={`line-selector-trigger${invite && !isOpen ? ' is-inviting' : ''}`}
         aria-label={`Ligne : ${selectedLine}`}
         aria-expanded={isOpen}
         aria-controls={menuId}
@@ -171,7 +177,12 @@ export default function LineSelector({ lines, value, onChange, onOpenChange, dis
                 setExpandedGroup((currentGroup) => currentGroup === group.id ? null : group.id);
               }}
             >
-              <span>{group.label}</span>
+              <span>
+                {group.label}
+                {'noRealtime' in group ? (
+                  <span className="line-selector-no-realtime"> · sans temps réel</span>
+                ) : null}
+              </span>
               <span className="line-selector-count">{group.lines.length}</span>
             </summary>
             <div className="line-selector-options">

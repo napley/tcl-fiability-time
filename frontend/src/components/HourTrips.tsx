@@ -11,9 +11,9 @@ export default function HourTrips({ lineId, serviceDate, hour, directionId, stat
   lineId: string;
   serviceDate: string;
   hour: number;
-  /** Un seul sens affiché (filtre de la grille) : seulement ses courses. */
+  /** Un seul terminus affiché (filtre de la grille) : seulement ses courses. */
   directionId?: string;
-  /** Statistiques du créneau : en-têtes des sens (récapitulatif seul pendant le chargement). */
+  /** Statistiques du créneau : en-têtes des terminus (récapitulatif seul pendant le chargement). */
   stats?: HourlyStat[];
 }) {
   const [journeys, setJourneys] = useState<TripJourney[] | null>(null);

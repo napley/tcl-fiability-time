@@ -78,7 +78,7 @@ export default function Dashboard() {
   const [loadingLines, setLoadingLines] = useState(true);
   const [loadingStats, setLoadingStats] = useState(false);
   const [error, setError] = useState('');
-  // Panneau des courses d'un créneau : ouvert depuis le popover, qui se ferme alors.
+  // Panneau des courses d'un créneau : ouvert par un clic sur sa barre.
   const [tripsPanel, setTripsPanel] = useState<TripsPanelTarget | null>(null);
   const closeTripsPanel = useCallback(() => setTripsPanel(null), []);
   // Panneau d'une journée : ouvert par un clic sur l'en-tête du jour.
@@ -99,9 +99,10 @@ export default function Dashboard() {
         const availableLines = data.lines ?? [];
         const searchParams = new URLSearchParams(window.location.search);
         const requestedLine = searchParams.get('line')?.trim() ?? '';
+        // Sans paramètre `line` valide, aucune ligne : la vue invite à en choisir une.
         const initialLine = requestedLine && availableLines.some(({ line_id }) => line_id === requestedLine)
           ? requestedLine
-          : availableLines[0]?.line_id ?? '';
+          : '';
 
         setLines(availableLines);
         setSelectedLine(initialLine);
@@ -186,16 +187,19 @@ export default function Dashboard() {
     return () => controller.abort();
   }, [selectedLine, dateFrom, dateTo]);
 
-  const availableDirections = [...new Set(stats.map((stat) => stat.direction_id))]
+  // Statistiques de la ligne choisie (après réinitialisation, `stats` garde l'ancienne ligne).
+  const lineStats = selectedLine ? stats : [];
+  const availableDirections = [...new Set(lineStats.map((stat) => stat.direction_id))]
     .sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
   const directions = selectedDirection && !availableDirections.includes(selectedDirection)
     ? [...availableDirections, selectedDirection].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }))
     : availableDirections;
   const visibleStats = selectedDirection
-    ? stats.filter((stat) => stat.direction_id === selectedDirection)
-    : stats;
+    ? lineStats.filter((stat) => stat.direction_id === selectedDirection)
+    : lineStats;
+  const showLineInvite = !loadingLines && !error && lines.length > 0 && !selectedLine;
   const alertCount = visibleStats.filter((stat) => stat.has_alert || stat.alerts?.length > 0).length;
-  const hasActiveFilters = selectedLine !== (lines[0]?.line_id ?? '')
+  const hasActiveFilters = selectedLine !== ''
     || selectedDirection !== ''
     || dateFrom !== ''
     || dateTo !== '';
@@ -209,7 +213,7 @@ export default function Dashboard() {
           aria-label="Réinitialiser les filtres"
           title="Réinitialiser les filtres"
           onClick={() => {
-            setSelectedLine(lines[0]?.line_id ?? '');
+            setSelectedLine('');
             setSelectedDirection('');
             setDateFrom('');
             setDateTo('');
@@ -230,9 +234,10 @@ export default function Dashboard() {
             setSelectedDirection('');
           }}
           disabled={loadingLines}
+          invite={showLineInvite}
         />
         <label className="field">
-          Sens de circulation
+          Terminus
           <select
             value={selectedDirection}
             onFocus={() => setNativeFilterOpen(true)}
@@ -246,10 +251,10 @@ export default function Dashboard() {
             }}
             disabled={loadingStats || (directions.length === 0 && !selectedDirection)}
           >
-            <option value="">Tous les sens</option>
+            <option value="">Tous les terminus</option>
             {directions.map((direction) => (
               <option key={direction} value={direction}>
-                Sens {direction}{availableDirections.includes(direction) ? '' : ' (aucune donnée)'}
+                {direction}{availableDirections.includes(direction) ? '' : ' (aucune donnée)'}
               </option>
             ))}
           </select>
@@ -297,6 +302,13 @@ export default function Dashboard() {
       {error ? <p className="status-message status-error" role="alert">{error}</p> : null}
       {!loadingLines && lines.length === 0 && !error ? (
         <p className="status-message">Aucune ligne disponible. Importez d’abord des statistiques dans PostgreSQL.</p>
+      ) : null}
+      {showLineInvite ? (
+        <div className="line-invite" role="status">
+          <strong>Choisissez une ligne</strong>
+          Sélectionnez une ligne dans le filtre « Ligne » ci-dessus pour afficher la ponctualité
+          de ses courses, heure par heure, sur les 15 dernières dates.
+        </div>
       ) : null}
 
       <section className="legend" aria-label="Légende">
@@ -364,14 +376,14 @@ export default function Dashboard() {
         </div>
       </section>
 
-      <HourlyGrid
+      {showLineInvite ? null : <HourlyGrid
         stats={visibleStats}
         loading={loadingStats}
         tooltipsEnabled={!lineSelectorOpen && !nativeFilterOpen && !endDatePickerOpen
           && tripsPanel === null && dayPanel === null}
         onOpenTrips={setTripsPanel}
         onOpenDay={setDayPanel}
-      />
+      />}
       {tripsPanel ? (
         <TripsPanel
           key={`${tripsPanel.lineId}:${tripsPanel.serviceDate}:${tripsPanel.hour}`}

@@ -13,7 +13,7 @@ function DirectionName({ name }: { name: string }) {
 }
 
 /**
- * Récapitulatif d'un sens sur un créneau : écart médian à l'arrivée, courses entièrement
+ * Récapitulatif d'un terminus sur un créneau : écart médian à l'arrivée, courses entièrement
  * estimées sur les courses prévues, annonces incohérentes (hors calculs). Sert d'en-tête
  * aux groupes du tableau des courses (TripTable) et de récapitulatif seul pendant leur
  * chargement (SlotSummary).
@@ -56,7 +56,7 @@ export function DirectionSummary({ name, stat }: { name: string; stat?: HourlySt
   );
 }
 
-/** Récapitulatif seul, une ligne par sens (pendant le chargement des courses). */
+/** Récapitulatif seul, une ligne par terminus (pendant le chargement des courses). */
 export default function SlotSummary({ stats }: { stats: HourlyStat[] }) {
   return (
     <div className="slot-summary">

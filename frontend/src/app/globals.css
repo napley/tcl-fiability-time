@@ -342,6 +342,20 @@ h1 {
   cursor: not-allowed;
 }
 
+/* Aucune ligne choisie : invitation à ouvrir le sélecteur. */
+.line-selector-trigger.is-inviting {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgb(37 99 235 / 18%);
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.line-selector-no-realtime {
+  color: #94a3b8;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
 .line-selector-chevron {
   color: #64748b;
   font-size: 1.1rem;
@@ -890,19 +904,7 @@ h1 {
   font-size: 0.75rem;
 }
 
-.hour-tooltip-journeys {
-  display: grid;
-  gap: 7px;
-  margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px solid rgb(226 232 240 / 18%);
-  font-size: 0.75rem;
-}
 
-.hour-tooltip-duration-note {
-  color: #cbd5e1;
-  font-size: 0.68rem;
-}
 
 .hour-tooltip-journey {
   padding-top: 6px;
@@ -992,15 +994,6 @@ h1 {
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
-.hour-tooltip-total {
-  padding: 5px 8px;
-  border-radius: 999px;
-  background: #eff6ff;
-  color: #1d4ed8 !important;
-  font-size: 0.68rem !important;
-  font-weight: 600;
-  text-align: center;
-}
 
 .hour-tooltip-direction-icon {
   flex: 0 0 15px;
@@ -1065,27 +1058,8 @@ h1 {
 }
 
 .hour-tooltip-alerts,
-.hour-tooltip-journeys {
-  gap: 8px;
-  margin-top: 12px;
-  padding-top: 11px;
-  border-top-color: #e2e8f0;
-}
 
-.hour-tooltip-section-title {
-  color: #334155 !important;
-  font-size: 0.8rem;
-  font-weight: 700;
-}
 
-.hour-tooltip-duration-note {
-  padding: 8px 9px;
-  border-radius: 8px;
-  background: #f1f5f9;
-  color: #64748b;
-  font-size: 0.67rem;
-  line-height: 1.4;
-}
 
 .hour-tooltip-journey {
   display: grid;
@@ -1227,10 +1201,6 @@ h1 {
   line-height: 1.35;
 }
 
-.hour-tooltip-journeys > span:not(.hour-tooltip-duration-note) {
-  color: #64748b;
-  font-size: 0.72rem;
-}
 
 @media (max-width: 380px) {
   .hour-tooltip-time-header,
@@ -1361,6 +1331,22 @@ h1 {
 
 .status-error {
   color: #b91c1c;
+}
+
+.line-invite {
+  margin: 16px 0;
+  padding: 18px 20px;
+  border: 1px dashed #93c5fd;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 0.9rem;
+}
+
+.line-invite strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 1rem;
 }
 
 .empty-cell {
@@ -1495,7 +1481,7 @@ h1 {
     font-size: 0.68rem;
   }
 }
-/* --- Tableau compact des courses d'un créneau (popover et panneau) --- */
+/* --- Tableau compact des courses d'un créneau (panneaux) --- */
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -1530,7 +1516,7 @@ h1 {
 
 .trip-table {
   width: 100%;
-  table-layout: fixed; /* mêmes colonnes d'un sens à l'autre */
+  table-layout: fixed; /* mêmes colonnes d'un terminus à l'autre */
   border-collapse: collapse;
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
@@ -1730,7 +1716,7 @@ h1 {
   font-size: 0.8rem;
 }
 
-/* --- Récapitulatif d'un créneau, une ligne par sens (popover et panneau) --- */
+/* --- Récapitulatif d'un créneau, une ligne par terminus (panneaux) --- */
 .slot-summary {
   display: grid;
   gap: 4px;

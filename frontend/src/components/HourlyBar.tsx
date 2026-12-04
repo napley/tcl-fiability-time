@@ -1,18 +1,13 @@
 'use client';
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
-  PARTIAL_ARRIVAL_COVERAGE,
   STATUS_COLORS,
   worstStatus,
 } from '@/lib/delays';
-import { fetchTrips, plannedTrips } from '@/lib/journeys';
-import type { HourlyStat, TripJourney } from '@/types';
+import { partialColorNote, plannedTrips } from '@/lib/journeys';
+import type { HourlyStat } from '@/types';
 import AlertBadge from './AlertBadge';
 import CollectionGapBadge from './CollectionGapBadge';
-import SlotSummary from './SlotSummary';
-import TripTable from './TripTable';
 import type { TripsPanelTarget } from './TripsPanel';
 
 interface HourlyBarProps {
@@ -21,39 +16,19 @@ interface HourlyBarProps {
   hour: number;
   stats: HourlyStat[];
   maxTrips: number;
+  /** Popovers des badges ⏸️ et ⚠️ (désactivés quand un panneau ou un menu est ouvert). */
   tooltipsEnabled: boolean;
   /** Ouvre le panneau latéral des courses du créneau (état tenu par Dashboard). */
   onOpenTrips?: (target: TripsPanelTarget) => void;
 }
 
-function formatCount(value: number): string {
-  return new Intl.NumberFormat('fr-FR').format(value);
-}
-
-interface JourneyState {
-  key: string;
-  journeys?: TripJourney[];
-  error?: string;
-  loading: boolean;
-}
-
-interface TooltipPosition {
-  left: number;
-  top: number;
-}
-
+/**
+ * Barre d'un créneau horaire : survol mis en évidence (CSS), clic, toucher ou Entrée
+ * pour ouvrir le panneau des courses. Pas de popover : le panneau porte le détail.
+ */
 export default function HourlyBar({
   lineId, serviceDate, hour, stats, maxTrips, tooltipsEnabled, onOpenTrips,
 }: HourlyBarProps) {
-  const tooltipId = useId();
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const tooltipRef = useRef<HTMLDivElement>(null);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const requestKey = `${lineId}:${serviceDate}:${hour}`;
-  const [journeyState, setJourneyState] = useState<JourneyState | null>(null);
-  const [tooltipOpen, setTooltipOpen] = useState(false);
-  const [tooltipPosition, setTooltipPosition] = useState<TooltipPosition | null>(null);
-  const currentRequest = useRef<{ key: string; controller: AbortController } | null>(null);
   const tripCount = stats.reduce((total, stat) => total + Number(stat.trip_count), 0);
   const scheduledTripCount = stats.reduce(
     (total, stat) => total + Number(stat.scheduled_trip_count),
@@ -66,10 +41,6 @@ export default function HourlyBar({
   const tripVolume = Math.max(scheduledTripCount, tripCount);
   const width = maxTrips > 0 ? Math.max(2, (tripVolume / maxTrips) * 100) : 0;
   const slotStatus = worstStatus(stats.map((stat) => stat.arrival_status_color));
-  const arrivalEstimatedCount = stats.reduce(
-    (total, stat) => total + Number(stat.arrival_estimated_trip_count),
-    0,
-  );
   // Courses entièrement estimées (départ et arrivée, donc durée) sur les courses prévues.
   const plannedCount = stats.reduce((total, stat) => total + plannedTrips(stat), 0);
   const fullyEstimatedCount = stats.reduce(
@@ -77,225 +48,39 @@ export default function HourlyBar({
     0,
   );
   // Couleur fondée sur peu d'arrivées estimées : affichée, mais hachurée.
-  const partialColor = arrivalEstimatedCount > 0
-    && arrivalEstimatedCount < plannedCount * PARTIAL_ARRIVAL_COVERAGE;
-  const partialColorNote = `Couleur fondée sur ${arrivalEstimatedCount} arrivée(s) estimée(s) `
-    + `sur ${plannedCount} course(s) prévue(s).`;
-  const tooltipVisible = tooltipOpen && tooltipsEnabled;
-
-  useEffect(() => {
-    currentRequest.current?.controller.abort();
-    currentRequest.current = null;
-
-    return () => currentRequest.current?.controller.abort();
-  }, [requestKey]);
-
-  function loadJourneys() {
-    if (journeyState?.key === requestKey && (journeyState.loading || journeyState.journeys || journeyState.error)) {
-      return;
-    }
-    if (currentRequest.current?.key === requestKey) {
-      return;
-    }
-
-    currentRequest.current?.controller.abort();
-    const controller = new AbortController();
-    currentRequest.current = { key: requestKey, controller };
-    setJourneyState({ key: requestKey, loading: true });
-
-    void fetchTrips(
-      { lineId, serviceDate, hour, directionId: stats.length === 1 ? stats[0].direction_id : undefined },
-      controller.signal,
-    )
-      .then((data) => {
-        setJourneyState({ key: requestKey, journeys: data, loading: false });
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setJourneyState({
-            key: requestKey,
-            error: error instanceof Error ? error.message : 'Erreur de chargement des courses.',
-            loading: false,
-          });
-        }
-      })
-      .finally(() => {
-        if (currentRequest.current?.controller === controller) {
-          currentRequest.current = null;
-        }
-      });
-  }
-
-  const currentJourneyState = journeyState?.key === requestKey ? journeyState : null;
-  const journeys = currentJourneyState?.journeys ?? [];
-
-  function cancelClose() {
-    if (closeTimer.current !== null) {
-      clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-  }
-
-  function scheduleClose() {
-    cancelClose();
-    closeTimer.current = setTimeout(() => {
-      setTooltipOpen(false);
-      closeTimer.current = null;
-    }, 140);
-  }
-
-  function openTooltip() {
-    if (!tooltipsEnabled) return;
-    cancelClose();
-    setTooltipOpen(true);
-    if (hasJourneyDetails) {
-      loadJourneys();
-    }
-  }
-
-  useEffect(() => () => cancelClose(), []);
-
-  useLayoutEffect(() => {
-    if (!tooltipVisible) return;
-
-    const updatePosition = () => {
-      const profile = triggerRef.current;
-      const tooltip = tooltipRef.current;
-      if (!profile || !tooltip) return;
-
-      const anchor = profile.getBoundingClientRect();
-      const bounds = tooltip.getBoundingClientRect();
-      const margin = 12;
-      const gap = 8;
-      const maxLeft = Math.max(margin, window.innerWidth - bounds.width - margin);
-      const left = Math.min(maxLeft, Math.max(margin, anchor.right - bounds.width));
-      const spaceAbove = anchor.top - margin;
-      const spaceBelow = window.innerHeight - anchor.bottom - margin;
-      let top: number;
-
-      if (spaceAbove >= bounds.height + gap) {
-        top = anchor.top - bounds.height - gap;
-      } else if (spaceBelow >= bounds.height + gap) {
-        top = anchor.bottom + gap;
-      } else if (spaceAbove >= spaceBelow) {
-        top = anchor.top - bounds.height - gap;
-      } else {
-        top = anchor.bottom + gap;
-      }
-
-      top = Math.max(margin, Math.min(top, window.innerHeight - bounds.height - margin));
-      setTooltipPosition({ left, top });
-    };
-
-    updatePosition();
-    window.addEventListener('resize', updatePosition);
-    window.addEventListener('scroll', updatePosition, true);
-    return () => {
-      window.removeEventListener('resize', updatePosition);
-      window.removeEventListener('scroll', updatePosition, true);
-    };
-  }, [tooltipVisible, currentJourneyState]);
+  const partialNote = partialColorNote(stats);
+  const canOpen = Boolean(onOpenTrips) && hasJourneyDetails;
 
   return (
-    <>
-      <div
-        className={`hour-profile${!hasObservations && scheduledTripCount > 0 ? ' hour-profile-scheduled-only' : ''}`}
-      >
-        <span className="bar-track">
-          <button
-            ref={triggerRef}
-            type="button"
-            className={`bar-fill trip-count${partialColor ? ' is-partial' : ''}`}
-            aria-label={(hasObservations
-              ? `${fullyEstimatedCount} course(s) entièrement estimée(s) sur ${plannedCount} prévue(s), `
-                + `${partialColor ? `${partialColorNote} ` : ''}`
-              : `${scheduledTripCount} départ(s) planifié(s), `)
-              + (onOpenTrips ? 'ouvrir le panneau des courses' : 'afficher les détails du créneau')}
-            aria-describedby={tooltipVisible ? tooltipId : undefined}
-            aria-expanded={tooltipVisible}
-            onMouseEnter={openTooltip}
-            onMouseLeave={scheduleClose}
-            onFocus={openTooltip}
-            onBlur={scheduleClose}
-            onClick={() => {
-              // Survol : aperçu (popover) ; clic, toucher ou Entrée : panneau des courses.
-              if (onOpenTrips && hasJourneyDetails) {
-                cancelClose();
-                setTooltipOpen(false);
-                onOpenTrips({ lineId, serviceDate, hour, stats });
-              } else {
-                openTooltip();
-              }
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') setTooltipOpen(false);
-            }}
-            style={{
-              width: `${width}%`,
-              backgroundColor: STATUS_COLORS[slotStatus],
-            }}
-          >
-            {new Intl.NumberFormat('fr-FR').format(tripVolume)}
-          </button>
-        </span>
-        <div className="hour-profile-indicators">
-          <CollectionGapBadge stats={stats} tooltipsEnabled={tooltipsEnabled} />
-          <AlertBadge stats={stats} tooltipsEnabled={tooltipsEnabled} />
-        </div>
-      </div>
-      {tooltipVisible && typeof document !== 'undefined' ? createPortal(
-        <div
-          ref={tooltipRef}
-          id={tooltipId}
-          className="hour-tooltip"
-          role="tooltip"
-          style={tooltipPosition
-            ? { left: `${tooltipPosition.left}px`, top: `${tooltipPosition.top}px` }
-            : { left: '-10000px', top: '-10000px', visibility: 'hidden' }}
-          onMouseEnter={cancelClose}
-          onMouseLeave={scheduleClose}
+    <div
+      className={`hour-profile${!hasObservations && scheduledTripCount > 0 ? ' hour-profile-scheduled-only' : ''}`}
+    >
+      <span className="bar-track">
+        <button
+          type="button"
+          className={`bar-fill trip-count${partialNote ? ' is-partial' : ''}`}
+          aria-label={(hasObservations
+            ? `${fullyEstimatedCount} course(s) entièrement estimée(s) sur ${plannedCount} prévue(s), `
+              + `${partialNote ? `${partialNote} ` : ''}`
+            : `${scheduledTripCount} départ(s) planifié(s), `)
+            + (canOpen ? 'ouvrir le panneau des courses' : 'aucune course à détailler')}
+          aria-haspopup={canOpen ? 'dialog' : undefined}
+          disabled={!canOpen}
+          onClick={() => {
+            if (canOpen) onOpenTrips?.({ lineId, serviceDate, hour, stats });
+          }}
+          style={{
+            width: `${width}%`,
+            backgroundColor: STATUS_COLORS[slotStatus],
+          }}
         >
-        <div className="hour-tooltip-heading">
-          <div>
-            <span className="hour-tooltip-kicker">Détail du créneau</span>
-            <strong>{String(stats[0].hour_slot).padStart(2, '0')}:00</strong>
-          </div>
-          <span className="hour-tooltip-total">{hasObservations
-            ? `${formatCount(fullyEstimatedCount)} / ${formatCount(plannedCount)} courses entièrement estimées`
-            : `${formatCount(scheduledTripCount)} départ(s) planifié(s)`}
-          </span>
-        </div>
-        {partialColor ? (
-          <span className="hour-tooltip-partial-note">{partialColorNote} Couleur peu fiable.</span>
-        ) : null}
-        {hasJourneyDetails ? (
-          <div className="hour-tooltip-journeys">
-            {/* Un groupe par sens : son récapitulatif en en-tête, puis ses courses. Pendant
-                le chargement, le récapitulatif seul. */}
-            {journeys.length > 0
-              ? <TripTable journeys={journeys} stats={stats} />
-              : <SlotSummary stats={stats} />}
-            {currentJourneyState?.loading ? <span>Chargement des courses…</span> : null}
-            {currentJourneyState?.error ? <span>{currentJourneyState.error}</span> : null}
-            {hasObservations ? (
-              <span className="hour-tooltip-duration-note">
-                Écarts en minutes, d’après les dernières annonces temps réel de TCL (estimations,
-                pas des mesures). Cliquez une course pour son détail
-                {onOpenTrips ? ', la barre pour ouvrir le panneau' : ''}.
-              </span>
-            ) : null}
-          </div>
-        ) : (
-          <div className="hour-tooltip-journeys">
-            <strong className="hour-tooltip-section-title">Horaire théorique</strong>
-            <span className="hour-tooltip-duration-note">
-              {scheduledTripCount} départ(s) planifié(s); aucune observation collectée.
-            </span>
-          </div>
-        )}
-        </div>,
-        document.body,
-      ) : null}
-    </>
+          {new Intl.NumberFormat('fr-FR').format(tripVolume)}
+        </button>
+      </span>
+      <div className="hour-profile-indicators">
+        <CollectionGapBadge stats={stats} tooltipsEnabled={tooltipsEnabled} />
+        <AlertBadge stats={stats} tooltipsEnabled={tooltipsEnabled} />
+      </div>
+    </div>
   );
 }

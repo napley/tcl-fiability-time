@@ -47,12 +47,12 @@ export function TripStateLegend() {
 
 interface TripTableProps {
   journeys: TripJourney[];
-  /** Statistiques du créneau : chaque groupe a pour en-tête le récapitulatif de son sens. */
+  /** Statistiques du créneau : chaque groupe a pour en-tête le récapitulatif de son terminus. */
   stats?: HourlyStat[];
 }
 
 /**
- * Tableau compact des courses d'un créneau, une ligne par course, groupé par sens :
+ * Tableau compact des courses d'un créneau, une ligne par course, groupé par terminus :
  * départ et arrivée prévus avec leur écart, écart de durée, état des données. Une ligne
  * s'ouvre sur le détail complet (TripDetail).
  */
@@ -60,7 +60,7 @@ export default function TripTable({ journeys, stats = [] }: TripTableProps) {
   const [openTrip, setOpenTrip] = useState<string | null>(null);
   const statsByDirection = new Map(stats.map((stat) => [stat.direction_id, stat]));
   const byDirection = new Map<string, TripJourney[]>();
-  // Sens des statistiques d'abord (même ordre que la grille), puis ceux des seules courses.
+  // Terminus des statistiques d'abord (même ordre que la grille), puis ceux des seules courses.
   for (const stat of stats) byDirection.set(stat.direction_id, []);
   for (const journey of sortJourneys(journeys)) {
     byDirection.set(journey.direction_id, [...(byDirection.get(journey.direction_id) ?? []), journey]);
@@ -74,7 +74,7 @@ export default function TripTable({ journeys, stats = [] }: TripTableProps) {
             <DirectionSummary name={direction} stat={statsByDirection.get(direction)} />
           </h3>
           {directionJourneys.length === 0 ? (
-            <p className="trip-table-empty">Aucune course de ce sens.</p>
+            <p className="trip-table-empty">Aucune course vers ce terminus.</p>
           ) : (
           <table className="trip-table" aria-label={`Courses vers ${direction}`}>
           <thead>

@@ -27,7 +27,7 @@ export default function TripDetail({ journey }: { journey: TripJourney }) {
         </span>
       ) : null}
       <div className="hour-tooltip-journey-direction">
-        <span>Sens</span>
+        <span>Terminus</span>
         <strong>{journey.direction_id}</strong>
       </div>
       <div className="hour-tooltip-journey-times" role="table" aria-label="Horaires prévus et estimés">

@@ -1,6 +1,6 @@
 'use client';
 
-import { formatLongServiceDate } from '@/lib/journeys';
+import { formatLongServiceDate, partialColorNote } from '@/lib/journeys';
 import type { HourlyStat } from '@/types';
 import HourTrips from './HourTrips';
 import SidePanel from './SidePanel';
@@ -19,13 +19,14 @@ interface TripsPanelProps extends TripsPanelTarget {
 
 /**
  * Panneau latéral des courses d'un créneau (clic sur une barre de la grille) :
- * récapitulatif par sens et tableau des courses, sans se fermer quand le pointeur s'éloigne.
+ * récapitulatif par terminus et tableau des courses, sans se fermer quand le pointeur s'éloigne.
  */
 export default function TripsPanel({ lineId, serviceDate, hour, stats, onClose }: TripsPanelProps) {
   const planned = stats.reduce(
     (total, stat) => total + (Number(stat.scheduled_trip_count) || Number(stat.trip_count)), 0,
   );
   const fullyEstimated = stats.reduce((total, stat) => total + Number(stat.estimated_trip_count), 0);
+  const partialNote = partialColorNote(stats);
 
   return (
     <SidePanel
@@ -34,6 +35,9 @@ export default function TripsPanel({ lineId, serviceDate, hour, stats, onClose }
       summary={`${fullyEstimated} / ${planned} courses entièrement estimées`}
       onClose={onClose}
     >
+      {partialNote ? (
+        <span className="hour-tooltip-partial-note">{partialNote} Couleur peu fiable.</span>
+      ) : null}
       <TripStateLegend />
       <HourTrips
         lineId={lineId}

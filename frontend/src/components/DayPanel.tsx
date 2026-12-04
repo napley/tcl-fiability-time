@@ -12,7 +12,7 @@ import { TripStateLegend } from './TripTable';
 export interface DayPanelTarget {
   lineId: string;
   serviceDate: string;
-  /** Statistiques de la journée (toutes heures, tous sens affichés). */
+  /** Statistiques de la journée (toutes heures, tous terminus affichés). */
   stats: HourlyStat[];
   summary: DailySummary;
 }

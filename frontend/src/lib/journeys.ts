@@ -1,9 +1,9 @@
 /**
- * Formatage et statut des courses, partagés par le popover d'un créneau (HourlyBar),
+ * Formatage et statut des courses, partagés par la barre d'un créneau (HourlyBar),
  * le tableau compact (TripTable), le détail d'une course (TripDetail) et le panneau
  * latéral (TripsPanel).
  */
-import { delayStatus, STATUS_TEXT_CLASS } from '@/lib/delays';
+import { delayStatus, PARTIAL_ARRIVAL_COVERAGE, STATUS_TEXT_CLASS } from '@/lib/delays';
 import type { HourlyStat, TripJourney } from '@/types';
 
 export function formatDuration(seconds: number | null): string {
@@ -101,7 +101,21 @@ export function plannedTrips(stat: HourlyStat): number {
   return scheduled > 0 ? scheduled : Number(stat.trip_count);
 }
 
-/** Ordre d'affichage : départ prévu, puis sens, puis libellé. */
+/**
+ * Note d'un créneau dont la couleur repose sur peu d'arrivées estimées (barre hachurée),
+ * ou `null` si la couleur est fiable ou absente.
+ */
+export function partialColorNote(stats: HourlyStat[]): string | null {
+  const arrivalEstimated = stats.reduce(
+    (total, stat) => total + Number(stat.arrival_estimated_trip_count), 0,
+  );
+  const planned = stats.reduce((total, stat) => total + plannedTrips(stat), 0);
+  if (arrivalEstimated === 0 || arrivalEstimated >= planned * PARTIAL_ARRIVAL_COVERAGE) return null;
+  return `Couleur fondée sur ${arrivalEstimated} arrivée(s) estimée(s) `
+    + `sur ${planned} course(s) prévue(s).`;
+}
+
+/** Ordre d'affichage : départ prévu, puis terminus, puis libellé. */
 export function sortJourneys(journeys: TripJourney[]): TripJourney[] {
   return [...journeys].sort((first, second) => {
     if (first.departure_time_sec === null && second.departure_time_sec !== null) return 1;
