@@ -220,6 +220,23 @@ class AlertBookTests(unittest.TestCase):
             ["Arrêt La Saulaie reporté -", "Déviée deux sens -"],
         )
 
+    def test_network_alerts_copied_on_every_line_are_ignored(self):
+        # 05/12/2026 : alerte « mouvement social » copiée sur chaque ligne, avec le titre
+        # d'une autre alerte, différent à chaque relevé.
+        strike = {
+            "cause": "mouvement social", "debut": "2026-12-05 04:30:00", "fin": "2026-12-09 01:30:00",
+            "last_update_fme": "2026-12-05 04:35:05", "ligne_cli": "C12", "ligne_com": "C12",
+            "listeobjet": "TCL", "mode": "Bus", "n": 1, "niveauseverite": 20,
+            "titre": "Arrêt  Musée des Confluences reporté -", "type": "Perturbation",
+            "typeobjet": "network", "typeseverite": "SIGNIFICANT_DELAYS",
+        }
+        book = AlertBook()
+        book.add(datetime(2026, 12, 5, 4, 37), [strike, DEVIATION_115])
+        book.add(datetime(2026, 12, 5, 4, 41), [{**strike, "titre": "Ne circule pas -"}])
+
+        self.assertEqual([a["titre"] for a in book.alerts], ["Déviée deux sens -"])
+        self.assertEqual(book.snapshot_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

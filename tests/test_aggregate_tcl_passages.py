@@ -2061,6 +2061,67 @@ class SnapshotArchiveTests(unittest.TestCase):
             self.assertEqual([alert[0] for alert in alerts], [alert_key(archived_alert)])
             self.assertTrue(any(stat[10] for stat in stats))  # has_alert sur le créneau de 08:00
 
+    def _sync_alerts_main(self, data_dir, *extra_args):
+        with (
+            patch.object(sys, "argv", ["aggregate_tcl_passages.py", "--input-dir", str(data_dir),
+                                       "--sync-alerts", *extra_args]),
+            patch("scripts.aggregate_tcl_passages.load_env_files"),
+            patch.dict("os.environ", {"GRANDLYON_API_USERNAME": "", "GRANDLYON_API_PASSWORD": ""}),
+            patch("scripts.aggregate_tcl_passages.load_gtfs") as load_gtfs,
+            patch("scripts.import_to_db.database_config", return_value={"host": "localhost"}),
+            patch("scripts.import_to_db.sync_service_alerts", return_value=([], [])) as sync,
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            result = main()
+        load_gtfs.assert_not_called()
+        return result, sync
+
+    def test_sync_alerts_rebuilds_alerts_from_every_snapshot_without_network_copies(self):
+        # 05/12/2026 : copie `network` d'une grève sur chaque ligne, titre d'une autre alerte.
+        line_alert = {
+            "n": 3, "type": "Perturbation", "ligne_cli": "60", "ligne_com": "60", "typeobjet": "line",
+            "listeobjet": "60", "titre": "Ne circule pas -", "cause": "mouvement social",
+            "debut": "2026-12-06 04:30:00", "fin": "2026-12-07 01:30:00",
+            "typeseverite": "SIGNIFICANT_DELAYS", "message": "Mouvement social.",
+        }
+        network_copy = {
+            **line_alert, "n": 1, "typeobjet": "network", "listeobjet": "TCL",
+            "titre": "Terminus Saxe - Préfecture -", "debut": "2026-12-05 04:30:00",
+            "fin": "2026-12-09 01:30:00",
+        }
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_dir = Path(temporary_directory)
+            with tarfile.open(data_dir / "2026-12-05.tar.xz", "w:xz") as archive:
+                for name, content in (
+                    ("20261205T040000.000000Z.json", {"values": []}),
+                    ("20261205T040100.000000Z.alerts.json", {"values": [network_copy], "nb_results": 1}),
+                ):
+                    body = json.dumps(content).encode("utf-8")
+                    member = tarfile.TarInfo(name)
+                    member.size = len(body)
+                    archive.addfile(member, io.BytesIO(body))
+            (data_dir / "20261206T100000.000000Z.alerts.json").write_text(
+                json.dumps({"values": [line_alert], "nb_results": 1, "incomplete": True})
+            )
+
+            preview, sync = self._sync_alerts_main(data_dir)
+            applied, sync_applied = self._sync_alerts_main(data_dir, "--apply")
+
+        self.assertEqual((preview, applied), (0, 0))
+        alerts = sync.call_args.args[0]
+        self.assertEqual([alert["alert_id"] for alert in alerts], [alert_key(line_alert)])
+        self.assertEqual(sync.call_args.kwargs["covered_from"], datetime(2026, 12, 5))
+        self.assertFalse(sync.call_args.kwargs["apply"])
+        self.assertTrue(sync_applied.call_args.kwargs["apply"])
+
+    def test_sync_alerts_without_snapshots_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            result, sync = self._sync_alerts_main(Path(temporary_directory), "--apply")
+
+        self.assertEqual(result, 1)
+        sync.assert_not_called()
+
     def test_main_aggregates_archive_and_keeps_it_in_place(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

@@ -175,6 +175,37 @@ def find_snapshot_files(
         if snapshot_date_in_range(parse_snapshot_date(path.name), date_from, date_to)
     )
 
+def iter_alert_snapshots(data_dir: Path) -> Iterator[tuple[datetime, list[dict]]]:
+    """Tous les relevés d'alertes (`.alerts.json`) sous `data_dir`, fichiers et archives.
+
+    Lit seulement les relevés (les captures des archives sont sautées sans être
+    décodées), dans un ordre quelconque : `AlertBook` départage par horodatage.
+    """
+    def parse(name: str, content: bytes) -> tuple[datetime, list[dict]] | None:
+        captured_at = parse_alerts_snapshot_time(name)
+        if captured_at is None:
+            return None
+        try:
+            values = json.loads(content).get("values", [])
+        except (json.JSONDecodeError, AttributeError) as error:
+            print(f"⚠ Relevé d'alertes illisible ignoré ({name}) : {error}", file=sys.stderr)
+            return None
+        return captured_at, [alert for alert in values if isinstance(alert, dict)]
+
+    for alerts_path in sorted(data_dir.rglob(f"*{ALERTS_SUFFIX}")):
+        if "alerts_archive" not in alerts_path.relative_to(data_dir).parts:
+            parsed = parse(alerts_path.name, alerts_path.read_bytes())
+            if parsed is not None:
+                yield parsed
+    for archive_path in iter_archive_paths(data_dir):
+        with tarfile.open(archive_path, "r|*") as archive:
+            for member in archive:
+                if member.isfile() and member.name.endswith(ALERTS_SUFFIX):
+                    parsed = parse(Path(member.name).name, archive.extractfile(member).read())
+                    if parsed is not None:
+                        yield parsed
+
+
 def find_snapshot_archives(data_dir: Path) -> list[Path]:
     """Archives d'instantanés à lire, y compris un ancien sous-dossier processed_archives/."""
     return iter_archive_paths(data_dir)

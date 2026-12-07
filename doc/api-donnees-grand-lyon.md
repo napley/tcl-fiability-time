@@ -170,6 +170,10 @@ Il y a **plus de 100 alertes** (identifiants `n` jusqu'à 207 dans l'échantillo
 
 **Constaté le 04/12/2026** : pendant environ 40 minutes, l'API a renvoyé 121 à 123 alertes au lieu de ~300, puis 380 (lot « Fête des Lumières » publié en même temps). Les alertes manquantes comprenaient des alertes permanentes publiées en 2025 (« Tarification spéciale Rhônexpress » depuis le 10/09/2025, « Évènements à la LDLC Arena » depuis le 03/12/2025) : il s'agissait bien d'une réponse tronquée, pas d'un retrait par TCL. La collecte garde le total annoncé (`nb_results`), refait un appel 30 s plus tard si le relevé paraît incomplet et marque `"incomplete": true` celui qui le reste (voir README, « Collecte ») ; l'agrégation faisant l'union des relevés, une alerte absente d'un relevé tronqué est retrouvée dans les autres.
 
+### Alertes `network` incohérentes
+
+**Constaté le 05/12/2026** : de 04:37 à 10:41 (heure de Paris), l'API a renvoyé ~1 045 à 1 090 alertes au lieu de ~390, avec `nb_results` = 1000. Les ~656 alertes en plus avaient `typeobjet` = `network`, `listeobjet` = `TCL` et une copie par ligne (644 lignes, métro, tram et bus) : cause, début et fin d'une grève (`mouvement social`, du 05/12 04:30 au 09/12 01:30), mais **titre et message d'une autre alerte**, les mêmes pour toutes les lignes d'un relevé et différents d'un relevé à l'autre (« Arrêt  Musée des Confluences reporté - », « Ne circule pas - », « Déviée deux sens - »… 48 titres). Le titre faisant partie de `alert_key`, chaque relevé créait ~656 alertes nouvelles, soit ~48 par ligne. Aucun relevé du 01/12 au 06/12 ne contient d'autre alerte `network`, et la grève a ensuite été publiée ligne par ligne (`typeobjet` = `line`, « Ne circule pas - », « Mouvement social - ») : l'agrégation ignore les alertes `network` (`IGNORED_ALERT_OBJECT_TYPES`) et `make db-sync-alerts` retire de la base celles déjà importées. Ce pic a aussi servi de référence au contrôle des relevés incomplets : la collecte limite désormais cette référence à une heure (voir README, « Collecte »).
+
 ### Champs
 
 | Champ | Type | Exemple | Signification |
@@ -183,7 +187,7 @@ Il y a **plus de 100 alertes** (identifiants `n` jusqu'à 207 dans l'échantillo
 | `mode` | texte | `Bus`, `Tramway`, `Métro`, `Navette maritime/fluviale` | Mode de transport. |
 | `ligne_cli` | texte | `212`, `NAVI1` | Code de ligne **commercial** (affiché aux voyageurs). |
 | `ligne_com` | texte | `3081`, `7601` | Code de ligne **d'exploitation**. Diffère de `ligne_cli` pour certains cars et la navette fluviale. |
-| `typeobjet` | texte | `line`, `stop_point` | Nature de l'objet visé. |
+| `typeobjet` | texte | `line`, `stop_point` (`network` le 05/12/2026 seulement, ignoré) | Nature de l'objet visé. |
 | `listeobjet` | texte | `3081`, `39996-37170` | Objets visés : code de ligne (`line`) ou identifiants d'arrêts séparés par `-` (`stop_point`). |
 | `titre` | texte | `Déviée dir. Debourg -` | Titre court. |
 | `message` | texte | … | Texte long ; contient des tabulations à la place des puces. |

@@ -12,7 +12,7 @@ DETECT_GAPS_ARGS ?=
 RECOMPRESS_ARGS ?=
 DIAGNOSE_ARGS ?=
 
-.PHONY: help install update collect aggregate import pipeline detect-gaps recompress-archives gtfs-list gtfs-refresh gtfs-add diagnose test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell db-migrate db-backup db-restore
+.PHONY: help install update collect aggregate import pipeline detect-gaps recompress-archives gtfs-list gtfs-refresh gtfs-add diagnose test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
 
 help:
 	@printf '%s\n' \
@@ -53,6 +53,7 @@ help:
 	  '  logs-frontend       Follow Next.js logs' \
 	  '  db-shell            Open a PostgreSQL shell in the db container' \
 	  '  db-migrate          Apply missing database schema migrations (no import)' \
+	  '  db-sync-alerts      Rebuild service_alerts from all alert snapshots (preview; CONFIRM=oui to write)' \
 	  '  db-backup           Dump the database (pg_dump -Fc) to TCL_DATA_DIR/backups/postgres, keep 14' \
 	  '  db-restore          Replace the database with BACKUP_FILE=path.dump (CONFIRM=oui)'
 
@@ -153,6 +154,9 @@ db-shell: compose-check
 
 db-migrate:
 	$(PYTHON) scripts/import_to_db.py --migrate-only
+
+db-sync-alerts:
+	$(PYTHON) scripts/aggregate_tcl_passages.py --sync-alerts $(if $(filter oui,$(CONFIRM)),--apply,)
 
 db-backup: compose-check
 	COMPOSE="$(COMPOSE)" BACKUP_DIR="$(BACKUP_DIR)" BACKUP_KEEP="$(BACKUP_KEEP)" bash deployment/db_backup.sh

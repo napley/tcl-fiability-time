@@ -760,6 +760,56 @@ def import_collection_gaps(records, config, threshold=timedelta(minutes=5)):
     except (psycopg.Error, OSError) as error:
         raise RuntimeError(f"PostgreSQL collection-gap import failed: {error}") from error
 
+# Alertes actuelles (`alert_key`, pas les anciens identifiants numériques) que les relevés
+# doivent justifier : celles qui ne sont pas terminées avant le premier relevé.
+SYNCED_ALERTS_QUERY = """
+    SELECT alert_id, title
+    FROM service_alerts
+    WHERE alert_id !~ '^[0-9]+$'
+      AND (ends_at IS NULL OR ends_at >= %s)
+"""
+ALERT_DELETE = "DELETE FROM service_alerts WHERE alert_id = ANY(%s)"
+
+
+def sync_service_alerts(alerts, config, covered_from: datetime, apply: bool = False):
+    """Aligne `service_alerts` sur les alertes recalculées depuis les relevés.
+
+    Met à jour ou ajoute `alerts` et supprime les alertes à `alert_key` absentes de
+    `alerts`, sauf celles terminées avant `covered_from` (premier relevé) : les relevés
+    ne les couvrent pas. Les anciennes alertes à identifiant numérique ne sont pas
+    touchées, hormis leurs doublons (LEGACY_ALERT_DELETE). Sans `apply`, ne modifie rien.
+
+    Renvoie (identifiants à ajouter, [(identifiant, titre)] à supprimer).
+    """
+    normalized = _validate_alerts(alerts)
+    try:
+        import psycopg
+    except ImportError as error:
+        raise RuntimeError(
+            "PostgreSQL driver missing; install dependencies with "
+            "`python3 -m pip install -r requirements.txt`"
+        ) from error
+    try:
+        with psycopg.connect(**config) as connection:
+            if apply:
+                ensure_schema(connection)
+            with connection.cursor() as cursor:
+                cursor.execute(SYNCED_ALERTS_QUERY, (covered_from,))
+                stored = {alert_id: title for alert_id, title in cursor.fetchall()}
+                kept_ids = {row[0] for row in normalized}
+                added = sorted(kept_ids - set(stored))
+                obsolete = sorted((alert_id, stored[alert_id]) for alert_id in set(stored) - kept_ids)
+                if apply:
+                    if normalized:
+                        cursor.executemany(ALERT_UPSERT, normalized)
+                    if obsolete:
+                        cursor.execute(ALERT_DELETE, ([alert_id for alert_id, _ in obsolete],))
+                    cursor.execute(LEGACY_ALERT_DELETE)
+    except (psycopg.Error, OSError) as error:
+        raise RuntimeError(f"PostgreSQL alert sync failed: {error}") from error
+    return added, obsolete
+
+
 def migrate_schema(config) -> list[str]:
     """Applique seulement les migrations manquantes (make db-migrate, make update)."""
     try:

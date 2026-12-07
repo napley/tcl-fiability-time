@@ -54,6 +54,18 @@ ALERTS_MAX_PAGES = 20
 # alertes). `fin` et `message` non plus : TCL les modifie sur une alerte publiée.
 ALERT_KEY_FIELDS = ("ligne_cli", "ligne_com", "typeobjet", "titre", "debut")
 
+# Alertes `typeobjet` = `network` ignorées : le 05/12/2026 de 04:37 à 10:41, l'API a publié
+# une alerte « mouvement social » copiée sur 644 lignes, avec le titre et le message d'une
+# autre alerte, différents à chaque relevé (« Déviée deux sens - », « Arrêt Choulans
+# Tourelles reporté - »…) : ~48 alertes par ligne, du 05/12 au 09/12. Aucun relevé n'en
+# contient d'autre ; la grève elle-même était publiée ligne par ligne (`line`).
+IGNORED_ALERT_OBJECT_TYPES = frozenset({"network"})
+
+
+def is_ignored_alert(alert: dict) -> bool:
+    """Alerte écartée de l'agrégation (voir IGNORED_ALERT_OBJECT_TYPES)."""
+    return str(alert.get("typeobjet") or "").strip() in IGNORED_ALERT_OBJECT_TYPES
+
 
 def alert_key(alert: dict) -> str:
     """Identifiant stable d'une alerte, calculé sur son contenu ; vide si elle n'en a aucun.
@@ -459,10 +471,25 @@ def extract_service_alerts(
     return service_alerts
 
 
+def service_alerts_for_dates(alerts: list[dict], service_dates) -> list[dict]:
+    """Alertes de `service_alerts` pour plusieurs dates de service (`AAAA-MM-JJ`), sans doublon.
+
+    Même sélection que l'import d'une date : alerte qui chevauche la journée et
+    n'est pas terminée à son début.
+    """
+    unique: dict[str, dict] = {}
+    for service_date in service_dates:
+        reference_date = datetime.strptime(f"{service_date} 00:00:00", "%Y-%m-%d %H:%M:%S")
+        for alert in extract_service_alerts(alerts, service_date, reference_date):
+            unique[alert["alert_id"]] = alert
+    return list(unique.values())
+
+
 class AlertBook:
     """Alertes connues pour une période, dédoublonnées par `alert_key`.
 
     Sources : relevés archivés par la collecte (`.alerts.json`) et flux actuel.
+    Les alertes `network` sont écartées (voir IGNORED_ALERT_OBJECT_TYPES).
     Pour une même alerte, la version la plus récemment relevée l'emporte (fin ou
     message modifiés par TCL).
     `alerts` est une liste mise à jour sur place : on peut la transmettre avant
@@ -479,7 +506,7 @@ class AlertBook:
             self.snapshot_count += 1
         for alert in alerts:
             alert_id = alert_key(alert)
-            if not alert_id:
+            if not alert_id or is_ignored_alert(alert):
                 continue
             known = self._by_id.get(alert_id)
             if known is None or captured_at >= known[0]:

@@ -6,6 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from scripts.import_to_db import (
+    ALERT_DELETE,
+    ALERT_UPSERT,
     COLLECTION_GAP_UPSERT,
     LEGACY_ALERT_DELETE,
     SERVICE_ALERT_MESSAGE_MIGRATION,
@@ -14,6 +16,7 @@ from scripts.import_to_db import (
     database_config,
     ensure_schema,
     import_collection_gaps,
+    sync_service_alerts,
     import_rows,
     pending_schema_migrations,
     validate_collection_gaps,
@@ -592,6 +595,42 @@ class SchemaMigrationTests(unittest.TestCase):
 
         ddl = [query for query in database.queries() if query.lstrip().startswith(("ALTER", "CREATE"))]
         self.assertEqual(ddl, [])
+
+
+class SyncServiceAlertsTests(unittest.TestCase):
+    ALERT = {
+        "alert_id": "a5094b4fdd45dd922", "starts_at": "2026-11-16 04:30:00",
+        "ends_at": "2027-03-01 01:30:00", "cause": "travaux", "title": "Déviée deux sens -",
+        "affected_lines": ["115"], "severity": "SIGNIFICANT_DELAYS", "message": "",
+    }
+    # En base : l'alerte encore justifiée et une copie `network` du 05/12/2026.
+    STORED = [("a5094b4fdd45dd922", "Déviée deux sens -"), ("a0003153e75418022", "Ne circule pas -")]
+
+    def _sync(self, apply):
+        database = FakeDatabase(existing_gaps=self.STORED)  # lignes renvoyées par la lecture
+        with patch.dict("sys.modules", {"psycopg": database.driver}):
+            result = sync_service_alerts(
+                [self.ALERT], {"host": "localhost"}, datetime(2026, 12, 1), apply=apply,
+            )
+        return database, result
+
+    def test_preview_changes_nothing(self):
+        database, (added, obsolete) = self._sync(apply=False)
+
+        self.assertEqual(added, [])
+        self.assertEqual(obsolete, [("a0003153e75418022", "Ne circule pas -")])
+        self.assertEqual(len(database.statements), 1)  # la seule lecture
+        self.assertEqual(database.statements[0][1], (datetime(2026, 12, 1),))
+
+    def test_apply_upserts_and_deletes_unjustified_alerts(self):
+        database, _ = self._sync(apply=True)
+        queries = database.queries()
+
+        upsert = next(params for query, params in database.statements if query == ALERT_UPSERT)
+        self.assertEqual([row[0] for row in upsert], ["a5094b4fdd45dd922"])
+        delete = next(params for query, params in database.statements if query == ALERT_DELETE)
+        self.assertEqual(delete, (["a0003153e75418022"],))
+        self.assertIn(LEGACY_ALERT_DELETE, queries)
 
 
 if __name__ == "__main__":

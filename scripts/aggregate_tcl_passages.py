@@ -35,9 +35,9 @@ if __package__ in (None, ""):
 from scripts.env_files import gtfs_dir, load_env_files, sources_dir, state_file
 from scripts.alerts_loader import (
     AlertBook,
-    extract_service_alerts,
     get_perturbations_for_line,
     load_alerts,
+    service_alerts_for_dates,
     summarize_alerts,
 )
 from scripts.gtfs_loader import load_gtfs, load_gtfs_file
@@ -54,6 +54,7 @@ from scripts.aggregation.sources import (
     count_archived_snapshots,
     find_snapshot_archives,
     find_snapshot_files,
+    iter_alert_snapshots,
     iter_snapshot_documents,
     last_capture_before,
     service_dates_for_capture_dates,
@@ -431,6 +432,62 @@ def _plan_gtfs_groups(args, current_gtfs, requested_from, requested_to):
     return groups, uncovered
 
 
+def _run_sync_alerts(args, username: str | None, password: str | None) -> int:
+    """Recalcule les alertes depuis tous les relevés et aligne `service_alerts` dessus.
+
+    Corrige les alertes déjà importées quand les règles changent (alertes `network`
+    du 05/12/2026) : l'import quotidien ne fait que mettre à jour ou ajouter.
+    """
+    try:
+        from scripts.import_to_db import database_config, sync_service_alerts
+    except ImportError as error:
+        raise RuntimeError("Impossible de charger l'importeur PostgreSQL") from error
+
+    print(f"Lecture des relevés d'alertes sous {args.input_dir}...")
+    book = AlertBook()
+    captured_days: set[date] = set()
+    for captured_at, alerts in iter_alert_snapshots(args.input_dir):
+        book.add(captured_at, alerts)
+        captured_days.add(captured_at.date())
+    if not captured_days:
+        print("❌ Aucun relevé d'alertes trouvé : rien n'est modifié.", file=sys.stderr)
+        return 1
+    if username and password:
+        live_alerts = load_alerts(username=username, password=password)
+        if live_alerts:
+            book.add(datetime.now(timezone.utc).replace(tzinfo=None), live_alerts, from_snapshot=False)
+    first_day, last_day = min(captured_days), max(captured_days)
+    # Heure de Paris en avance sur UTC : un relevé de 23:30 UTC date du lendemain.
+    service_dates = [
+        (first_day + timedelta(days=offset)).isoformat()
+        for offset in range((last_day - first_day).days + 2)
+    ]
+    service_alerts = service_alerts_for_dates(book.alerts, service_dates)
+    print(
+        f"  ✓ {book.snapshot_count} relevés du {first_day} au {last_day} : "
+        f"{len(service_alerts)} alertes"
+    )
+
+    added, obsolete = sync_service_alerts(
+        service_alerts,
+        database_config(),
+        covered_from=datetime.combine(first_day, datetime.min.time()),
+        apply=args.apply,
+    )
+    print(f"  Alertes absentes de la base : {len(added)}")
+    print(f"  Alertes en base sans relevé qui les justifie : {len(obsolete)}")
+    titles: dict[str, int] = {}
+    for _, title in obsolete:
+        titles[title] = titles.get(title, 0) + 1
+    for title, count in sorted(titles.items(), key=lambda item: -item[1])[:10]:
+        print(f"    {count:6d}  {title}")
+    if args.apply:
+        print(f"✓ {len(service_alerts)} alertes mises à jour ou ajoutées, {len(obsolete)} supprimées.")
+    else:
+        print("Aperçu seulement : relancez avec --apply pour modifier la base.")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Agrège les instantanés bruts TCL en statistiques horaires"
@@ -546,6 +603,19 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--sync-alerts",
+        action="store_true",
+        help=(
+            "Recalcule les alertes depuis tous les relevés et aligne la table service_alerts "
+            "(aperçu ; --apply pour écrire)"
+        ),
+    )
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="Avec --sync-alerts : met à jour, ajoute et supprime les alertes en base",
+    )
+    parser.add_argument(
         "--gtfs-username",
         type=str,
         default=None,
@@ -583,6 +653,10 @@ def _validate_args(parser: argparse.ArgumentParser, args) -> None:
         parser.error("--verbose est disponible uniquement avec --daily-import")
     if args.snapshot_gap_threshold_minutes <= 0:
         parser.error("--snapshot-gap-threshold-minutes doit être supérieur à zéro")
+    if args.apply and not args.sync_alerts:
+        parser.error("--apply exige --sync-alerts")
+    if args.sync_alerts and (args.daily_import or args.date_from or args.date_to or args.line):
+        parser.error("--sync-alerts lit tous les relevés : il ne se combine avec aucun autre mode ni filtre")
     if args.service_date_close_buffer_hours < 0:
         parser.error("--service-date-close-buffer-hours doit être positive ou nulle")
 
@@ -769,12 +843,7 @@ def _run_export(args, gtfs, gtfs_username, gtfs_password) -> int:
     # Étape 6 : Extraire les service_alerts pour le JSON
     service_alerts_list: list[dict] = []
     if alerts and service_dates:
-        unique_alerts = {}
-        for alert_date in service_dates:
-            reference_date = datetime.strptime(alert_date, "%Y-%m-%d")
-            for alert in extract_service_alerts(alerts, alert_date, reference_date):
-                unique_alerts[alert["alert_id"]] = alert
-        service_alerts_list = list(unique_alerts.values())
+        service_alerts_list = service_alerts_for_dates(alerts, service_dates)
         print(f"\nÉTAPE 6 : {len(service_alerts_list)} alerte(s) pour service_alerts")
     else:
         print("\nÉTAPE 6 : Aucune alerte extraite pour service_alerts")
@@ -837,6 +906,13 @@ def main():
     parser = _build_parser()
     args = parser.parse_args()
     _validate_args(parser, args)
+    if args.sync_alerts:
+        print("SYNCHRONISATION DES ALERTES TRAFIC")
+        return _run_sync_alerts(
+            args,
+            args.gtfs_username or os.environ.get("GRANDLYON_API_USERNAME"),
+            args.gtfs_password or os.environ.get("GRANDLYON_API_PASSWORD"),
+        )
     args.output = args.output or args.output_dir / "aggregated_tcl_passages.json"
     try:
         args.output.parent.mkdir(parents=True, exist_ok=True)
