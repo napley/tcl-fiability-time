@@ -12,7 +12,7 @@ import sys
 import tarfile
 import tempfile
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -56,8 +56,13 @@ VOLATILE_ALERT_FIELDS = ("n", "last_update_fme")
 # relevé complet. On refait alors un appel ALERTS_RETRY_DELAY s plus tard ; si le relevé
 # reste suspect, il est archivé quand même (l'agrégation fait l'union des relevés),
 # marqué `"incomplete": true`.
+# Le dernier relevé complet ne sert de référence qu'une heure (incident du 04/12 : 40 min) :
+# le 05/12/2026, l'API a renvoyé ~1 090 alertes pendant 6 h au lieu de ~400 (alerte
+# `network` copiée sur chaque ligne) ; sans limite, tous les relevés suivants, revenus à
+# ~440, étaient jugés incomplets et refaits 30 s plus tard, indéfiniment.
 ALERTS_DROP_RATIO = 1 / 3
 ALERTS_RETRY_DELAY = 30
+ALERTS_REFERENCE_MAX_AGE = timedelta(hours=1)
 # Archives quotidiennes en xz niveau 7 : 5 fois plus petites que gzip sur les
 # captures réelles (environ 50 Mo par jour au lieu de 257 Mo), avec environ
 # 190 Mo de mémoire pour la compression. Le niveau 9 ne gagne rien de plus.
@@ -183,6 +188,9 @@ def collect_alerts(
             return None, None
 
     previous_count = (last_written or {}).get("complete_count")
+    previous_at = (last_written or {}).get("complete_at")
+    if previous_at is None or datetime.now(timezone.utc) - previous_at > ALERTS_REFERENCE_MAX_AGE:
+        previous_count = None
 
     def suspicion(alerts: list[dict], reported_total: int | None) -> str | None:
         if reported_total is not None and len(alerts) < reported_total:
@@ -207,6 +215,9 @@ def collect_alerts(
     incomplete = reason is not None
     timestamp = datetime.now(timezone.utc)
     if last_written is not None:
+        if not incomplete:
+            # Même si le relevé est inchangé : la référence reste ainsi récente.
+            last_written.update(complete_count=len(alerts), complete_at=timestamp)
         fingerprint = alerts_fingerprint(alerts)
         if (
             last_written.get("fingerprint") == fingerprint
@@ -214,8 +225,6 @@ def collect_alerts(
         ):
             return None
         last_written.update(fingerprint=fingerprint, date=timestamp.date())
-        if not incomplete:
-            last_written["complete_count"] = len(alerts)
     return write_alerts_snapshot(output_dir, timestamp, alerts, reported_total, incomplete)
 
 

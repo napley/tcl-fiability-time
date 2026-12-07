@@ -2,7 +2,7 @@ import json
 import tarfile
 import tempfile
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from unittest.mock import patch
@@ -167,6 +167,31 @@ class ArchiveCompletedDaysTests(unittest.TestCase):
             self.assertEqual(len(json.loads(path.read_text())["values"]), 123)  # le meilleur des deux appels
             self.assertEqual(calls, 2)
             self.assertTrue(json.loads(next_path.read_text())["incomplete"])
+
+    def test_complete_reference_expires_after_an_hour(self):
+        # 05/12/2026 : ~1 090 alertes pendant 6 h, puis retour à ~440 ; ces relevés ne
+        # doivent pas rester comparés indéfiniment au pic.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+            state = {}
+            self._collect(output_dir, state, [(self._incident_alerts(1090), 1090)])
+            state["complete_at"] -= timedelta(minutes=61)
+            path, calls, sleeps = self._collect(output_dir, state, [(self._incident_alerts(440), 440)])
+
+            self.assertEqual((calls, sleeps), (1, 0))
+            self.assertNotIn("incomplete", json.loads(path.read_text()))
+            self.assertEqual(state["complete_count"], 440)
+
+    def test_unchanged_complete_snapshot_refreshes_the_reference(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+            state = {}
+            self._collect(output_dir, state, [(self._incident_alerts(300), 300)])
+            state["complete_at"] -= timedelta(minutes=50)
+            path, _, _ = self._collect(output_dir, state, [(self._incident_alerts(300), 300)])
+
+            self.assertIsNone(path)  # contenu inchangé : rien d'écrit
+            self.assertLess(datetime.now(timezone.utc) - state["complete_at"], timedelta(minutes=1))
 
     def test_fewer_alerts_than_announced_is_suspect(self):
         with tempfile.TemporaryDirectory() as temp_dir:
