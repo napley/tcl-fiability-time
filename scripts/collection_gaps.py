@@ -15,6 +15,11 @@ try:
 except ImportError:  # lancement direct : python3 scripts/collection_gaps.py
     from env_files import load_env_files, sources_dir
 
+try:
+    from scripts.progress import with_archive_progress
+except ImportError:
+    from progress import with_archive_progress
+
 
 UTC = timezone.utc
 PARIS_TIMEZONE = ZoneInfo("Europe/Paris")
@@ -309,7 +314,7 @@ def scan_capture_times(input_dir: Path) -> tuple[list[datetime], list[datetime]]
                 record(path.name)
 
     archive_paths = sorted({*input_dir.rglob("*.tar.xz"), *input_dir.rglob("*.tar.gz")})
-    for archive_path in archive_paths:
+    for archive_path in with_archive_progress(archive_paths):
         with tarfile.open(archive_path, "r:*") as archive:
             for member in archive:
                 if member.isfile():
@@ -357,7 +362,7 @@ def scan_capture_contents(input_dir: Path) -> tuple[list[tuple[datetime, bool | 
                 record(path.name, read_file_head)
 
     archive_paths = sorted({*input_dir.rglob("*.tar.xz"), *input_dir.rglob("*.tar.gz")})
-    for archive_path in archive_paths:
+    for archive_path in with_archive_progress(archive_paths):
         with tarfile.open(archive_path, "r:*") as archive:
             for member in archive:
                 if member.isfile():

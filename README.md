@@ -112,7 +112,7 @@ tcl-fiability-time/
 ├── scripts/
 │   ├── collect_tcl_passages.py       # Collecte toutes les 2 min, marqueurs .error, archivage quotidien
 │   ├── collect_vehicle_positions.py  # Essai : positions des véhicules toutes les 60 s (hors TCL_DATA_DIR)
-│   ├── aggregate_tcl_passages.py     # CLI de l'agrégation (export JSON, --daily-import, --catch-up)
+│   ├── aggregate_tcl_passages.py     # CLI de l'agrégation (export JSON, --daily-import, --catch-up, --sync-alerts)
 │   ├── aggregation/                  # Logique d'agrégation
 │   │   ├── sources.py                # Lecture chronologique des JSON et archives (.tar.xz, .tar.gz)
 │   │   ├── observations.py           # Champs d'un passage : dates, attente, fraîcheur, type E/T
@@ -131,6 +131,7 @@ tcl-fiability-time/
 │   ├── diagnose_journeys.py          # Diagnostic du flux et des retards (make diagnose)
 │   ├── env_files.py                  # Lecture de .env et /etc/tcl-collect/credentials
 │   ├── snapshot_lock.py              # Verrou collecte ↔ agrégation
+│   ├── progress.py                   # Progression par archive des commandes longues
 │   └── import_to_db.py               # Import → PostgreSQL, migrations (ensure_schema)
 ├── frontend/                         # Next.js App Router (TypeScript), Node 26
 │   ├── Dockerfile, next.config.mjs   # Image ; allowedDevOrigins (NEXT_ALLOWED_DEV_ORIGINS)
@@ -299,6 +300,8 @@ Mêmes seuils partout :
 
 `scripts/aggregate_tcl_passages.py` a deux modes.
 
+**Progression** : une archive quotidienne se lit en 30 s environ (décompression xz). Les commandes qui en parcourent plusieurs l’annoncent ligne par ligne (`  Archive 3/37 : 2026-12-05.tar.xz`, `scripts/progress.py`) : `detect-gaps`, `db-sync-alerts`, le comptage de l’export, la recherche de la dernière capture avant la période ; le pipeline, l’export et `diagnose` affichent le nombre de captures lues toutes les 100. Sans message pendant plusieurs minutes, une session SSH inactive peut se fermer et interrompre la commande ; sur le serveur, les traitements longs se lancent de préférence dans `tmux`.
+
 ### Mode journalier (recommandé) : `make pipeline`
 
 `--daily-import` lit les sources chronologiquement une seule fois, dédoublonne dans un SQLite temporaire par date de service, puis importe chaque date close dans sa propre transaction PostgreSQL (statistiques, courses, alertes, coupures).
@@ -429,7 +432,7 @@ PostgreSQL 16 (`make up`, port `5432`, volume nommé). `postgres/init.sql` crée
 - L’importeur lancé sur l’hôte se connecte à `localhost:5432` avec `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (environnement ou `.env`). Il ignore `DB_HOST` du `.env` (valeur `db` réservée à Compose) ; un `DB_HOST` exporté dans le shell est respecté.
 - PostgreSQL et le frontend ont `restart: unless-stopped` : ils repartent seuls après un redémarrage du serveur ou de Docker (sinon l’agrégation de 09h00 échoue avec « Connection refused »), sauf s’ils ont été arrêtés volontairement. Docker doit lui-même démarrer au boot (`sudo systemctl enable docker`) ; sous Podman, il faut `sudo systemctl enable podman-restart`.
 - `make down` arrête les conteneurs sans supprimer le volume ; n’utilisez `down -v` que pour effacer les données.
-- **Resynchronisation des alertes** : `make db-sync-alerts` (`aggregate_tcl_passages.py --sync-alerts`) relit tous les relevés d’alertes (fichiers et archives, sans décoder les captures ; ~4 min pour une semaine d’archives, avec une ligne de progression par archive ; à lancer dans `tmux` sur le serveur), y ajoute le flux actuel si des identifiants sont disponibles, et compare `service_alerts` au résultat : alertes absentes de la base, et alertes `alert_key` en base qu’aucun relevé ne justifie plus (règle de filtrage changée, comme les alertes `network` du 05/12/2026), avec leurs titres. Simple aperçu par défaut ; `make db-sync-alerts CONFIRM=oui` (`--apply`) met à jour ou ajoute les premières et supprime les secondes. Ne sont jamais supprimées : les anciennes alertes à identifiant numérique (hormis leurs doublons, comme à l’import) et celles terminées avant le premier relevé, que les relevés ne couvrent pas. Sans relevé trouvé, la commande s’arrête sans rien modifier. Les annotations des créneaux (`has_alert`, `alert_label`) ne changent qu’au recalcul des journées concernées.
+- **Resynchronisation des alertes** : `make db-sync-alerts` (`aggregate_tcl_passages.py --sync-alerts`) relit tous les relevés d’alertes (fichiers et archives, sans décoder les captures ; ~4 min pour une semaine d’archives, à lancer dans `tmux` sur le serveur), y ajoute le flux actuel si des identifiants sont disponibles, et compare `service_alerts` au résultat : alertes absentes de la base, et alertes `alert_key` en base qu’aucun relevé ne justifie plus (règle de filtrage changée, comme les alertes `network` du 05/12/2026), avec leurs titres. Simple aperçu par défaut ; `make db-sync-alerts CONFIRM=oui` (`--apply`) met à jour ou ajoute les premières et supprime les secondes. Ne sont jamais supprimées : les anciennes alertes à identifiant numérique (hormis leurs doublons, comme à l’import) et celles terminées avant le premier relevé, que les relevés ne couvrent pas. Sans relevé trouvé, la commande s’arrête sans rien modifier. Les annotations des créneaux (`has_alert`, `alert_label`) ne changent qu’au recalcul des journées concernées.
 - **Migrations seules** : `make db-migrate` applique les migrations manquantes sans rien importer (lancé par `make update` quand le schéma change).
 - **Sauvegarde** : `make db-backup` (`deployment/db_backup.sh`) écrit un `pg_dump -Fc` vérifié (`pg_restore --list`) dans `TCL_DATA_DIR/backups/postgres/` (`BACKUP_DIR` pour un autre dossier) et garde les 14 plus récents (`BACKUP_KEEP`). Sur le serveur, le timer `tcl-db-backup.timer` la lance chaque jour à 09h30, après l’agrégation. Restauration, agrégation et recalcul arrêtés : `make db-restore BACKUP_FILE=…/tclfiability-AAAAMMJJ-HHMMSS.dump CONFIRM=oui` (remplace toute la base). La base se recalcule depuis les archives : ces sauvegardes évitent des heures de recalcul, mais seule une copie du dossier des données (archives, GTFS) protège ce qui est irremplaçable.
 

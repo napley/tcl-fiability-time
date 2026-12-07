@@ -243,11 +243,16 @@ def main() -> int:
         print("❌ GTFS introuvable", file=sys.stderr)
         return 1
     lines = {line.strip() for line in args.lines.split(",")} if args.lines else None
-    captures = (
-        (snapshot_time, passages)
-        for snapshot_time, _, _, passages in iter_snapshot_documents(args.input_dir, args.date_from, date_to)
-    )
-    capture_times, trips, type_matches = collect_tracks(captures, gtfs, lines)
+    def captures():
+        # Progression comme le pipeline : la lecture des archives prend plusieurs minutes.
+        for count, (snapshot_time, _, _, passages) in enumerate(
+            iter_snapshot_documents(args.input_dir, args.date_from, date_to), start=1
+        ):
+            if count == 1 or count % 100 == 0:
+                print(f"  Captures lues : {count} (dernière : {snapshot_time:%Y-%m-%d %H:%M} UTC)", flush=True)
+            yield snapshot_time, passages
+
+    capture_times, trips, type_matches = collect_tracks(captures(), gtfs, lines)
     summary, rows = analyse(capture_times, trips, type_matches)
     print()
     print_report(summary)

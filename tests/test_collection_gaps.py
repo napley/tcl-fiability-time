@@ -3,6 +3,7 @@ import os
 import tarfile
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -152,15 +153,18 @@ class CaptureGapDetectionTests(unittest.TestCase):
                     archive.addfile(member, io.BytesIO(b"x"))
             (input_dir / "20261128T141204.266570Z.json").write_text("{}", encoding="utf-8")
 
-            gaps = scan_capture_gaps(
-                input_dir,
-                threshold=timedelta(minutes=5),
-                date_from=datetime(2026, 11, 28).date(),
-                date_to=datetime(2026, 11, 28).date(),
-            )
+            with redirect_stdout(io.StringIO()) as output:
+                gaps = scan_capture_gaps(
+                    input_dir,
+                    threshold=timedelta(minutes=5),
+                    date_from=datetime(2026, 11, 28).date(),
+                    date_to=datetime(2026, 11, 28).date(),
+                )
 
         self.assertEqual(len(gaps), 1)
         self.assertEqual(gaps[0]["duration_seconds"], 14981)
+        # Une ligne par archive : la commande ne reste pas muette pendant la lecture.
+        self.assertEqual(output.getvalue(), "  Archive 1/1 : 2026-11-28.tar.gz\n")
 
     def test_scan_ignores_timestamped_alert_archives(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

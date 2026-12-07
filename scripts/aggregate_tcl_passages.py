@@ -41,6 +41,7 @@ from scripts.alerts_loader import (
     summarize_alerts,
 )
 from scripts.gtfs_loader import load_gtfs, load_gtfs_file
+from scripts.progress import with_archive_progress
 from scripts.snapshot_lock import snapshot_directory_lock
 from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, file_sha256, list_versions, plan_versions
 from scripts.aggregation.constants import MAX_TERMINAL_UPDATE_AGE, PARIS_TIMEZONE
@@ -446,11 +447,7 @@ def _run_sync_alerts(args, username: str | None, password: str | None) -> int:
     print(f"Lecture des relevés d'alertes sous {args.input_dir}...")
     book = AlertBook()
     captured_days: set[date] = set()
-    def report_archive(archive_path: Path, index: int, total: int) -> None:
-        # Une archive se lit en 30 s environ : sans message, une session SSH peut se fermer.
-        print(f"  Archive {index}/{total} : {archive_path.name}", flush=True)
-
-    for captured_at, alerts in iter_alert_snapshots(args.input_dir, on_archive=report_archive):
+    for captured_at, alerts in iter_alert_snapshots(args.input_dir):
         book.add(captured_at, alerts)
         captured_days.add(captured_at.date())
     if not captured_days:
@@ -707,7 +704,7 @@ def _run_export(args, gtfs, gtfs_username, gtfs_password) -> int:
     try:
         json_files = find_snapshot_files(args.input_dir, args.date_from, args.date_to)
         archive_snapshot_counts = {}
-        for archive_path in find_snapshot_archives(args.input_dir):
+        for archive_path in with_archive_progress(find_snapshot_archives(args.input_dir), "Comptage"):
             snapshot_count = count_archived_snapshots(
                 archive_path, args.date_from, args.date_to
             )
