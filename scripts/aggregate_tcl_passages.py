@@ -446,7 +446,11 @@ def _run_sync_alerts(args, username: str | None, password: str | None) -> int:
     print(f"Lecture des relevés d'alertes sous {args.input_dir}...")
     book = AlertBook()
     captured_days: set[date] = set()
-    for captured_at, alerts in iter_alert_snapshots(args.input_dir):
+    def report_archive(archive_path: Path, index: int, total: int) -> None:
+        # Une archive se lit en 30 s environ : sans message, une session SSH peut se fermer.
+        print(f"  Archive {index}/{total} : {archive_path.name}", flush=True)
+
+    for captured_at, alerts in iter_alert_snapshots(args.input_dir, on_archive=report_archive):
         book.add(captured_at, alerts)
         captured_days.add(captured_at.date())
     if not captured_days:

@@ -175,11 +175,14 @@ def find_snapshot_files(
         if snapshot_date_in_range(parse_snapshot_date(path.name), date_from, date_to)
     )
 
-def iter_alert_snapshots(data_dir: Path) -> Iterator[tuple[datetime, list[dict]]]:
+def iter_alert_snapshots(
+    data_dir: Path, on_archive: Callable[[Path, int, int], None] | None = None,
+) -> Iterator[tuple[datetime, list[dict]]]:
     """Tous les relevés d'alertes (`.alerts.json`) sous `data_dir`, fichiers et archives.
 
     Lit seulement les relevés (les captures des archives sont sautées sans être
     décodées), dans un ordre quelconque : `AlertBook` départage par horodatage.
+    `on_archive(chemin, rang, total)` est appelé avant la lecture de chaque archive.
     """
     def parse(name: str, content: bytes) -> tuple[datetime, list[dict]] | None:
         captured_at = parse_alerts_snapshot_time(name)
@@ -197,7 +200,10 @@ def iter_alert_snapshots(data_dir: Path) -> Iterator[tuple[datetime, list[dict]]
             parsed = parse(alerts_path.name, alerts_path.read_bytes())
             if parsed is not None:
                 yield parsed
-    for archive_path in iter_archive_paths(data_dir):
+    archive_paths = iter_archive_paths(data_dir)
+    for index, archive_path in enumerate(archive_paths, start=1):
+        if on_archive is not None:
+            on_archive(archive_path, index, len(archive_paths))
         with tarfile.open(archive_path, "r|*") as archive:
             for member in archive:
                 if member.isfile() and member.name.endswith(ALERTS_SUFFIX):

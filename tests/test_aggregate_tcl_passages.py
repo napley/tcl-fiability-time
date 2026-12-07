@@ -2070,11 +2070,12 @@ class SnapshotArchiveTests(unittest.TestCase):
             patch("scripts.aggregate_tcl_passages.load_gtfs") as load_gtfs,
             patch("scripts.import_to_db.database_config", return_value={"host": "localhost"}),
             patch("scripts.import_to_db.sync_service_alerts", return_value=([], [])) as sync,
-            redirect_stdout(io.StringIO()),
+            redirect_stdout(io.StringIO()) as output,
             redirect_stderr(io.StringIO()),
         ):
             result = main()
         load_gtfs.assert_not_called()
+        self.output = output.getvalue()
         return result, sync
 
     def test_sync_alerts_rebuilds_alerts_from_every_snapshot_without_network_copies(self):
@@ -2114,6 +2115,7 @@ class SnapshotArchiveTests(unittest.TestCase):
         self.assertEqual(sync.call_args.kwargs["covered_from"], datetime(2026, 12, 5))
         self.assertFalse(sync.call_args.kwargs["apply"])
         self.assertTrue(sync_applied.call_args.kwargs["apply"])
+        self.assertIn("Archive 1/1 : 2026-12-05.tar.xz", self.output)  # progression affichée
 
     def test_sync_alerts_without_snapshots_changes_nothing(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
