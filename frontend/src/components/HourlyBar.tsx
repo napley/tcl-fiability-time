@@ -27,8 +27,11 @@ interface HourlyBarProps {
 
 /** Largeur minimale d'une barre : assez pour que sa couleur (le retard) reste visible. */
 const MIN_BAR_PX = 4;
-/** Marge autour du nombre quand il est écrit dans la barre. */
-const LABEL_INSIDE_PADDING_PX = 8;
+/**
+ * Marge minimale autour du nombre écrit dans la barre : faible, un « 1 » reste lisible
+ * dans une barre à peine plus large que lui (constaté sur les barres de comparaison).
+ */
+const LABEL_INSIDE_PADDING_PX = 2;
 
 /**
  * Barre d'un créneau horaire : survol mis en évidence (CSS), clic, toucher ou Entrée
