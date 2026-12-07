@@ -27,7 +27,10 @@ from datetime import date
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
-from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, refresh_gtfs
+try:
+    from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, refresh_gtfs
+except ImportError:  # lancement direct d'un script (make detect-gaps)
+    from gtfs_versions import CURRENT_GTFS_FILENAME, refresh_gtfs
 
 
 def parse_gtfs_time_seconds(value: str) -> int | None:
