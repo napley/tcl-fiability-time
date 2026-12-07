@@ -138,7 +138,10 @@ export default function HourlyGrid({
   stats, loading, tooltipsEnabled, onOpenTrips, onOpenDay,
   compareStats = null, compareOffsetDays = 0, compareLoading = false,
 }: HourlyGridProps) {
+  // Plus récente d'abord : ordre des cartes sur mobile (liste verticale, la veille en haut).
   const dates = [...new Set(stats.map((stat) => stat.service_date))].sort((a, b) => b.localeCompare(a));
+  // Colonnes sur ordinateur : ordre chronologique, dans le sens de lecture (plus récente à droite).
+  const chronologicalDates = [...dates].reverse();
   const statsByDateAndHour = groupByDateAndHour(stats);
   const dailySummaries = buildDailySummaries(stats, dates, statsByDateAndHour);
 
@@ -343,7 +346,7 @@ export default function HourlyGrid({
           <thead>
             <tr>
               <th scope="col">Heure</th>
-              {dates.map((date) => (
+              {chronologicalDates.map((date) => (
                 <th scope="col" key={date}>
                   <div className="day-heading">
                     {onOpenDay ? (
@@ -367,7 +370,7 @@ export default function HourlyGrid({
             {Array.from({ length: 24 }, (_, hour) => (
               <tr key={hour}>
                 <th scope="row">{`${String(hour).padStart(2, '0')}:00`}</th>
-                {dates.map((date) => (
+                {chronologicalDates.map((date) => (
                   <td key={`${date}:${hour}`}>{renderHourContent(date, hour)}</td>
                 ))}
               </tr>
