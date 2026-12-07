@@ -1,5 +1,6 @@
 'use client';
 
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   STATUS_COLORS,
   worstStatus,
@@ -24,9 +25,18 @@ interface HourlyBarProps {
   compared?: boolean;
 }
 
+/** Largeur minimale d'une barre : assez pour que sa couleur (le retard) reste visible. */
+const MIN_BAR_PX = 4;
+/** Marge autour du nombre quand il est écrit dans la barre. */
+const LABEL_INSIDE_PADDING_PX = 8;
+
 /**
  * Barre d'un créneau horaire : survol mis en évidence (CSS), clic, toucher ou Entrée
  * pour ouvrir le panneau des courses. Pas de popover : le panneau porte le détail.
+ *
+ * Largeur strictement proportionnelle au volume du créneau ; le nombre est écrit dans
+ * la barre s'il y tient, sinon juste à droite. Toute la ligne du créneau est cliquable,
+ * pour qu'une barre fine reste facile à atteindre.
  */
 export default function HourlyBar({
   lineId, serviceDate, hour, stats, maxTrips, tooltipsEnabled, onOpenTrips, compared = false,
@@ -41,7 +51,27 @@ export default function HourlyBar({
   // Volume du créneau : départs prévus, ou courses observées si elles sont plus nombreuses
   // (courses hors GTFS, ou sans horaire théorique rapproché).
   const tripVolume = Math.max(scheduledTripCount, tripCount);
-  const width = maxTrips > 0 ? Math.max(2, (tripVolume / maxTrips) * 100) : 0;
+  const width = maxTrips > 0 ? (tripVolume / maxTrips) * 100 : 0;
+  const trackRef = useRef<HTMLButtonElement>(null);
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const [labelInside, setLabelInside] = useState(true);
+
+  // Le nombre tient-il dans la barre ? Dépend de la largeur de la colonne : recalculé
+  // quand elle change (fenêtre, comparaison, nombre de jours).
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    const label = labelRef.current;
+    if (!track || !label) return undefined;
+    const update = () => {
+      const barPx = Math.max(MIN_BAR_PX, (track.clientWidth * width) / 100);
+      setLabelInside(label.offsetWidth + LABEL_INSIDE_PADDING_PX <= barPx);
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(update);
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, [width, tripVolume]);
   const slotStatus = worstStatus(stats.map((stat) => stat.arrival_status_color));
   // Courses entièrement estimées (départ et arrivée, donc durée) sur les courses prévues.
   const plannedCount = stats.reduce((total, stat) => total + plannedTrips(stat), 0);
@@ -57,29 +87,36 @@ export default function HourlyBar({
     <div
       className={`hour-profile${!hasObservations && scheduledTripCount > 0 ? ' hour-profile-scheduled-only' : ''}${compared ? ' is-compared' : ''}`}
     >
-      <span className="bar-track">
-        <button
-          type="button"
-          className={`bar-fill trip-count${partialNote ? ' is-partial' : ''}`}
-          aria-label={(compared ? `Comparaison, ${serviceDate.split('-').reverse().join('/')} : ` : '')
-            + (hasObservations
-            ? `${fullyEstimatedCount} course(s) entièrement estimée(s) sur ${plannedCount} prévue(s), `
-              + `${partialNote ? `${partialNote} ` : ''}`
-            : `${scheduledTripCount} départ(s) planifié(s), `)
-            + (canOpen ? 'ouvrir le panneau des courses' : 'aucune course à détailler')}
-          aria-haspopup={canOpen ? 'dialog' : undefined}
-          disabled={!canOpen}
-          onClick={() => {
-            if (canOpen) onOpenTrips?.({ lineId, serviceDate, hour, stats });
-          }}
-          style={{
-            width: `${width}%`,
-            backgroundColor: STATUS_COLORS[slotStatus],
-          }}
+      <button
+        ref={trackRef}
+        type="button"
+        className="bar-track trip-count"
+        aria-label={(compared ? `Comparaison, ${serviceDate.split('-').reverse().join('/')} : ` : '')
+          + (hasObservations
+          ? `${fullyEstimatedCount} course(s) entièrement estimée(s) sur ${plannedCount} prévue(s), `
+            + `${partialNote ? `${partialNote} ` : ''}`
+          : `${scheduledTripCount} départ(s) planifié(s), `)
+          + (canOpen ? 'ouvrir le panneau des courses' : 'aucune course à détailler')}
+        aria-haspopup={canOpen ? 'dialog' : undefined}
+        disabled={!canOpen}
+        onClick={() => {
+          if (canOpen) onOpenTrips?.({ lineId, serviceDate, hour, stats });
+        }}
+        style={{ '--bar-width': `max(${MIN_BAR_PX}px, ${width}%)` } as CSSProperties}
+      >
+        <span
+          className={`bar-fill${partialNote ? ' is-partial' : ''}`}
+          style={{ backgroundColor: STATUS_COLORS[slotStatus] }}
+          aria-hidden="true"
+        />
+        <span
+          ref={labelRef}
+          className={`bar-label${labelInside ? '' : ' is-outside'}${partialNote ? ' is-partial' : ''}`}
+          aria-hidden="true"
         >
           {new Intl.NumberFormat('fr-FR').format(tripVolume)}
-        </button>
-      </span>
+        </span>
+      </button>
       <div className="hour-profile-indicators">
         <CollectionGapBadge stats={stats} tooltipsEnabled={tooltipsEnabled} />
         <AlertBadge stats={stats} tooltipsEnabled={tooltipsEnabled} />

@@ -677,7 +677,7 @@ h1 {
   );
 }
 
-.bar-fill.is-partial {
+.bar-label.is-partial:not(.is-outside) {
   text-shadow: 0 0 2px rgba(15, 23, 42, 0.75);
 }
 
@@ -853,40 +853,58 @@ h1 {
   min-height: 22px;
 }
 
-.bar-fill {
-  appearance: none;
-  position: absolute;
-  top: 0;
-  left: 50%;
-  z-index: 1;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  min-width: max-content;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 3px;
-  color: #fff;
-  font-size: 0.58rem;
-  line-height: 1;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  font-family: inherit;
-  text-align: center;
-  cursor: pointer;
-  transform: translateX(-50%);
-  transition: filter 140ms ease, box-shadow 140ms ease;
-}
-
 .bar-track {
+  appearance: none;
   grid-column: 1;
   grid-row: 1;
   position: relative;
   height: 12px;
   min-width: 14px;
+  padding: 0;
+  border: 0;
   border-radius: 3px;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.bar-track:disabled {
+  cursor: default;
+}
+
+/* Barre centrée (pyramide), largeur strictement proportionnelle au volume (--bar-width). */
+.bar-fill {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 1;
+  width: var(--bar-width);
+  height: 100%;
+  border-radius: 3px;
+  transform: translateX(-50%);
+  transition: filter 140ms ease, box-shadow 140ms ease;
+}
+
+/* Nombre de courses : dans la barre s'il y tient, sinon juste à sa droite. */
+.bar-label {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  width: max-content;
+  color: #fff;
+  font-size: 0.58rem;
+  line-height: 1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.bar-label.is-outside {
+  left: calc(50% + var(--bar-width) / 2 + 3px);
+  color: #334155;
+  transform: translateY(-50%);
 }
 
 .hour-profile-indicators {
@@ -1457,12 +1475,16 @@ h1 {
 }
 
 .trip-count:focus-visible {
+  outline: none;
+}
+
+.trip-count:focus-visible .bar-fill {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
 
-.trip-count:hover,
-.trip-count:focus-visible {
+.trip-count:enabled:hover .bar-fill,
+.trip-count:focus-visible .bar-fill {
   filter: brightness(0.88);
   box-shadow: 0 0 0 2px rgb(37 99 235 / 35%);
 }
@@ -1515,13 +1537,17 @@ h1 {
   height: 10px;
 }
 
-.hour-profile.is-compared .bar-fill {
+.hour-profile.is-compared .bar-fill,
+.hour-profile.is-compared .bar-label.is-outside {
   opacity: 0.5;
+}
+
+.hour-profile.is-compared .bar-label {
   font-size: 0.5rem;
 }
 
-.hour-profile.is-compared .bar-fill:hover,
-.hour-profile.is-compared .bar-fill:focus-visible {
+.hour-profile.is-compared .bar-track:enabled:hover .bar-fill,
+.hour-profile.is-compared .bar-track:focus-visible .bar-fill {
   opacity: 0.8;
 }
 
@@ -1648,7 +1674,7 @@ h1 {
     min-width: 48px;
   }
 
-  .mobile-hour-table .bar-fill {
+  .mobile-hour-table .bar-label {
     font-size: 0.72rem;
   }
 
@@ -1966,10 +1992,6 @@ h1 {
   color: #c2410c;
   font-weight: 700;
   white-space: nowrap;
-}
-
-.bar-fill.trip-count {
-  cursor: pointer;
 }
 
 /* --- Détail d'une journée --- */
