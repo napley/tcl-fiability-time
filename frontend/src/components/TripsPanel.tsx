@@ -33,7 +33,7 @@ export default function TripsPanel({ lineId, serviceDate, hour, stats, onClose }
     <SidePanel
       kicker={formatLongServiceDate(serviceDate)}
       title={`Ligne ${lineId} · ${String(hour).padStart(2, '0')}:00`}
-      summary={`${fullyEstimated} / ${planned} courses entièrement estimées`}
+      summary={`${fullyEstimated} / ${planned} courses suivies (départ et arrivée connus)`}
       onClose={onClose}
     >
       {partialNote ? (

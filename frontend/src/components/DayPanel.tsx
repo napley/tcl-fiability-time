@@ -74,7 +74,7 @@ export default function DayPanel({ lineId, serviceDate, stats, summary, onClose 
             style={{ backgroundColor: STATUS_COLORS[summary.statusColor] }}
           />
           {' '}{summary.onTimePercentage === null ? '—' : `${summary.onTimePercentage} %`} à l’heure
-          {' '}· {fullyEstimated} / {planned} courses entièrement estimées
+          {' '}· {fullyEstimated} / {planned} courses suivies (départ et arrivée connus)
           {summary.isPartial ? ' · peu de données' : ''}
         </>
       )}

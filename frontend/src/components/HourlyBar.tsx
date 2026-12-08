@@ -79,7 +79,7 @@ export default function HourlyBar({
     return () => observer.disconnect();
   }, [width, tripVolume]);
   const slotStatus = worstStatus(stats.map((stat) => stat.arrival_status_color));
-  // Courses entièrement estimées (départ et arrivée, donc durée) sur les courses prévues.
+  // Courses suivies (départ et arrivée mesurés ou estimés, donc durée) sur les courses prévues.
   const plannedCount = stats.reduce((total, stat) => total + plannedTrips(stat), 0);
   const fullyEstimatedCount = stats.reduce(
     (total, stat) => total + Number(stat.estimated_trip_count),
@@ -99,7 +99,7 @@ export default function HourlyBar({
         className="bar-track trip-count"
         aria-label={(compared ? `Comparaison, ${serviceDate.split('-').reverse().join('/')} : ` : '')
           + (hasObservations
-          ? `${fullyEstimatedCount} course(s) entièrement estimée(s) sur ${plannedCount} prévue(s), `
+          ? `${fullyEstimatedCount} course(s) suivie(s) (départ et arrivée connus) sur ${plannedCount} prévue(s), `
             + `${partialNote ? `${partialNote} ` : ''}`
           : `${scheduledTripCount} départ(s) planifié(s), `)
           + (canOpen ? 'ouvrir le panneau des courses' : 'aucune course à détailler')}
