@@ -7,6 +7,7 @@ import {
 } from '@/lib/delays';
 import { addDays } from '@/lib/period';
 import type { HourlyStat } from '@/types';
+import AlertBadge, { alertKeys, collectAlerts } from './AlertBadge';
 import CollectionGapBadge from './CollectionGapBadge';
 import HoverPopover from './HoverPopover';
 import HourlyBar from './HourlyBar';
@@ -81,6 +82,29 @@ function groupByDateAndHour(stats: HourlyStat[]): Map<string, HourlyStat[]> {
   return byDateAndHour;
 }
 
+/**
+ * Alertes actives à toutes les heures de la journée qui ont des données : signalées une
+ * fois dans l'en-tête du jour plutôt que répétées à chaque créneau.
+ */
+function buildDayAlertKeys(
+  dates: string[],
+  statsByDateAndHour: Map<string, HourlyStat[]>,
+): Map<string, Set<string>> {
+  const dayAlertKeys = new Map<string, Set<string>>();
+  for (const date of dates) {
+    const hourKeys: Set<string>[] = [];
+    for (let hour = 0; hour < 24; hour += 1) {
+      const hourStats = statsByDateAndHour.get(`${date}:${hour}`);
+      if (hourStats) hourKeys.push(alertKeys(hourStats));
+    }
+    const [first, ...others] = hourKeys;
+    dayAlertKeys.set(date, new Set(
+      [...(first ?? [])].filter((key) => others.every((keys) => keys.has(key))),
+    ));
+  }
+  return dayAlertKeys;
+}
+
 /** Ponctualité de chaque journée (pastille de l'en-tête), hors heures de coupure. */
 function buildDailySummaries(
   stats: HourlyStat[],
@@ -144,6 +168,7 @@ export default function HourlyGrid({
   const chronologicalDates = [...dates].reverse();
   const statsByDateAndHour = groupByDateAndHour(stats);
   const dailySummaries = buildDailySummaries(stats, dates, statsByDateAndHour);
+  const dayAlertKeys = buildDayAlertKeys(dates, statsByDateAndHour);
 
   // Comparaison : date affichée → date décalée, mêmes calculs sur l'autre période.
   const comparing = Boolean(compareStats) && compareOffsetDays !== 0;
@@ -153,6 +178,7 @@ export default function HourlyGrid({
   const comparedSummaries = buildDailySummaries(
     comparedStats, dates.map(comparedDate), comparedByDateAndHour,
   );
+  const comparedDayAlertKeys = buildDayAlertKeys(dates.map(comparedDate), comparedByDateAndHour);
 
   // Même échelle de largeur pour les deux périodes : les volumes se comparent.
   const maxTrips = Math.max(
@@ -179,6 +205,7 @@ export default function HourlyGrid({
         tooltipsEnabled={tooltipsEnabled}
         onOpenTrips={onOpenTrips}
         compared={compared}
+        dayAlertKeys={(compared ? comparedDayAlertKeys : dayAlertKeys).get(date)}
       />
     ) : (
       <span
@@ -218,6 +245,7 @@ export default function HourlyGrid({
     const summary = (compared ? comparedSummaries : dailySummaries).get(date);
     const sourceStats = compared ? comparedStats : stats;
     if (!summary) return null;
+    const dayStats = sourceStats.filter((stat) => stat.service_date === date);
 
     const dayDetail = summary.onTimePercentage === null
       ? 'Aucune arrivée estimée ce jour-là'
@@ -297,10 +325,13 @@ export default function HourlyGrid({
           // Même bouton « pause » que dans la grille, avec le détail des coupures au survol.
           // preventDefault : sur mobile, le clic ne replie pas la journée (<summary>).
           <span className="day-collection-gap" onClick={(event) => event.preventDefault()}>
-            <CollectionGapBadge
-              stats={sourceStats.filter((stat) => stat.service_date === date)}
-              tooltipsEnabled={tooltipsEnabled}
-            />
+            <CollectionGapBadge stats={dayStats} tooltipsEnabled={tooltipsEnabled} />
+          </span>
+        ) : null}
+        {/* Toutes les alertes du jour ; les créneaux ne répètent pas celles de toute la journée. */}
+        {collectAlerts(dayStats).count > 0 ? (
+          <span className="day-alert" onClick={(event) => event.preventDefault()}>
+            <AlertBadge stats={dayStats} tooltipsEnabled={tooltipsEnabled} scope="de la journée" />
           </span>
         ) : null}
       </>

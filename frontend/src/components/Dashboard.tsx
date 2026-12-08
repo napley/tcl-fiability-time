@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import HourlyGrid from './HourlyGrid';
 import DayPanel, { type DayPanelTarget } from './DayPanel';
 import TripsPanel, { type TripsPanelTarget } from './TripsPanel';
@@ -39,6 +39,37 @@ const ORANGE_PERCENT = Math.round(DAY_ON_TIME_ORANGE_MIN * 100);
 interface LinesResponse {
   lines?: LineOption[];
   error?: string;
+}
+
+const COARSE_POINTER = '(pointer: coarse)';
+
+function subscribeCoarsePointer(onChange: () => void) {
+  const query = window.matchMedia(COARSE_POINTER);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+
+/**
+ * Écran tactile : la date de fin utilise le sélecteur natif du téléphone (roue iOS,
+ * calendrier Android) plutôt que le calendrier maison. Faux au rendu serveur.
+ */
+function useCoarsePointer(): boolean {
+  return useSyncExternalStore(
+    subscribeCoarsePointer,
+    () => window.matchMedia(COARSE_POINTER).matches,
+    () => false,
+  );
+}
+
+/**
+ * Date de fin saisie dans le sélecteur natif, ramenée dans la période autorisée : iOS
+ * n'applique pas toujours `min` et `max`.
+ */
+function clampEndDate(value: string, startDate: string): string {
+  if (!value || !startDate) return value;
+  if (value < startDate) return startDate;
+  const maxEnd = maxPeriodEnd(startDate);
+  return value > maxEnd ? maxEnd : value;
 }
 
 function getInitialUrlParameter(name: string) {
@@ -97,6 +128,8 @@ export default function Dashboard() {
   const [lineSelectorOpen, setLineSelectorOpen] = useState(false);
   const [nativeFilterOpen, setNativeFilterOpen] = useState(false);
   const [endDatePickerOpen, setEndDatePickerOpen] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);
+  const coarsePointer = useCoarsePointer();
   const [stats, setStats] = useState<HourlyStat[]>([]);
   // Comparaison : chaque date affichée face à la date décalée de compareOffset jours (0 : aucune).
   const [compareOffset, setCompareOffset] = useState(0);
@@ -279,7 +312,6 @@ export default function Dashboard() {
     ? lineStats.filter((stat) => stat.direction_id === selectedDirection)
     : lineStats;
   const showLineInvite = !loadingLines && !error && lines.length > 0 && !selectedLine;
-  const alertCount = visibleStats.filter((stat) => stat.has_alert || stat.alerts?.length > 0).length;
   const visibleCompareStats = comparing && compareStats
     ? compareStats.filter((stat) => !selectedDirection || stat.direction_id === selectedDirection)
     : null;
@@ -367,13 +399,31 @@ export default function Dashboard() {
                   setDateTo(maxPeriodEnd(startDate));
                 }
                 setNativeFilterOpen(false);
-                setEndDatePickerOpen(Boolean(startDate));
+                // Calendrier maison seulement : le sélecteur natif ne s'ouvre pas sans geste.
+                setEndDatePickerOpen(Boolean(startDate) && !coarsePointer);
               }}
               aria-label="Date de début de la période"
               title="Date de début"
               disabled={loadingLines}
             />
             <span className="filter-separator" aria-hidden="true">→</span>
+            {coarsePointer ? (
+              <input
+                type="date"
+                value={dateTo}
+                min={dateFrom || undefined}
+                max={dateFrom ? maxPeriodEnd(dateFrom) : undefined}
+                onFocus={() => setNativeFilterOpen(true)}
+                onBlur={() => setNativeFilterOpen(false)}
+                onChange={(event) => {
+                  setDateTo(clampEndDate(event.target.value, dateFrom));
+                  setNativeFilterOpen(false);
+                }}
+                aria-label="Date de fin de la période"
+                title="Date de fin"
+                disabled={loadingLines}
+              />
+            ) : (
             <EndDatePicker
               key={dateFrom}
               value={dateTo}
@@ -384,6 +434,7 @@ export default function Dashboard() {
               onChange={setDateTo}
               onOpenChange={setEndDatePickerOpen}
             />
+            )}
           </div>
         </div>
         <div className="filter compare-filter" role="group" aria-labelledby="compare-label" aria-describedby="compare-help">
@@ -432,9 +483,7 @@ export default function Dashboard() {
         </div>
         <div className="filter-hints">
           <span id="period-help">
-            Période : {MAX_PERIOD_DAYS} jours au maximum, bornes incluses ; une seule date donne
-            {' '}{MAX_PERIOD_DAYS} jours à partir d’elle (ou jusqu’à elle) ; sans date, les
-            {' '}{MAX_PERIOD_DAYS} dernières dates.
+            Période : {MAX_PERIOD_DAYS} jours au plus ; sans date, les {MAX_PERIOD_DAYS} dernières.
           </span>
           <span id="compare-help">
             {comparing
@@ -443,7 +492,7 @@ export default function Dashboard() {
                 + (compareOffset % 7 !== 0
                   ? ` Décalage de ${-compareOffset} jours : les jours de la semaine ne correspondent pas.`
                   : '')
-              : 'Comparaison : chaque jour affiché face au même jour d’une autre période.'}
+              : 'Comparaison : chaque jour face au même jour d’une autre période.'}
           </span>
         </div>
       </div>
@@ -464,7 +513,17 @@ export default function Dashboard() {
         </div>
       ) : null}
 
-      <section className="legend" aria-label="Légende">
+      {/* Sur mobile, légende repliée derrière ce bouton (CSS) ; toujours visible au-delà. */}
+      <button
+        type="button"
+        className="legend-toggle"
+        aria-expanded={legendOpen}
+        aria-controls="dashboard-legend"
+        onClick={() => setLegendOpen((open) => !open)}
+      >
+        Légende
+      </button>
+      <section id="dashboard-legend" className={`legend${legendOpen ? ' is-open' : ''}`} aria-label="Légende">
         <div className="legend-group">
           <h2 className="legend-title">Créneaux · retard médian à l’arrivée</h2>
           <ul className="legend-items">
@@ -516,7 +575,7 @@ export default function Dashboard() {
             </li>
             <li className="legend-item">
               <span className="legend-icon" aria-hidden="true">{'\u26A0\uFE0F'}</span>
-              Alerte trafic ({alertCount} créneau{alertCount > 1 ? 'x' : ''})
+              Alerte trafic
             </li>
             {comparing ? (
               <li className="legend-item" title="Même heure de la période de comparaison, sous la barre de la date affichée">

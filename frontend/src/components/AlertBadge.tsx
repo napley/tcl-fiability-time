@@ -12,6 +12,10 @@ import type { HourlyStat, ServiceAlert } from '@/types';
 interface AlertBadgeProps {
   stats: HourlyStat[];
   tooltipsEnabled: boolean;
+  /** Clés (`alertKeys`) des alertes à ne pas compter : celles déjà signalées sur la journée. */
+  excludeKeys?: ReadonlySet<string>;
+  /** Portée affichée dans le popover (« du créneau », « de la journée »). */
+  scope?: string;
 }
 
 /**
@@ -23,17 +27,28 @@ function alertContentKey(alert: ServiceAlert): string {
   return JSON.stringify([alert.title, alert.cause, alert.severity, alert.starts_at, alert.ends_at]);
 }
 
-/** Alertes distinctes des statistiques, et libellés seuls des alertes sans détail. */
-export function collectAlerts(stats: HourlyStat[]) {
+const fallbackKey = (label: string) => `label:${label}`;
+
+/**
+ * Alertes distinctes des statistiques, et libellés seuls des alertes sans détail, sauf
+ * celles dont la clé est dans `excludeKeys`.
+ */
+export function collectAlerts(stats: HourlyStat[], excludeKeys?: ReadonlySet<string>) {
   const alerts = [...new Map(
     stats.flatMap((stat) => stat.alerts ?? []).map((alert) => [alertContentKey(alert), alert]),
-  ).values()];
+  ).entries()].filter(([key]) => !excludeKeys?.has(key)).map(([, alert]) => alert);
   const fallbackLabels = [...new Set(
     stats
       .filter((stat) => stat.has_alert && stat.alert_label && (stat.alerts?.length ?? 0) === 0)
       .map((stat) => stat.alert_label),
-  )];
+  )].filter((label) => !excludeKeys?.has(fallbackKey(label)));
   return { alerts, fallbackLabels, count: alerts.length + fallbackLabels.length };
+}
+
+/** Clés des alertes d'un créneau (contenu, ou libellé seul), pour les comparer entre créneaux. */
+export function alertKeys(stats: HourlyStat[]): Set<string> {
+  const { alerts, fallbackLabels } = collectAlerts(stats);
+  return new Set([...alerts.map(alertContentKey), ...fallbackLabels.map(fallbackKey)]);
 }
 
 function renderAlert(alert: ServiceAlert, compact: boolean) {
@@ -65,8 +80,12 @@ function renderAlert(alert: ServiceAlert, compact: boolean) {
  * Liste des alertes : popover du badge ⚠️ (`compact`, message coupé à trois lignes)
  * et panneaux latéraux (message complet).
  */
-export function AlertList({ stats, compact = false }: { stats: HourlyStat[]; compact?: boolean }) {
-  const { alerts, fallbackLabels } = collectAlerts(stats);
+export function AlertList({ stats, compact = false, excludeKeys }: {
+  stats: HourlyStat[];
+  compact?: boolean;
+  excludeKeys?: ReadonlySet<string>;
+}) {
+  const { alerts, fallbackLabels } = collectAlerts(stats, excludeKeys);
   return (
     <div className="hour-tooltip-alerts alert-tooltip-alerts">
       {alerts.map((alert) => renderAlert(alert, compact))}
@@ -79,8 +98,10 @@ export function AlertList({ stats, compact = false }: { stats: HourlyStat[]; com
   );
 }
 
-export default function AlertBadge({ stats, tooltipsEnabled }: AlertBadgeProps) {
-  const alertCount = collectAlerts(stats).count;
+export default function AlertBadge({
+  stats, tooltipsEnabled, excludeKeys, scope = 'du créneau',
+}: AlertBadgeProps) {
+  const alertCount = collectAlerts(stats, excludeKeys).count;
 
   if (alertCount === 0) {
     return null;
@@ -96,11 +117,11 @@ export default function AlertBadge({ stats, tooltipsEnabled }: AlertBadgeProps) 
     >
       <div className="hour-tooltip-heading">
         <div>
-          <span className="hour-tooltip-kicker">Alertes du créneau</span>
+          <span className="hour-tooltip-kicker">Alertes {scope}</span>
           <strong>{alertCount} alerte(s)</strong>
         </div>
       </div>
-      <AlertList stats={stats} compact />
+      <AlertList stats={stats} compact excludeKeys={excludeKeys} />
     </HoverPopover>
   );
 }

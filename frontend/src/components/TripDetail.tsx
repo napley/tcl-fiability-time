@@ -8,14 +8,27 @@ import {
 } from '@/lib/journeys';
 import type { TripJourney } from '@/types';
 
-/** Détail complet d'une course : horaires prévus et estimés, arrêts de mesure, durées. */
+/**
+ * Détail complet d'une course : horaires prévus et estimés, arrêts de mesure, durées.
+ * Titre lisible (heure de départ prévue et terminus), identifiant GTFS en petit dessous ;
+ * sans aucune estimation, seule la durée prévue est affichée (les autres valeurs seraient vides).
+ */
 export default function TripDetail({ journey }: { journey: TripJourney }) {
+  const hasEstimate = journey.effective_departure_time_sec !== null
+    || journey.effective_arrival_time_sec !== null
+    || journey.duration_delta_sec !== null
+    || journey.end_delay_sec !== null;
   return (
     <div className="hour-tooltip-journey">
       <div className="hour-tooltip-journey-heading">
-        <strong>{journey.vehicle_label}</strong>
+        <strong>
+          Course de {formatJourneyTime(journey.scheduled_departure_time_sec)} → {journey.direction_id}
+        </strong>
         <span>{journeyDataStatus(journey)}</span>
       </div>
+      <span className="hour-tooltip-journey-id" title="Identifiant de la course dans le GTFS">
+        {journey.vehicle_label}
+      </span>
       {!journey.is_observed ? (
         <span className="hour-tooltip-no-observations">Course absente du flux temps réel collecté.</span>
       ) : null}
@@ -26,13 +39,9 @@ export default function TripDetail({ journey }: { journey: TripJourney }) {
           exclue des couleurs et des pourcentages.
         </span>
       ) : null}
-      <div className="hour-tooltip-journey-direction">
-        <span>Terminus</span>
-        <strong>{journey.direction_id}</strong>
-      </div>
       <div className="hour-tooltip-journey-times" role="table" aria-label="Horaires prévus et estimés">
         <div className="hour-tooltip-time-header" role="row">
-          <span role="columnheader">Trajet</span>
+          <span role="columnheader">Étape</span>
           <span role="columnheader">Heure prévue</span>
           <span role="columnheader">Heure estimée</span>
         </div>
@@ -64,6 +73,8 @@ export default function TripDetail({ journey }: { journey: TripJourney }) {
           <span>Durée prévue</span>
           <strong>{formatDuration(journey.scheduled_duration_sec)}</strong>
         </div>
+        {hasEstimate ? (
+        <>
         <div className="hour-tooltip-metric">
           <span>Durée totale estimée</span>
           <strong className={`hour-tooltip-delta${getDifferenceClass(journey.duration_delta_sec)}`}>
@@ -82,6 +93,8 @@ export default function TripDetail({ journey }: { journey: TripJourney }) {
             {formatDurationDelta(journey.end_delay_sec)}
           </strong>
         </div>
+        </>
+        ) : null}
       </div>
     </div>
   );

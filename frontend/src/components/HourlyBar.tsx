@@ -23,6 +23,8 @@ interface HourlyBarProps {
   onOpenTrips?: (target: TripsPanelTarget) => void;
   /** Barre de la période de comparaison : plus pâle et plus fine, sous celle de la date affichée. */
   compared?: boolean;
+  /** Alertes actives toute la journée, signalées dans l'en-tête du jour : pas répétées ici. */
+  dayAlertKeys?: ReadonlySet<string>;
 }
 
 /** Largeur minimale d'une barre : assez pour que sa couleur (le retard) reste visible. */
@@ -43,6 +45,7 @@ const LABEL_INSIDE_PADDING_PX = 2;
  */
 export default function HourlyBar({
   lineId, serviceDate, hour, stats, maxTrips, tooltipsEnabled, onOpenTrips, compared = false,
+  dayAlertKeys,
 }: HourlyBarProps) {
   const tripCount = stats.reduce((total, stat) => total + Number(stat.trip_count), 0);
   const scheduledTripCount = stats.reduce(
@@ -122,7 +125,7 @@ export default function HourlyBar({
       </button>
       <div className="hour-profile-indicators">
         <CollectionGapBadge stats={stats} tooltipsEnabled={tooltipsEnabled} />
-        <AlertBadge stats={stats} tooltipsEnabled={tooltipsEnabled} />
+        <AlertBadge stats={stats} tooltipsEnabled={tooltipsEnabled} excludeKeys={dayAlertKeys} />
       </div>
     </div>
   );

@@ -80,11 +80,14 @@ export default function DayPanel({ lineId, serviceDate, stats, summary, onClose 
       )}
       onClose={onClose}
     >
-      <p className="trips-panel-note">
-        Une ligne par heure de départ : à l’heure = arrivée estimée à ±5 min, parmi les arrivées
-        estimées. ⏸ heure touchée par une coupure de collecte (exclue du pourcentage du jour).
-        Cliquez une heure pour ses courses.
-      </p>
+      <details className="panel-disclosure">
+        <summary>Aide</summary>
+        <p className="trips-panel-note">
+          Une ligne par heure de départ : à l’heure = arrivée estimée à ±5 min, parmi les arrivées
+          estimées. ⏸ heure touchée par une coupure de collecte (exclue du pourcentage du jour).
+          Cliquez une heure pour ses courses.
+        </p>
+      </details>
       <PanelNotices stats={stats} scope="cette journée" />
       <table className="day-table">
         <thead>
