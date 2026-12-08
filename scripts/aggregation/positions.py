@@ -28,7 +28,12 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from scripts.aggregation.constants import PARIS_TIMEZONE
-from scripts.aggregation.service_dates import normalize_gtfs_trip_id, service_date_for_departure
+from scripts.aggregation.journeys import trip_stop_schedule
+from scripts.aggregation.service_dates import (
+    gtfs_calendar_date_for_service_date,
+    normalize_gtfs_trip_id,
+    service_date_for_departure,
+)
 
 DEPARTURE_RADIUS_M = 250
 STOP_RADIUS_M = 80
@@ -253,3 +258,38 @@ def track_points(track: array) -> list[tuple[datetime, Point]]:
         (_EPOCH + timedelta(seconds=track[index]), (track[index + 1], track[index + 2]))
         for index in range(0, len(track), 3)
     )
+
+
+def stop_coordinates(gtfs: dict) -> dict[str, Point]:
+    """Coordonnées des arrêts du GTFS qui en ont (`stop_lat`, `stop_lon`)."""
+    return {
+        stop_id: (stop["stop_lat"], stop["stop_lon"])
+        for stop_id, stop in gtfs.get("stops", {}).items()
+        if "stop_lat" in stop and "stop_lon" in stop
+    }
+
+
+def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: date) -> tuple[dict, dict]:
+    """Départs et arrivées mesurés des courses d'une date de service.
+
+    Renvoie `(mesures, compteurs)` : `mesures[trip_id]` = résultat de `measured_endpoints`
+    pour les courses qui ont au moins une extrémité mesurée ; `compteurs` donne le nombre
+    de départs et d'arrivées mesurés et écartés par les garde-fous (résumé du pipeline).
+    """
+    coordinates = stop_coordinates(gtfs)
+    schedules = gtfs.get("trip_schedules", {})
+    measured: dict[str, dict] = {}
+    counts = {"departs": 0, "arrivees": 0, "ecartes": 0}
+    for trip_id, track in tracks.items():
+        schedule = schedules.get(trip_id)
+        if schedule is None or schedule.get("departure_time_sec") is None:
+            continue
+        calendar_day = gtfs_calendar_date_for_service_date(service_date.isoformat(), schedule["departure_time_sec"])
+        result = measured_endpoints(track_points(track), trip_stop_schedule(gtfs, schedule), coordinates, calendar_day)
+        counts["ecartes"] += len(result["rejected"])
+        if result["start_delay_sec"] is None and result["end_delay_sec"] is None:
+            continue
+        counts["departs"] += result["start_delay_sec"] is not None
+        counts["arrivees"] += result["end_delay_sec"] is not None
+        measured[trip_id] = result
+    return measured, counts

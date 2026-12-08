@@ -1,0 +1,119 @@
+"""Fiches hybrides (V2) : départ et arrivée mesurés par GPS, estimations `E` à défaut."""
+
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from scripts.aggregation.hourly import aggregate_by_hour
+
+DAY = "2026-12-04"
+# Course prévue (départ, heure) → 30 min de trajet, du premier arrêt « start » au terminus « end ».
+TRIPS = {"mesuree": 8, "mixte": 9, "estimee": 10, "gps_seule": 11, "suspecte": 12}
+
+
+def gtfs() -> dict:
+    return {
+        "trip_schedules": {
+            trip_id: {
+                "trip_id": trip_id, "route_id": "route-t1", "service_id": "vendredi", "direction_id": "0",
+                "first_stop_id": "start", "last_stop_id": "end",
+                "departure_time_sec": hour * 3600, "arrival_time_sec": hour * 3600 + 1800,
+                "scheduled_duration_sec": 1800,
+            }
+            for trip_id, hour in TRIPS.items()
+        },
+        "routes": {"route-t1": {"route_short_name": "T1"}},
+        "stops": {"end": {"stop_name": "Terminus"}},
+        "calendar": [],
+        "calendar_dates": [{"service_id": "vendredi", "date": "20261204", "exception_type": "1"}],
+    }
+
+
+def estimate(trip_id: str, stop_id: str, announced: datetime) -> dict:
+    """Passage `E` au format réel, observé une minute avant l'heure annoncée (heure de Paris = UTC+1)."""
+    observed = announced - timedelta(minutes=1)
+    return {
+        "ligne": "T1", "direction": "Terminus", "coursetheorique": trip_id, "id": stop_id,
+        "heurepassage": announced.strftime("%Y-%m-%d %H:%M:%S"), "delaipassage": "Proche", "type": "E",
+        "_snapshot_time": (observed - timedelta(hours=1)).replace(tzinfo=timezone.utc),
+        "last_update_fme": observed.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+def at(hour: int, minute: int) -> datetime:
+    return datetime(2026, 12, 4, hour, minute)
+
+
+# Le flux annonce le départ à l'heure prévue (biais constaté le 08/12/2026) et l'arrivée en retard.
+PASSAGES = [
+    estimate("mesuree", "start", at(8, 0)), estimate("mesuree", "end", at(8, 33)),
+    estimate("mixte", "start", at(9, 0)), estimate("mixte", "end", at(9, 34)),
+    estimate("estimee", "start", at(10, 0)), estimate("estimee", "end", at(10, 31)),
+    # Annonce sous l'identifiant d'une autre course : 30 min d'avance au départ.
+    estimate("suspecte", "start", at(11, 30)), estimate("suspecte", "end", at(12, 32)),
+]
+MEASURED = {
+    (DAY, "mesuree"): {"start_delay_sec": 150, "end_delay_sec": 120, "rejected": []},
+    (DAY, "mixte"): {"start_delay_sec": 120, "end_delay_sec": None, "rejected": []},
+    (DAY, "gps_seule"): {"start_delay_sec": 60, "end_delay_sec": 90, "rejected": []},
+    (DAY, "suspecte"): {"start_delay_sec": 90, "end_delay_sec": 150, "rejected": []},
+}
+
+
+def journeys(measured=None) -> dict[str, dict]:
+    _, _, result = aggregate_by_hour(PASSAGES, gtfs=gtfs(), complete_service_dates=[DAY],
+                                     measured_endpoints=measured)
+    return {journey["trip_id"]: journey for journey in result}
+
+
+class MeasuredJourneyTests(unittest.TestCase):
+    def test_both_endpoints_measured_replace_the_estimates(self):
+        journey = journeys(MEASURED)["mesuree"]
+        self.assertEqual((journey["start_delay_sec"], journey["end_delay_sec"]), (150, 120))
+        self.assertEqual((journey["start_delay_source"], journey["end_delay_source"]), ("mesure", "mesure"))
+        self.assertEqual((journey["start_delay_estimate_sec"], journey["end_delay_estimate_sec"]), (0, 180))
+        self.assertEqual((journey["effective_duration_sec"], journey["duration_delta_sec"]), (1770, -30))
+        self.assertEqual((journey["start_delay_stop_id"], journey["end_delay_stop_id"]), ("start", "end"))
+        self.assertEqual(journey["end_delay_lead_sec"], 0)
+
+    def test_measured_departure_with_estimated_arrival(self):
+        journey = journeys(MEASURED)["mixte"]
+        self.assertEqual((journey["start_delay_sec"], journey["end_delay_sec"]), (120, 240))
+        self.assertEqual((journey["start_delay_source"], journey["end_delay_source"]), ("mesure", "estimation"))
+        self.assertEqual(journey["duration_delta_sec"], 120)
+
+    def test_without_measures_the_journeys_are_unchanged(self):
+        hybrid, v1 = journeys(MEASURED)["estimee"], journeys()["estimee"]
+        self.assertEqual(hybrid, v1)
+        self.assertEqual((v1["start_delay_sec"], v1["end_delay_sec"], v1["duration_delta_sec"]), (0, 60, 60))
+        self.assertEqual((v1["start_delay_source"], v1["end_delay_source"]), ("estimation", "estimation"))
+        self.assertEqual((v1["start_delay_estimate_sec"], v1["end_delay_estimate_sec"]), (0, 60))
+        # Sans aucune position : mêmes valeurs qu'en V1, et pas de mesure pour les autres courses.
+        self.assertEqual(journeys()["mesuree"]["start_delay_source"], "estimation")
+
+    def test_a_trip_seen_only_by_gps_becomes_observed(self):
+        self.assertFalse(journeys()["gps_seule"]["is_observed"])
+        journey = journeys(MEASURED)["gps_seule"]
+        self.assertTrue(journey["is_observed"])
+        self.assertEqual((journey["start_delay_sec"], journey["end_delay_sec"], journey["duration_delta_sec"]),
+                         (60, 90, 30))
+        self.assertEqual((journey["start_delay_estimate_sec"], journey["end_delay_estimate_sec"]), (None, None))
+
+    def test_suspect_rule_applies_to_estimates_only(self):
+        self.assertTrue(journeys()["suspecte"]["is_suspect"])
+        journey = journeys(MEASURED)["suspecte"]
+        self.assertFalse(journey["is_suspect"])
+        self.assertEqual(journey["start_delay_estimate_sec"], -30 * 60)  # l'annonce reste consultable
+        # Départ mesuré seul : l'arrivée reste une estimation, la règle s'applique toujours.
+        only_start = {(DAY, "suspecte"): {"start_delay_sec": 90, "end_delay_sec": None, "rejected": []}}
+        self.assertFalse(journeys(only_start)["suspecte"]["is_suspect"])
+
+    def test_hourly_stats_use_the_measured_values(self):
+        stats, _, _ = aggregate_by_hour(PASSAGES, gtfs=gtfs(), complete_service_dates=[DAY],
+                                        measured_endpoints=MEASURED)
+        by_hour = {stat["hour_slot"]: stat for stat in stats}
+        self.assertEqual(by_hour[8]["median_delay_sec"], 150)
+        self.assertEqual(by_hour[11]["estimated_trip_count"], 1)  # course vue par GPS seulement
+
+
+if __name__ == "__main__":
+    unittest.main()

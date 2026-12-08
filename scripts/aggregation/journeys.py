@@ -237,3 +237,47 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
         journey["direction_id"],
         journey["trip_id"],
     ))
+
+
+def apply_measured_endpoints(journeys: Iterable[dict], measured: dict[tuple[str, str], dict] | None) -> None:
+    """Départ et arrivée mesurés par la position des véhicules (V2), à la place des estimations.
+
+    `measured[(date de service, trip_id)]` : résultat de `positions.measured_endpoints`.
+    Pour chaque extrémité : la mesure si elle existe, sinon l'estimation `E` ; la source
+    (`mesure`, `estimation`, ou None sans valeur) et l'estimation sont gardées à côté
+    (`start_delay_estimate_sec`, `end_delay_estimate_sec`). Une course prévue mais absente
+    du flux des passages devient observée si elle a une mesure. La règle des annonces
+    incohérentes (`is_suspect`) ne porte que sur les estimations : la position d'un véhicule
+    ne dépend pas de l'identifiant annoncé. Modifie les fiches en place.
+    """
+    measured = measured or {}
+    for journey in journeys:
+        journey["start_delay_estimate_sec"] = journey["start_delay_sec"]
+        journey["end_delay_estimate_sec"] = journey["end_delay_sec"]
+        journey["start_delay_source"] = "estimation" if journey["start_delay_sec"] is not None else None
+        journey["end_delay_source"] = "estimation" if journey["end_delay_sec"] is not None else None
+        measure = measured.get((journey["service_date"], journey["trip_id"]))
+        if not measure:
+            continue
+        if measure.get("start_delay_sec") is not None:
+            journey["start_delay_sec"] = measure["start_delay_sec"]
+            journey["start_delay_source"] = "mesure"
+            journey["start_delay_stop_id"] = journey["start_stop_id"]
+        if measure.get("end_delay_sec") is not None:
+            journey["end_delay_sec"] = measure["end_delay_sec"]
+            journey["end_delay_source"] = "mesure"
+            journey["end_delay_stop_id"] = journey["end_stop_id"]
+            journey["end_delay_lead_sec"] = 0
+        journey["is_observed"] = True
+        journey["is_suspect"] = any(
+            journey[f"{side}_delay_source"] == "estimation"
+            and journey[f"{side}_delay_sec"] < IMPLAUSIBLE_EARLY_SEC
+            for side in ("start", "end")
+        )
+        journey["effective_duration_sec"] = journey["duration_delta_sec"] = None
+        planned = journey["scheduled_duration_sec"]
+        if planned is not None and journey["start_delay_sec"] is not None and journey["end_delay_sec"] is not None:
+            effective = planned + journey["end_delay_sec"] - journey["start_delay_sec"]
+            if effective >= 0:
+                journey["effective_duration_sec"] = effective
+                journey["duration_delta_sec"] = effective - planned

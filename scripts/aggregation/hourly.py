@@ -8,7 +8,7 @@ from datetime import date, datetime, time as datetime_time
 from scripts.alerts_loader import alert_key, check_alert_overlap
 from scripts.gtfs_loader import get_active_service_ids
 from scripts.aggregation.constants import ON_TIME_DEPARTURE_MAX_DELAY_SEC
-from scripts.aggregation.journeys import aggregate_trip_journeys
+from scripts.aggregation.journeys import aggregate_trip_journeys, apply_measured_endpoints
 from scripts.aggregation.observations import parse_passage_datetime, parse_waiting_time
 from scripts.aggregation.service_dates import (
     gtfs_calendar_date_for_service_date,
@@ -53,6 +53,7 @@ def aggregate_by_hour(
     raw_passages_count: int | None = None,
     already_deduplicated: bool = False,
     complete_service_dates: Iterable[str] | None = None,
+    measured_endpoints: dict[tuple[str, str], dict] | None = None,
 ) -> tuple[list[dict], dict, list[dict]]:
     """
     Agrège les passages par (ligne, direction, heure de départ théorique).
@@ -60,6 +61,9 @@ def aggregate_by_hour(
     Toutes les observations d'une course sont regroupées dans son créneau de départ
     GTFS. Sans correspondance GTFS, l'heure de la première observation est utilisée
     comme approximation, une seule fois par course.
+
+    `measured_endpoints[(date de service, trip_id)]` : départ et arrivée mesurés par la
+    position des véhicules (V2, voir journeys.apply_measured_endpoints).
 
     Retourne les statistiques horaires, les compteurs de parsing et les fiches par course.
     """
@@ -350,6 +354,7 @@ def aggregate_by_hour(
         ):
             scheduled_journey[field] = journey[field]
         scheduled_journey["is_observed"] = True
+    apply_measured_endpoints(trip_journeys_by_key.values(), measured_endpoints)
     trip_journeys = sorted(trip_journeys_by_key.values(), key=lambda journey: (
         journey["service_date"],
         journey["line_id"],

@@ -8,6 +8,7 @@ from pathlib import Path
 from scripts.alerts_loader import extract_service_alerts
 from scripts.collection_gaps import detect_capture_gaps, detect_collection_incidents
 from scripts.aggregation.hourly import aggregate_by_hour, annotate_stats_with_alerts
+from scripts.aggregation.positions import measure_service_date
 from scripts.aggregation.reporting import display_service_date_summary
 from scripts.aggregation.service_dates import (
     capture_time_in_paris,
@@ -137,8 +138,16 @@ def aggregate_and_import_by_service_date(
             vehicle_tracks = (
                 vehicle_tracks_for(date.fromisoformat(service_date)) if vehicle_tracks_for else {}
             )
+            measured, measure_counts = measure_service_date(
+                vehicle_tracks, gtfs, date.fromisoformat(service_date)
+            )
             if vehicle_tracks_for:
-                print(f"  Positions des véhicules : {len(vehicle_tracks)} course(s) suivie(s) par GPS")
+                print(
+                    f"  Positions des véhicules : {len(vehicle_tracks)} course(s) suivie(s) par GPS, "
+                    f"{measure_counts['departs']} départ(s) et {measure_counts['arrivees']} arrivée(s) "
+                    f"mesurés, {measure_counts['ecartes']} mesure(s) écartée(s) par les garde-fous"
+                )
+            del vehicle_tracks
             bucket.flush()
             store = DeduplicatedPassageStore(bucket.connection, bucket.raw_passages_count)
             stats_list, parsing_stats, trip_journeys = aggregate_by_hour(
@@ -149,6 +158,7 @@ def aggregate_and_import_by_service_date(
                 already_deduplicated=True,
                 # Date close : toutes les courses prévues, même des lignes jamais vues.
                 complete_service_dates=[service_date],
+                measured_endpoints={(service_date, trip_id): value for trip_id, value in measured.items()},
             )
             if not stats_list:
                 print(f"⚠ Aucune statistique exploitable pour le {service_date}; lot non importé")

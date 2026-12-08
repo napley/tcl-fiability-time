@@ -1,4 +1,5 @@
 import io
+from array import array
 import json
 import lzma
 import tarfile
@@ -14,6 +15,7 @@ from scripts.aggregation.positions import (
     gps_passage,
     iter_vehicle_documents,
     load_vehicle_tracks,
+    measure_service_date,
     measured_endpoints,
     track_points,
     vehicle_positions,
@@ -202,6 +204,30 @@ class MeasuredEndpointsTests(unittest.TestCase):
         result = measured_endpoints(early, self.STOPS, STOPS, DAY)
         self.assertEqual((result["start_delay_sec"], result["end_delay_sec"], result["rejected"]),
                          (None, 90, ["depart"]))
+
+    def test_a_whole_service_date_is_measured_with_counts(self):
+        gtfs = {
+            "trip_schedules": {
+                "mesuree": {"trip_id": "mesuree", "departure_time_sec": 28800, "arrival_time_sec": 29040,
+                            "first_stop_id": "s1", "last_stop_id": "s3"},
+                "trop_tard": {"trip_id": "trop_tard", "departure_time_sec": 28800, "arrival_time_sec": 29040,
+                              "first_stop_id": "s1", "last_stop_id": "s3"},
+            },
+            "stops": {stop_id: {"stop_name": stop_id, "stop_lat": lat, "stop_lon": lon}
+                      for stop_id, (lat, lon) in STOPS.items()},
+        }
+
+        def flat(track):
+            epoch = datetime(1970, 1, 1)
+            return array("d", [v for moment, (lat, lon) in track
+                               for v in ((moment - epoch).total_seconds(), lat, lon)])
+
+        late = [(moment + timedelta(hours=2), point) for moment, point in self.TRACK]
+        measured, counts = measure_service_date(
+            {"mesuree": flat(self.TRACK), "trop_tard": flat(late), "inconnue": flat(self.TRACK)}, gtfs, DAY)
+
+        self.assertEqual(measured, {"mesuree": {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": []}})
+        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "ecartes": 2})
 
     def test_departure_after_arrival_rejects_both(self):
         # Véhicule affiché sous cette course en finissant la précédente : il entre dans le
