@@ -213,7 +213,7 @@ Fichiers lus par `scripts/gtfs_loader.py` : `trips.txt`, `stop_times.txt`, `rout
 
 ## 4. Tracés des lignes — WFS
 
-**Pagination** : le GeoServer de Grand Lyon ne renvoie que 1 000 objets par réponse ; sans pagination, des lignes entières manquent (15, 52, 89, C5, C7, C12… d'après Lyon Pocket, `CLAUDE.md` et `coupures/README.md`). Le tracé de RX en est absent, bien que la ligne circule dans le flux SIRI.
+**Pagination** (revérifié le 08/12/2026 : avec `count=2000`, les 1 744 tracés de bus arrivent en une réponse, et `startIndex` avec `sortBy=gid` pagine correctement ; `resultType=hits` donne le total sans les données) : sans `count`, le GeoServer de Grand Lyon ne renvoyait que 1 000 objets par réponse ; sans pagination, des lignes entières manquent (15, 52, 89, C5, C7, C12… d'après Lyon Pocket, `CLAUDE.md` et `coupures/README.md`). Le tracé de RX en est absent, bien que la ligne circule dans le flux SIRI.
 
 Jeu « Réseau transport commun lyonnais » : <https://data.grandlyon.com/portail/fr/jeux-de-donnees/reseau-transport-commun-lyonnais/info>. Constaté le 02/12/2026 : service WFS GeoServer **accessible sans authentification**, réponse GeoJSON en WGS84 (longitude, latitude).
 
@@ -261,7 +261,8 @@ Une entité = un tracé (variante et sens) d'une ligne, géométrie `MultiLineSt
 
 Limites et points à vérifier :
 
-- **Pas d'historique** : le flux ne publie que la version en vigueur (`nom_version`). Pour des dates passées, il faudrait archiver une copie, comme pour le GTFS.
+- **Pas d'historique** : le flux ne publie que la version en vigueur (`nom_version`). Pour des dates passées, il faudrait archiver une copie, comme pour le GTFS. Le portail indique une modification le 06/12/2026 et tous les tracés portent `last_update` du 08/12/2026 : mise à jour au moins hebdomadaire. Le 08/12, `nom_version` est vide pour 888 des 1 744 tracés (« Semaine 49 - 2026 V2 » pour 699, « Semaine 49 - 2026 » pour 133) : ne pas s'en servir comme clé de version.
+- **« API WS » du portail** (JSON, CSV, même jeu « Lignes de bus ») : adresse non trouvée le 08/12/2026 (`/fr/datapusher/ws/rdata/tcl_sytral.tcllignebus_2_0_0/all.json` répond « table non trouvée ») ; à relever sur la page du jeu. Le WFS suffit pour les géométries.
 - **Référentiels d'arrêts** (vérifié le 02/12/2026 avec le GTFS du 01/12/2026 et une capture du flux) :
   - les 5 391 arrêts d'une capture des passages (`id`, `idtarretdestination`) sont tous des `stop_id` du GTFS et des `id` de la couche `tclarret` ; 9 752 des 9 753 arrêts de `tclarret` sont dans le GTFS ;
   - en revanche, seuls 85 des 453 identifiants `origine` / `destination` des tracés de bus sont des `stop_id` du GTFS, et aucun n'est un `parent_station`. Exemple : le tracé `32B-2` finit à `20091` « Mermoz - Pinel », alors que cet arrêt porte les `stop_id` `10185`, `10188`, `11231`, `11292` dans le GTFS. Les 85 correspondances sont probablement fortuites : ne pas joindre sur ces champs ;
@@ -342,7 +343,8 @@ Perturbations au format SIRI, équivalent supposé de `tclalertetrafic_2` ; non 
 
 - même contenu que le GTFS officiel pour les courses : 170 312 `trip_id` identiques, `feed_info.txt` 01/12/2026 → 31/03/2027 ;
 - en plus : `shapes.txt` (41 Mo, `shape_id` renseigné pour toutes les courses) et `attributions.txt` (« OpenStreetMap contributors » : tracés calculés sur OpenStreetMap, licence ODbL) ;
-- pas d’historique : il suit la version courante du GTFS officiel.
+- pas d’historique : il suit la version courante du GTFS officiel. Revérifié le 08/12/2026 : version du 07/12/2026 au 06/04/2027 générée le 08/12 à 05:27 (moins d’un jour après la version officielle), 159 495 courses comme la version officielle du 07/12, `shape_id` renseigné partout ;
+- **qualité des tracés** (08/12/2026, un tracé par variante des lignes T1, T4, C1, C13, 38, 86, 115, soit 40 tracés et 894 arrêts) : distance d’un arrêt à son tracé médiane 2 à 4 m, P95 4 à 15 m, 2 arrêts seulement au-delà de 50 m (70 m sur T1 et T4) ; arrêts toujours dans l’ordre le long du tracé (projection en avançant, boucles comprises) ; 100 à 370 points par tracé. Le découpage par arrêt du plan V4 est donc réaliste.
 
 Source non officielle : à réserver à l’affichage des tracés (V4, voir `ROADMAP.md`), archivée localement, jamais pour les calculs.
 

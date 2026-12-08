@@ -20,7 +20,7 @@ Ce plan se suit étape par étape. Chaque étape est **petite, testable et commi
 
 ## 2. Décisions
 
-1. **Tracé** : `shapes.txt` du GTFS enrichi de bus-tracker.fr (`https://gtfs.bus-tracker.fr/tcl.zip`, mêmes `trip_id` que le GTFS officiel, un tracé par course calculé sur OpenStreetMap). Service tiers sans engagement : **archivé par version**, comme le GTFS officiel. Repli : WFS Grand Lyon (tracé par ligne et sens), puis segments droits entre arrêts.
+1. **Tracé** (qualité vérifiée le 08/12/2026, voir `doc/api-donnees-grand-lyon.md`, section 6 : arrêts à 2–4 m de leur tracé en médiane, toujours dans l’ordre ; version alignée sur l’officielle en moins d’un jour) : `shapes.txt` du GTFS enrichi de bus-tracker.fr (`https://gtfs.bus-tracker.fr/tcl.zip`, mêmes `trip_id` que le GTFS officiel, un tracé par course calculé sur OpenStreetMap). Service tiers sans engagement : **archivé par version**, comme le GTFS officiel. Repli : WFS Grand Lyon (tracé par ligne et sens, tous les tracés en une requête avec `count=2000`), **archivé à chaque mise à jour** (au moins hebdomadaire, sans historique côté portail), puis segments droits entre arrêts.
 2. **Attribution** : « © contributeurs OpenStreetMap » (ODbL) pour le tracé et le fond plan, mention IGN pour le satellite, visibles en permanence sur la carte.
 3. **Bibliothèque** **(à valider)** : Leaflet (léger, tuiles raster, licence BSD-2-Clause) recommandé ; MapLibre GL si l’on veut des tuiles vectorielles. Chargée côté client uniquement (`next/dynamic`, `ssr: false`), seulement à l’ouverture de l’onglet.
 4. **Fonds de carte** **(à valider par le responsable)** :
@@ -77,5 +77,6 @@ README (sources du tracé, attributions, fonds de carte et leur configuration, v
 ## 4. Points ouverts
 
 - **Tuiles pour un site public** : fournisseur, quotas, coût éventuel (décision 4).
+- **Conditions d’utilisation de bus-tracker.fr** : seule l’attribution OpenStreetMap est publiée (`attributions.txt`) ; à confirmer auprès de l’éditeur avant un affichage public.
 - **Durée de vie de bus-tracker.fr** : si le service disparaît, les versions archivées restent utilisables ; les nouvelles versions passeraient par le repli WFS.
 - **Tronçons déviés** : la V2 voit les positions hors itinéraire ; les afficher sur la carte demanderait de garder les positions d’une course (aujourd’hui seulement datées aux arrêts).
