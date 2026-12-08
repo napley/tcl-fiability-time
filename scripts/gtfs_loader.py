@@ -200,6 +200,13 @@ def _read_stop_times(
     return stop_times
 
 
+def _stop_coordinates(row: dict) -> dict:
+    try:
+        return {"stop_lat": float(row["stop_lat"]), "stop_lon": float(row["stop_lon"])}
+    except (KeyError, TypeError, ValueError):
+        return {}
+
+
 def load_gtfs_file(gtfs_zip_path: Path) -> dict | None:
     """Parse une archive GTFS précise (voir `load_gtfs` pour la structure renvoyée)."""
     print(f"  Chargement du GTFS depuis {gtfs_zip_path}...")
@@ -229,8 +236,10 @@ def load_gtfs_file(gtfs_zip_path: Path) -> dict | None:
                 for row in parse_gtfs_csv(zf, "routes.txt")
                 if row.get("route_id")
             }
+            # Coordonnées gardées pour dater les passages par la position des véhicules
+            # (scripts/compare_positions.py) ; absentes si le GTFS ne les renseigne pas.
             stops = {
-                row["stop_id"]: {"stop_name": row.get("stop_name", "")}
+                row["stop_id"]: {"stop_name": row.get("stop_name", ""), **_stop_coordinates(row)}
                 for row in parse_gtfs_csv(zf, "stops.txt")
                 if row.get("stop_id")
             }

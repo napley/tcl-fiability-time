@@ -31,7 +31,7 @@ class GtfsTripScheduleTests(unittest.TestCase):
                 )
                 archive.writestr(
                     "stops.txt",
-                    "stop_id,stop_name\nstart,Départ\nend,Terminus\n",
+                    "stop_id,stop_name,stop_lat,stop_lon\nstart,Départ,45.7578,4.8320\nend,Terminus,,\n",
                 )
                 archive.writestr(
                     "calendar.txt",
@@ -55,6 +55,9 @@ class GtfsTripScheduleTests(unittest.TestCase):
         self.assertEqual(schedule["scheduled_duration_sec"], 55 * 60)
         self.assertEqual(schedule["service_id"], "weekday")
         self.assertEqual(gtfs["stops"]["end"]["stop_name"], "Terminus")
+        self.assertEqual(gtfs["stops"]["start"]["stop_lat"], 45.7578)
+        self.assertEqual(gtfs["stops"]["start"]["stop_lon"], 4.832)
+        self.assertNotIn("stop_lat", gtfs["stops"]["end"])  # coordonnées absentes : rien d'inventé
         self.assertEqual(get_active_service_ids(gtfs, "2026-11-23"), {"weekday"})
         self.assertEqual(get_active_service_ids(gtfs, "2026-11-24"), {"special"})
 

@@ -129,6 +129,7 @@ tcl-fiability-time/
 │   ├── collection_gaps.py            # Détection et cause des coupures (CLI d'audit)
 │   ├── recompress_archives.py        # Conversion des archives .tar.gz en .tar.xz
 │   ├── diagnose_journeys.py          # Diagnostic du flux et des retards (make diagnose)
+│   ├── compare_positions.py          # Estimations E face aux positions des véhicules (make compare-positions)
 │   ├── env_files.py                  # Lecture de .env et /etc/tcl-collect/credentials
 │   ├── snapshot_lock.py              # Verrou collecte ↔ agrégation
 │   ├── progress.py                   # Progression par archive des commandes longues
@@ -558,6 +559,12 @@ make diagnose DIAGNOSE_ARGS="--date-from 2026-12-02 --lines T1,C3,TB11 --csv dat
 3. **Retards calculés comme dans l’agrégation** : part des courses avec un départ, une arrivée (dont au terminus même) et une durée, et répartition des retards. Référence au 01/12/2026 : départ 69 %, arrivée 67 % (médiane +1,9 min ; 64 % avant le repli à 20 min), durée 65 %.
 
 Les dates sont celles des captures (UTC) ; sans `--date-from`, la veille (dernière journée de captures complète), donc `make diagnose` seul suffit pour le suivi courant. `--csv` écrit le détail par course.
+
+`make compare-positions` (`scripts/compare_positions.py`, étape 4 de la V4) compare, course par course, la dernière estimation `E` aux passages déduits des positions des véhicules (`TCL_VEHICLES_DIR`), aux mêmes arrêts : **départ** (sortie d’un rayon de 250 m autour du premier arrêt, où les véhicules attendent souvent à l’écart du poteau ; la traversée ajoute environ 30 s), **arrêts 2 à N** (relevé le plus proche, à moins de 80 m ; `--max-rank`, 6 par défaut) et **terminus** (entrée dans un rayon de 150 m). Un passage GPS est daté au milieu de deux relevés (±30 s à 60 s d’intervalle, au plus 3 min). Pour chaque ligne et chaque étape : estimé − prévu, GPS − prévu, estimé − GPS (médiane, P10, P90). Jours du calendrier GTFS (`DataFrameRef` du flux des véhicules), la veille par défaut ; `--lines T1,115`, `--csv` pour le détail. Les identifiants de course des deux flux encodent `@` en `_x0040_` (décodé par `normalize_gtfs_trip_id`). Le GTFS garde pour cela les coordonnées des arrêts (`stop_lat`, `stop_lon`).
+
+```bash
+make compare-positions COMPARE_ARGS="--date-from 2026-12-04 --lines T1,115"
+```
 
 Les tests couvrent la collecte (écriture atomique, marqueurs, archivage), la lecture et le dédoublonnage, le rapprochement GTFS, les retards au départ et à l’arrivée et les durées, les courses prévues, les versions du GTFS et leur période, les coupures et leur cause, le rattrapage, les alertes, l’import et les migrations. Leurs jeux de données reprennent le format réel des API.
 
