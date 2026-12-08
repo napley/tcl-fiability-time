@@ -21,6 +21,36 @@ export function formatDurationDelta(seconds: number | null): string {
   return `${sign}${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(Math.abs(seconds) / 60)} min`;
 }
 
+/** Durée compacte pour le tableau : minutes arrondies (« 36 min »), « — » sans durée. */
+export function formatCompactDuration(seconds: number | null): string {
+  return seconds === null ? '—' : `${Math.round(seconds / 60)} min`;
+}
+
+export type DeltaSubject = 'departure' | 'arrival' | 'duration';
+
+const DELTA_SUBJECTS: Record<DeltaSubject, { missing: string; onTime: string }> = {
+  departure: { missing: 'Départ non estimé', onTime: 'Départ estimé à l’heure prévue' },
+  arrival: { missing: 'Arrivée non estimée', onTime: 'Arrivée estimée à l’heure prévue' },
+  duration: { missing: 'Durée non estimée', onTime: 'Trajet estimé de la durée prévue' },
+};
+
+/**
+ * Infobulle d'un écart du tableau : sens de l'écart en toutes lettres, rappel qu'il s'agit
+ * d'une estimation (« Arrivée estimée 3 min après l’heure prévue »).
+ */
+export function describeDelta(subject: DeltaSubject, seconds: number | null, isSuspect = false): string {
+  const prefix = isSuspect ? 'Annonce incohérente, hors statistiques. ' : '';
+  if (seconds === null) return prefix + DELTA_SUBJECTS[subject].missing;
+  const minutes = Math.round(seconds / 60);
+  if (minutes === 0) return prefix + DELTA_SUBJECTS[subject].onTime;
+  const amount = `${Math.abs(minutes)} min`;
+  if (subject === 'duration') {
+    return `${prefix}Trajet estimé ${amount} plus ${minutes > 0 ? 'long' : 'court'} que prévu`;
+  }
+  const label = subject === 'departure' ? 'Départ estimé' : 'Arrivée estimée';
+  return `${prefix}${label} ${amount} ${minutes > 0 ? 'après' : 'avant'} l’heure prévue`;
+}
+
 /** Écart compact pour le tableau : minutes arrondies et signées (« +3 », « −91 », « 0 »), « — » sans estimation. */
 export function formatCompactDelta(seconds: number | null): string {
   if (seconds === null) return '—';

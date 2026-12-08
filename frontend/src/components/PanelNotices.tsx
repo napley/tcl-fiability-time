@@ -1,6 +1,6 @@
 import type { HourlyStat } from '@/types';
 import { AlertList, collectAlerts } from './AlertBadge';
-import { CollectionGapList, collectGaps } from './CollectionGapBadge';
+import { CollectionGapList, collectGaps, formatGapDuration } from './CollectionGapBadge';
 
 interface PanelNoticesProps {
   stats: HourlyStat[];
@@ -9,31 +9,35 @@ interface PanelNoticesProps {
 }
 
 /**
- * Alertes trafic et coupures de collecte dans un panneau latéral : même contenu que les
- * popovers des badges ⚠️ et ⏸️, affiché d'emblée. Rien si le panneau n'en a aucune.
+ * Alertes trafic et coupures de collecte dans un panneau latéral, repliées par défaut :
+ * le bandeau donne leur nombre (et la durée totale des coupures), un clic déplie le même
+ * contenu que les popovers des badges ⚠️ et ⏸️. Rien si le panneau n'en a aucune.
  */
 export default function PanelNotices({ stats, scope }: PanelNoticesProps) {
   const alertCount = collectAlerts(stats).count;
-  const gapCount = collectGaps(stats).length;
+  const gaps = collectGaps(stats);
+  const gapCount = gaps.length;
   if (alertCount === 0 && gapCount === 0) return null;
+  const gapSeconds = gaps.reduce((total, gap) => total + gap.duration_seconds, 0);
 
   return (
     <div className="panel-notices">
       {gapCount > 0 ? (
-        <section className="panel-notice collection-gap-popover" aria-label="Coupures de collecte">
-          <h3 className="panel-notice-title">
+        <details className="panel-disclosure panel-notice collection-gap-popover">
+          <summary className="panel-notice-title">
             {'\u23F8\uFE0F'} {gapCount} coupure{gapCount > 1 ? 's' : ''} de collecte
-          </h3>
+            {' '}({formatGapDuration(gapSeconds)})
+          </summary>
           <CollectionGapList stats={stats} scope={scope} />
-        </section>
+        </details>
       ) : null}
       {alertCount > 0 ? (
-        <section className="panel-notice alert-popover" aria-label="Alertes trafic">
-          <h3 className="panel-notice-title">
+        <details className="panel-disclosure panel-notice alert-popover">
+          <summary className="panel-notice-title">
             {'\u26A0\uFE0F'} {alertCount} alerte{alertCount > 1 ? 's' : ''} trafic
-          </h3>
+          </summary>
           <AlertList stats={stats} />
-        </section>
+        </details>
       ) : null}
     </div>
   );

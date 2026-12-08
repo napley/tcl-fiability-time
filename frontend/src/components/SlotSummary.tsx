@@ -13,9 +13,10 @@ function DirectionName({ name }: { name: string }) {
 }
 
 /**
- * Récapitulatif d'un terminus sur un créneau : écart médian à l'arrivée, courses entièrement
- * estimées sur les courses prévues, annonces incohérentes (hors calculs). Sert d'en-tête
- * aux groupes du tableau des courses (TripTable) et de récapitulatif seul pendant leur
+ * Récapitulatif d'un terminus sur un créneau, sur deux lignes : le terminus, puis chaque
+ * valeur précédée de son intitulé (écart médian à l'arrivée, courses suivies en temps réel
+ * sur les courses prévues, annonces incohérentes écartées des calculs). Sert d'en-tête aux
+ * groupes du tableau des courses (TripTable) et de récapitulatif seul pendant leur
  * chargement (SlotSummary).
  */
 export function DirectionSummary({ name, stat }: { name: string; stat?: HourlyStat }) {
@@ -27,31 +28,36 @@ export function DirectionSummary({ name, stat }: { name: string; stat?: HourlySt
   return (
     <div className="slot-summary-row">
       <DirectionName name={name} />
-      {Number(stat.trip_count) > 0 ? (
-        <>
-          <strong
-            className={`slot-summary-delay hour-tooltip-delta${getDifferenceClass(stat.median_end_delay_sec)}`}
-            title="Écart médian estimé à l’arrivée"
-          >
-            {stat.median_end_delay_sec === null ? '—' : `${formatCompactDelta(stat.median_end_delay_sec)} min`}
-          </strong>
-          <span
-            className="slot-summary-count"
-            title={`Départ et arrivée estimés, sur ${planned} course(s) prévue(s) ; `
-              + `${stat.arrival_estimated_trip_count} arrivée(s) estimée(s), `
-              + `${stat.trip_count} course(s) vue(s) dans le flux`}
-          >
-            {stat.estimated_trip_count} / {planned} estimées
-          </span>
-          {suspects > 0 ? (
-            <span className="slot-summary-suspect" title="Annonces incohérentes, hors calculs">
-              ⚠ {suspects}
+      <div className="slot-summary-metrics">
+        {Number(stat.trip_count) > 0 ? (
+          <>
+            <span className="slot-summary-metric" title="Écart médian estimé à l’arrivée, par rapport à l’horaire prévu">
+              <span className="slot-summary-label">Arrivée (médiane)</span>
+              <strong
+                className={`slot-summary-delay hour-tooltip-delta${getDifferenceClass(stat.median_end_delay_sec)}`}
+              >
+                {stat.median_end_delay_sec === null ? '—' : `${formatCompactDelta(stat.median_end_delay_sec)} min`}
+              </strong>
             </span>
-          ) : <span />}
-        </>
-      ) : (
-        <span className="slot-summary-count slot-summary-empty">{planned} prévue(s), aucune dans le flux</span>
-      )}
+            <span
+              className="slot-summary-metric"
+              title={`Départ et arrivée estimés en temps réel, sur ${planned} course(s) prévue(s) ; `
+                + `${stat.arrival_estimated_trip_count} arrivée(s) estimée(s), `
+                + `${stat.trip_count} course(s) vue(s) dans le flux`}
+            >
+              <span className="slot-summary-label">Suivies</span>
+              <strong>{stat.estimated_trip_count} sur {planned}</strong>
+            </span>
+            {suspects > 0 ? (
+              <span className="slot-summary-suspect" title="Annonces incohérentes du flux, exclues des calculs">
+                ⚠ {suspects} annonce{suspects > 1 ? 's' : ''} écartée{suspects > 1 ? 's' : ''}
+              </span>
+            ) : null}
+          </>
+        ) : (
+          <span className="slot-summary-empty">{planned} prévue(s), aucune dans le flux</span>
+        )}
+      </div>
     </div>
   );
 }

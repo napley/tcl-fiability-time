@@ -1777,9 +1777,19 @@ h1 {
 }
 
 .trip-table th:nth-child(1),
-.trip-table th:nth-child(2) { width: 36%; }
-.trip-table th:nth-child(3) { width: 20%; }
+.trip-table th:nth-child(2) { width: 32%; }
+.trip-table th:nth-child(3) { width: 28%; }
 .trip-table th:nth-child(4) { width: 8%; }
+
+/* Sous-titre des en-têtes : l'heure ou la durée est la valeur prévue, le nombre coloré l'écart. */
+.trip-table-subhead {
+  display: block;
+  color: #94a3b8;
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
 
 .trip-table th {
   padding: 3px 4px;
@@ -1921,6 +1931,41 @@ h1 {
   font-size: 0.7rem;
 }
 
+/* Blocs repliables des panneaux (alertes, coupures, légende) : bandeau cliquable, chevron. */
+.panel-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 700;
+  list-style: none;
+  cursor: pointer;
+}
+
+.panel-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.panel-disclosure > summary::before {
+  content: '▸';
+  color: #64748b;
+  font-size: 0.7rem;
+}
+
+.panel-disclosure[open] > summary::before {
+  content: '▾';
+}
+
+.panel-disclosure > summary:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.panel-disclosure[open] > summary {
+  margin-bottom: 6px;
+}
+
 /* Alertes et coupures dans un panneau latéral (mêmes cartes que les popovers des badges). */
 .panel-notices {
   display: grid;
@@ -1928,8 +1973,7 @@ h1 {
 }
 
 .panel-notice {
-  display: grid;
-  gap: 6px;
+  display: block; /* <details> : l'espacement vient du bandeau ouvert */
 }
 
 .panel-notice-title {
@@ -1957,9 +2001,7 @@ h1 {
 
 .slot-summary-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-  align-items: center;
-  gap: 10px;
+  gap: 2px;
   padding: 6px 8px;
   border: 1px solid #e8edf3;
   border-radius: 8px;
@@ -1983,9 +2025,28 @@ h1 {
   white-space: nowrap;
 }
 
-.slot-summary-count {
-  color: #64748b;
+/* Seconde ligne du récapitulatif : valeurs précédées de leur intitulé. */
+.slot-summary-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  font-size: 0.72rem;
+}
+
+.slot-summary-metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
   white-space: nowrap;
+}
+
+.slot-summary-label {
+  color: #64748b;
+}
+
+.slot-summary-empty {
+  color: #64748b;
 }
 
 .slot-summary-suspect {

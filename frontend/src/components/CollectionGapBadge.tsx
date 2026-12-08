@@ -25,7 +25,7 @@ function formatCaptureTime(value: string): string {
   }).format(captureTime);
 }
 
-function formatGapDuration(seconds: number): string {
+export function formatGapDuration(seconds: number): string {
   const totalMinutes = Math.max(1, Math.round(seconds / 60));
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
