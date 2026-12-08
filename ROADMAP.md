@@ -12,7 +12,7 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
 - **Calculs** : retards au départ et à l’arrivée = dernière estimation temps réel (`E`) près de chaque terminus − horaire GTFS du même arrêt (passages théoriques `T` écartés, disparition du flux non utilisée) ; durée complète et écart à la durée prévue par course.
 - **GTFS chargé en flux** : 320 Mo au lieu de 3,5 Go pour le GTFS TCL complet, horaires de tous les arrêts disponibles.
 - **Coupures de collecte** détectées et classées par cause (serveur ou collecteur arrêté, API indisponible).
-- **Frontend** Next.js (grille « pyramide horaire », panneaux d’un créneau et d’une journée avec courses par terminus, alertes et coupures ; invitation à choisir une ligne, lignes sans temps réel en fin de sélecteur) et PostgreSQL 16 sous Docker Compose.
+- **Frontend** Next.js (grille « pyramide horaire », panneaux d’un créneau et d’une journée avec courses par terminus, alertes et coupures ; invitation à choisir une ligne, lignes sans temps réel en fin de sélecteur ; bandeau d’accueil, affichage mobile, mode production `next start`) et PostgreSQL 16 sous Docker Compose.
 
 **Validé** : première agrégation quotidienne et import PostgreSQL réussis sur le serveur le 03/12/2026 ; tests unitaires Python (collecte, agrégation, GTFS et versions, coupures, rattrapage, import), typecheck et lint du frontend, banc d’essai synthétique au format réel de l’API (pipeline environ deux fois plus rapide qu’avant optimisation). Une agrégation réelle sur la ligne 115 (20–24/11) avait été contrôlée avec l’ancien calcul du retard au départ.
 
@@ -29,7 +29,7 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
    - ~~afficher les lignes sans aucune observation d’une journée~~ : fait le 02/12/2026 dans le pipeline journalier (départs GTFS prévus en gris) ;
    - ~~signaler les captures vides alors que des courses sont prévues~~ : fait le 04/12/2026, cause `flux_vide`, incidents fusionnés (voir README, « Coupures de collecte ») ;
    - signaler les captures anormalement pauvres sans être vides (flux dégradé : à 00:50 le 03/12, 4 passages pour 53 courses prévues).
-8. **Préparer la production** : frontend en `next start` plutôt qu’en mode développement, hébergement, secrets, authentification si nécessaire, éventuelle base PostgreSQL managée (Neon, Supabase).
+8. **Préparer la production** : ~~frontend en `next start` plutôt qu’en mode développement~~ (fait le 08/12/2026 : `FRONTEND_MODE=production` dans le `.env`, voir README), hébergement, secrets, authentification si nécessaire, éventuelle base PostgreSQL managée (Neon, Supabase).
 9. **Développer la V2** (ci-dessous).
 
 ## Choix de conception V1 conservés
