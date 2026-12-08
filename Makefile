@@ -12,7 +12,7 @@ DETECT_GAPS_ARGS ?=
 RECOMPRESS_ARGS ?=
 DIAGNOSE_ARGS ?=
 
-.PHONY: help install update collect aggregate import pipeline detect-gaps recompress-archives gtfs-list gtfs-refresh gtfs-add diagnose test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
+.PHONY: help install update collect aggregate import pipeline detect-gaps recompress-archives recompress-vehicle-archives gtfs-list gtfs-refresh gtfs-add diagnose test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
 
 help:
 	@printf '%s\n' \
@@ -27,6 +27,7 @@ help:
 	  '  pipeline            Stream/import by service date (AGGREGATE_ARGS accepts --service-date or --service-date-from/--service-date-to)' \
 	  '  detect-gaps         Scan snapshot timestamps, including processed archives (DETECT_GAPS_ARGS="...")' \
 	  '  recompress-archives Convert legacy .tar.gz daily archives to .tar.xz (RECOMPRESS_ARGS="--dry-run")' \
+	  '  recompress-vehicle-archives Convert legacy .vm.tar vehicle archives to .vm.tar.xz (RECOMPRESS_ARGS="--dry-run")' \
 	  '  gtfs-list           List archived GTFS versions and their validity periods' \
 	  '  gtfs-refresh        Download the published GTFS and archive it if it changed (.env or /etc/tcl-collect/credentials)' \
 	  '  gtfs-add            Archive a past GTFS (GTFS_FILE=path.zip GTFS_FIRST_SEEN=YYYY-MM-DD)' \
@@ -83,6 +84,9 @@ detect-gaps:
 
 recompress-archives:
 	$(PYTHON) scripts/recompress_archives.py $(RECOMPRESS_ARGS)
+
+recompress-vehicle-archives:
+	$(PYTHON) scripts/collect_vehicle_positions.py --convert-archives $(RECOMPRESS_ARGS)
 
 gtfs-list:
 	$(PYTHON) scripts/gtfs_versions.py list

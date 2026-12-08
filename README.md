@@ -65,7 +65,7 @@ flowchart LR
         AGR["tcl-aggregate.timer → .service<br/>09:00, agrégation et import"]
         BAK["tcl-db-backup.timer → .service<br/>09:30, sauvegarde"]
         DATA[("TCL_DATA_DIR<br/>captures, alertes, .error,<br/>archives .tar.xz, gtfs/, backups/")]
-        VEH[("TCL_VEHICLES_DIR<br/>positions .vm.json.xz, .vm.tar")]
+        VEH[("TCL_VEHICLES_DIR<br/>positions .vm.json.xz, .vm.tar.xz")]
     end
 
     subgraph COMPOSE["Docker Compose"]
@@ -233,7 +233,8 @@ Points d’attention :
 `scripts/collect_vehicle_positions.py` (service `tcl-collect-vehicles.service`, depuis le 04/12/2026) relève toutes les **60 s** (`--interval`) le flux SIRI Lite *Vehicle Monitoring* (`https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json`, mêmes identifiants), pour l’étape 2 de la V4 (voir ROADMAP) : mesurer la couverture du flux avant de s’en servir. Rien ne le lit encore dans le pipeline.
 
 - **Dossier à part, jamais dans `TCL_DATA_DIR`** : `TCL_VEHICLES_DIR`, par défaut à côté (`/srv/tcl/data` → `/srv/tcl/data-vehicles`, ou `data-vehicles/` à la racine du projet). Le pipeline et `make detect-gaps` parcourent tout `TCL_DATA_DIR`, archives comprises : ~600 Ko par minute les ralentiraient ; `install.sh` refuse un dossier placé dedans.
-- `YYYYMMDDTHHMMSS.ffffffZ.vm.json.xz` : réponse brute compressée dès l’écriture (~29 Ko au lieu de ~600 Ko ; 581 véhicules sur 128 lignes le 04/12/2026 à 11:41), soit ~42 Mo par jour ; `.error` pour un appel raté ; `YYYY-MM-DD.vm.tar` : journée UTC terminée, sans recompression, vérifiée avant suppression des fichiers.
+- `YYYYMMDDTHHMMSS.ffffffZ.vm.json.xz` : réponse brute compressée dès l’écriture (~29 Ko au lieu de ~600 Ko ; 581 véhicules sur 128 lignes le 04/12/2026 à 11:41), soit ~42 Mo par jour ; `.error` pour un appel raté ; `YYYY-MM-DD.vm.tar.xz` : journée UTC terminée, **même format que les archives des passages** (JSON décompressés `.vm.json` et marqueurs, xz niveau 7 sur toute la journée), écrite en tâche de fond (environ 1 min) et vérifiée membre par membre avant suppression des fichiers. Mesuré le 08/12/2026 : 10,0 Mo pour la journée du 04/12 au lieu de 19,3 Mo en `.tar` d’instantanés compressés un par un (−44 % à −48 %), les instantanés successifs se ressemblant.
+- **Anciennes archives `.vm.tar`** (jusqu’au 08/12/2026) : `make recompress-vehicle-archives` les convertit en `.vm.tar.xz` (`--convert-archives` de `collect_vehicle_positions.py`, environ 1 min par journée ; `RECOMPRESS_ARGS="--dry-run"` pour lister), vérification par SHA-256 du contenu décompressé, puis suppression de l’original.
 - Un échec n’affecte pas la collecte des passages (service distinct) ; identifiants refusés pendant 30 min : arrêt avec le code 78 (même règle que les passages).
 
 ## Calculs

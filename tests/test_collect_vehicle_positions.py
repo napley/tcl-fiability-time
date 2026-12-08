@@ -14,6 +14,7 @@ from urllib.request import Request
 from scripts.collect_tcl_passages import AUTH_FAILURE_EXIT_CODE, AuthFailureTracker
 from scripts.collect_vehicle_positions import (
     archive_completed_vehicle_days,
+    convert_legacy_vehicle_archive,
     fetch_vehicles_once,
     vehicle_count,
     write_vehicles_snapshot,
@@ -121,11 +122,41 @@ class VehicleSnapshotTests(unittest.TestCase):
 
             archives = archive_completed_vehicle_days(output_dir, date(2026, 12, 3))
 
-            self.assertEqual([path.name for path in archives], ["2026-12-02.vm.tar"])
+            # Même format que les passages : JSON décompressés dans une archive xz du jour.
+            self.assertEqual([path.name for path in archives], ["2026-12-02.vm.tar.xz"])
             self.assertFalse(yesterday.exists())
             self.assertTrue(today.exists())
-            with tarfile.open(archives[0]) as archive:
-                self.assertEqual(archive.getnames(), [yesterday.name])
+            with tarfile.open(archives[0], "r:xz") as archive:
+                self.assertEqual(archive.getnames(), ["20261202T235900.000000Z.vm.json"])
+                self.assertEqual(archive.extractfile("20261202T235900.000000Z.vm.json").read(), body)
+
+    def test_legacy_archives_are_converted_and_verified(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+            body = json.dumps(SIRI_RESPONSE).encode("utf-8")
+            snapshot = write_vehicles_snapshot(output_dir, datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc), body)
+            marker = output_dir / "20261204T100100.000000Z.error"
+            marker.write_text("HTTP 503", encoding="utf-8")
+            legacy = output_dir / "2026-12-04.vm.tar"
+            with tarfile.open(legacy, "w") as archive:  # ancien format : instantanés déjà en xz
+                for path in (snapshot, marker):
+                    archive.add(path, arcname=path.name)
+            snapshot.unlink()
+            marker.unlink()
+
+            converted = convert_legacy_vehicle_archive(legacy)
+
+            self.assertEqual(converted.name, "2026-12-04.vm.tar.xz")
+            self.assertFalse(legacy.exists())
+            with tarfile.open(converted, "r:xz") as archive:
+                self.assertEqual(
+                    archive.getnames(), ["20261204T100000.000000Z.vm.json", "20261204T100100.000000Z.error"],
+                )
+                self.assertEqual(archive.extractfile("20261204T100000.000000Z.vm.json").read(), body)
+                self.assertEqual(archive.extractfile("20261204T100100.000000Z.error").read(), b"HTTP 503")
+            with self.assertRaises(FileExistsError):
+                legacy.write_bytes(b"")
+                convert_legacy_vehicle_archive(legacy)
 
 
 class VehiclesDirTests(unittest.TestCase):
