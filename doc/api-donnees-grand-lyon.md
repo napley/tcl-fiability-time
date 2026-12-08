@@ -244,6 +244,8 @@ Même URL, en changeant `typename`, pour les autres couches (testé le 08/12/202
 
 `nom_version` n'indique pas la fraîcheur d'une couche (« Semaine 09 - 2026 » pour les trams le 08/12/2026) : se fier à `last_update`. Une même ligne peut avoir un tracé nominal et un tracé de travaux : le rattachement à une course doit choisir par proximité des arrêts, pas par `type_trace`.
 
+**Arrêts** (`typename=sytral:tcl_sytral.tclarret`, même modèle d'URL, testé le 08/12/2026 : 5,2 Mo, 9 738 points) : champs `id`, `nom`, `commune`, `insee`, `adresse`, `localise_face_a_adresse`, `desserte`, `pmr`, `ascenseur`, `escalator`, `zone`. Exemple : `{"id": 1, "nom": "24 Août", "desserte": "145:A,87:A", "pmr": true, "ascenseur": false, "escalator": false, "adresse": "9 AVENUE DU 24 AOUT 1944", "commune": "Corbas", "insee": "69273", "zone": "1"}`. 9 732 `id` sont des `stop_id` du GTFS, **à la même position** (écart médian 0,0 m, 2 arrêts à plus de 5 m, jusqu'à 498 m) : même référentiel, rien de plus que le GTFS pour la carte ni pour le rapprochement des tracés. Apports propres : commune et adresse (distinguer des arrêts homonymes), accessibilité (`pmr`, `ascenseur`, `escalator`), `desserte` (ligne et sens, `A` aller, `R` retour). Non archivée : peu changeante, sans usage dans les calculs ; option pour l'affichage de la V3 (`doc/plan-v3.md`, étape 4).
+
 `count=<n>` limite le nombre d'entités, `propertyName=<champ1>,<champ2>` restreint les attributs ; `request=GetCapabilities` liste les couches.
 
 | Couche (`sytral:tcl_sytral.…`) | Contenu | Entités au 02/12/2026 |

@@ -104,6 +104,8 @@ Dans `init.sql` et en migration ; validation à l’import ; **chaque `DELETE` s
 
 ### Étape 4 — Référentiel des arrêts
 
+**Option** : compléter chaque arrêt par la couche WFS `tclarret` (même identifiant et même position que le GTFS, voir `doc/api-donnees-grand-lyon.md`, section 4) : `commune` pour distinguer des arrêts homonymes dans la liste, `pmr`, `ascenseur`, `escalator` pour des pictogrammes d’accessibilité ; chargée à chaque import, sans archive ; un échec de téléchargement laisse ces champs vides.
+
 Table `stops (stop_id PRIMARY KEY, stop_name, stop_lat, stop_lon, parent_station)` remplie à chaque import depuis le GTFS en vigueur (`INSERT … ON CONFLICT DO UPDATE`, environ 14 000 arrêts) ; un échec n’arrête pas le pipeline. Le chargeur GTFS lit déjà les coordonnées ; y ajouter `parent_station`.
 
 **Acceptation** : tests (arrêt sans coordonnées, import idempotent) ; `SELECT count(*) FROM stops` égal au nombre d’arrêts du GTFS.
