@@ -1,5 +1,5 @@
 [Unit]
-Description=Archive des tracés des lignes TCL (bus-tracker.fr et WFS Grand Lyon, V4)
+Description=Archive des tracés des lignes TCL du WFS Grand Lyon (V4)
 After=network-online.target
 Wants=network-online.target
 
@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=oneshot
 WorkingDirectory=@PROJECT_DIR@
 # Une copie par version : rien n'est écrit si les tracés n'ont pas changé.
-ExecStart=@PYTHON@ -u @PROJECT_DIR@/scripts/shapes_archive.py --output-dir @DATA_DIR@/shapes --gtfs-dir @DATA_DIR@/gtfs
+ExecStart=@PYTHON@ -u @PROJECT_DIR@/scripts/shapes_archive.py --output-dir @DATA_DIR@/shapes
 StandardOutput=journal
 StandardError=journal
 Environment=PYTHONUNBUFFERED=1

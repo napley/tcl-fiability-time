@@ -35,7 +35,7 @@ help:
 	  '  gtfs-add            Archive a past GTFS (GTFS_FILE=path.zip GTFS_FIRST_SEEN=YYYY-MM-DD)' \
 	  '  diagnose            Check feed hypotheses at trip endpoints (default: yesterday UTC; DIAGNOSE_ARGS="--date-from YYYY-MM-DD ...")' \
 	  '  compare-positions   Compare E estimates with passages dated by vehicle positions (default: yesterday; COMPARE_ARGS="--lines T1,115 ...")' \
-	  '  shapes-archive      Archive line shapes (bus-tracker.fr enriched GTFS, Grand Lyon WFS) when they change' \
+	  '  shapes-archive      Archive Grand Lyon WFS line shapes when they change' \
 	  '  test                Run the Python unit tests' \
 	  '' \
 	  'Frontend:' \

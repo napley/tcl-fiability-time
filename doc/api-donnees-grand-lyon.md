@@ -359,6 +359,8 @@ Perturbations au format SIRI, équivalent supposé de `tclalertetrafic_2` ; non 
 
 ## 6. bus-tracker.fr (source tierce) : GTFS enrichi, GTFS-RT, historique
 
+**Non utilisé** (décision du 08/12/2026) : les tracés de la V4 viennent du seul WFS Grand Lyon (section 4) ; cette section reste pour mémoire, et comme repère de qualité d’un tracé calculé course par course.
+
 `https://gtfs.bus-tracker.fr/tcl.zip`, sans authentification, utilisé par le projet [`kevinbioj/gtfsrt-tcl`](https://github.com/kevinbioj/gtfsrt-tcl) (GTFS-RT TCL construit à partir des flux SIRI Lite). Examiné le 02/12/2026 (39,6 Mo) :
 
 - même contenu que le GTFS officiel pour les courses : 170 312 `trip_id` identiques, `feed_info.txt` 01/12/2026 → 31/03/2027 ;
@@ -366,7 +368,7 @@ Perturbations au format SIRI, équivalent supposé de `tclalertetrafic_2` ; non 
 - pas d’historique : il suit la version courante du GTFS officiel. Revérifié le 08/12/2026 : version du 07/12/2026 au 06/04/2027 générée le 08/12 à 05:27 (moins d’un jour après la version officielle), 159 495 courses comme la version officielle du 07/12, `shape_id` renseigné partout ;
 - **qualité des tracés** (08/12/2026, un tracé par variante des lignes T1, T4, C1, C13, 38, 86, 115, soit 40 tracés et 894 arrêts) : distance d’un arrêt à son tracé médiane 2 à 4 m, P95 4 à 15 m, 2 arrêts seulement au-delà de 50 m (70 m sur T1 et T4) ; arrêts toujours dans l’ordre le long du tracé (projection en avançant, boucles comprises) ; 100 à 370 points par tracé. Le découpage par arrêt du plan V4 est donc réaliste.
 
-Source non officielle : à réserver à l’affichage des tracés (V4, voir `ROADMAP.md`), archivée localement, jamais pour les calculs.
+Source non officielle, non utilisée (décision du 08/12/2026).
 
 **Flux GTFS-RT public** (vérifié le 02/12/2026, sans authentification, protobuf) : `https://gtfs.bus-tracker.fr/gtfs-rt/tcl/` (complet, ~512 Ko), `…/vehicle-positions` (~75 Ko), `…/trip-updates` (~344 Ko). Produit par `gtfsrt-tcl` à partir des flux SIRI Lite, lu par l’application [`kevinbioj/bus-tracker-2`](https://github.com/kevinbioj/bus-tracker-2) (bus-tracker.fr, licence **GPL-3.0** : s’en inspirer sans reprendre de code, sinon le projet devrait passer sous la même licence). **Non retenu comme source** : il dérive des flux SIRI Lite que nous lisons déjà et une partie de ses positions est extrapolée. bus-tracker.fr distingue trois niveaux de position : **réelle** (GPS ou odomètre transmis par l’opérateur, Vehicle Monitoring), **estimée** (heures temps réel et tracé), **théorique** (horaire seul) — mêmes catégories que nos courses estimées et « Sans temps réel ».
 

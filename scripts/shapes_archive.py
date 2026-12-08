@@ -1,39 +1,31 @@
 #!/usr/bin/env python3
 """
-Archive des tracés des lignes (V4, carte de la course), une copie par version.
+Archive des tracés des lignes du WFS Grand Lyon (V4, carte de la course), une copie par version.
 
-Ni bus-tracker.fr ni le WFS Grand Lyon ne gardent d'historique : sans archive, une
-course passée ne pourrait plus s'afficher sur le tracé de son époque. Chaque passage
-(timer quotidien `tcl-shapes-archive.timer`, ou `make shapes-archive`) :
+Le WFS ne publie que la version en vigueur : sans archive, une course passée ne pourrait
+plus s'afficher sur le tracé de son époque. Chaque passage (timer quotidien
+`tcl-shapes-archive.timer`, ou `make shapes-archive`) télécharge les cinq couches de tracés
+(bus, tram, métro-funiculaire, navette fluviale, Rhônexpress ; GeoJSON, WGS84, longitude
+puis latitude) et les garde compressées en xz (`<couche>-<jour>-<empreinte>.geojson.xz`),
+seulement si leurs tracés ont changé : l'empreinte ignore les champs mis à jour chaque
+nuit (`last_update`, `last_update_fme`, horodatage de la réponse).
 
-1. télécharge le GTFS enrichi de bus-tracker.fr (`tcl.zip`, un tracé par course, mêmes
-   `trip_id` que le GTFS officiel) et n'en garde que `feed_info.txt`, `trips.txt` et
-   `shapes.txt`, recompressés en LZMA (`bus-tracker-tcl-<début>-<empreinte>.zip`) ;
-2. télécharge les cinq couches de tracés du WFS Grand Lyon (GeoJSON, WGS84, longitude
-   puis latitude) et les garde compressées en xz (`<couche>-<jour>-<empreinte>.geojson.xz`) ;
-3. n'écrit une archive que si son contenu a changé : l'empreinte porte sur le contenu
-   utile, sans les champs qui changent chaque nuit (`last_update`, `last_update_fme`,
-   horodatage de la réponse).
-
-Les archives vont dans `TCL_DATA_DIR/shapes` (`--output-dir`) ; leurs extensions
-(`.zip`, `.geojson.xz`) ne sont lues ni par le pipeline ni par l'audit des coupures.
-Tracés pour l'affichage seulement, jamais pour les mesures ; attribution OpenStreetMap
-(ODbL) obligatoire pour ceux de bus-tracker.fr (voir doc/api-donnees-grand-lyon.md).
+Les archives vont dans `TCL_DATA_DIR/shapes` (`--output-dir`) ; leur extension
+(`.geojson.xz`) n'est lue ni par le pipeline ni par l'audit des coupures. Le tracé sert à
+l'affichage seulement, jamais aux mesures. Les données de bus-tracker.fr ne sont pas
+utilisées (décision du 08/12/2026) : seule sa méthode de rapprochement inspire la V4.
 
 Usage :
-    python3 scripts/shapes_archive.py [--output-dir DOSSIER] [--gtfs-dir DOSSIER]
+    python3 scripts/shapes_archive.py [--output-dir DOSSIER]
 """
 
 import argparse
-import csv
 import hashlib
-import io
 import json
 import lzma
 import os
 import sys
 import tempfile
-import zipfile
 from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
@@ -42,12 +34,8 @@ from urllib.request import Request, urlopen
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.env_files import gtfs_dir, load_env_files, shapes_dir
-from scripts.gtfs_versions import list_versions, select_version
+from scripts.env_files import load_env_files, shapes_dir
 
-BUS_TRACKER_URL = "https://gtfs.bus-tracker.fr/tcl.zip"
-BUS_TRACKER_FILES = ("feed_info.txt", "trips.txt", "shapes.txt")
-BUS_TRACKER_PREFIX = "bus-tracker-tcl"
 WFS_URL = (
     "https://data.grandlyon.com/geoserver/sytral/ows?SERVICE=WFS&VERSION=2.0.0&request=GetFeature"
     "&typename=sytral:{layer}&outputFormat=application/json&SRSNAME=EPSG:4326&sortBy=gid"
@@ -95,39 +83,6 @@ def _already_archived(directory: Path, prefix: str, digest: str, suffix: str) ->
     return next(iter(sorted(directory.glob(f"{prefix}-*-{digest}{suffix}"))), None)
 
 
-def archive_bus_tracker(directory: Path, body: bytes, official_trip_ids: set[str] | None = None) -> tuple[Path, bool]:
-    """Archive le GTFS enrichi s'il a changé ; renvoie (archive, nouvelle ?)."""
-    with zipfile.ZipFile(io.BytesIO(body)) as source:
-        missing = [name for name in BUS_TRACKER_FILES if name not in source.namelist()]
-        if missing:
-            raise ValueError(f"GTFS enrichi incomplet : {', '.join(missing)} absent(s)")
-        contents = {name: source.read(name) for name in BUS_TRACKER_FILES}
-
-    trips = list(csv.DictReader(io.StringIO(contents["trips.txt"].decode("utf-8-sig"))))
-    if not trips:
-        raise ValueError("GTFS enrichi sans course")
-    without_shape = sum(1 for trip in trips if not (trip.get("shape_id") or "").strip())
-    if without_shape:
-        print(f"  ⚠ bus-tracker : {without_shape} course(s) sans shape_id sur {len(trips)}")
-    feed = next(csv.DictReader(io.StringIO(contents["feed_info.txt"].decode("utf-8-sig"))), {})
-    feed_start = (feed.get("feed_start_date") or "").strip() or "inconnu"
-    if official_trip_ids:
-        covered = len(official_trip_ids & {trip["trip_id"] for trip in trips}) / len(official_trip_ids)
-        print(f"  bus-tracker : {covered:.1%} des courses du GTFS officiel en vigueur ont un tracé")
-
-    digest = hashlib.sha256(contents["trips.txt"] + b"\0" + contents["shapes.txt"]).hexdigest()[:12]
-    existing = _already_archived(directory, BUS_TRACKER_PREFIX, digest, ".zip")
-    if existing:
-        return existing, False
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_LZMA) as archive:
-        for name in BUS_TRACKER_FILES:
-            archive.writestr(name, contents[name])
-    destination = directory / f"{BUS_TRACKER_PREFIX}-{feed_start}-{digest}.zip"
-    _write_atomically(destination, buffer.getvalue())
-    return destination, True
-
-
 def wfs_digest(document: dict) -> str:
     """Empreinte des tracés d'une couche, sans les champs mis à jour chaque nuit."""
     features = []
@@ -157,25 +112,12 @@ def archive_wfs_layer(directory: Path, layer: str, body: bytes, today: date) -> 
     return destination, True
 
 
-def official_trip_ids(gtfs_directory: Path, today: date) -> set[str] | None:
-    """Courses du GTFS officiel en vigueur (versions archivées), pour mesurer la couverture."""
-    if not gtfs_directory.is_dir():
-        return None
-    version = select_version(list_versions(gtfs_directory, migrate_current=False), today)
-    if version is None:
-        return None
-    with zipfile.ZipFile(version.path) as archive, archive.open("trips.txt") as trips:
-        return {row["trip_id"] for row in csv.DictReader(io.TextIOWrapper(trips, "utf-8-sig"))}
-
-
-def archive_all(directory: Path, fetch: Fetch = fetch_url, today: date | None = None,
-                official: set[str] | None = None) -> int:
+def archive_all(directory: Path, fetch: Fetch = fetch_url, today: date | None = None) -> int:
     """Archive toutes les sources ; renvoie le nombre d'échecs (une source en échec n'arrête pas les autres)."""
     today = today or datetime.now().date()
     directory.mkdir(parents=True, exist_ok=True)
     failures = 0
-    sources = [("bus-tracker.fr", BUS_TRACKER_URL, lambda body: archive_bus_tracker(directory, body, official))]
-    sources += [(layer, WFS_URL.format(layer=layer),
+    sources = [(layer, WFS_URL.format(layer=layer),
                  lambda body, layer=layer: archive_wfs_layer(directory, layer, body, today)) for layer in WFS_LAYERS]
     for label, url, archive in sources:
         try:
@@ -190,14 +132,11 @@ def archive_all(directory: Path, fetch: Fetch = fetch_url, today: date | None = 
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Archive les tracés des lignes (bus-tracker.fr et WFS Grand Lyon).")
+    parser = argparse.ArgumentParser(description="Archive les tracés des lignes du WFS Grand Lyon.")
     parser.add_argument("--output-dir", type=Path, default=None, help="Dossier des archives (défaut : TCL_DATA_DIR/shapes)")
-    parser.add_argument("--gtfs-dir", type=Path, default=None,
-                        help="GTFS officiel, pour mesurer la couverture des tracés (défaut : TCL_DATA_DIR/gtfs)")
     args = parser.parse_args()
     load_env_files()
-    official = official_trip_ids(args.gtfs_dir or gtfs_dir(), datetime.now().date())
-    failures = archive_all(args.output_dir or shapes_dir(), official=official)
+    failures = archive_all(args.output_dir or shapes_dir())
     return 1 if failures else 0
 
 

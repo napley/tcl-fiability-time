@@ -100,7 +100,7 @@ def gtfs_dir() -> Path:
 
 
 def shapes_dir() -> Path:
-    """Archives des tracés des lignes (V4 : bus-tracker.fr et WFS Grand Lyon, scripts/shapes_archive.py)."""
+    """Archives des tracés des lignes du WFS Grand Lyon (V4, scripts/shapes_archive.py)."""
     return (configured_data_dir() or PROJECT_DATA_DIR) / "shapes"
 
 

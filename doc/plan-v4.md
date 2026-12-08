@@ -2,15 +2,17 @@
 
 Ce plan se suit étape par étape. Chaque étape est **petite, testable et commitable seule**. Les décisions marquées **(à valider)** sont à confirmer avant de coder l’étape concernée ; celles qui engagent des services tiers (tuiles, licences, données personnelles) relèvent du responsable du projet.
 
+Révisé le 08/12/2026 : **source unique, le WFS Grand Lyon** (données officielles, licence ouverte). Les données de bus-tracker.fr ne sont pas utilisées ; seule sa démarche (un tracé par course, rattaché à la suite de ses arrêts) inspire le rapprochement de l’étape 3.
+
 ## 0. Avant de commencer
 
-**Prérequis** : V3 livrée ([`plan-v3.md`](plan-v3.md)) : la carte affiche le même déroulé arrêt par arrêt, sur fond plan ou satellite.
+**Prérequis** : V3 livrée ([`plan-v3.md`](plan-v3.md)) : la carte est un onglet de la vue d’une course.
 
-**À lire d’abord** : [`ROADMAP.md`](../ROADMAP.md), section « V4 » (décision du 02/12/2026 : **pas de suivi en direct**, la carte montre une course passée) ; [`doc/api-donnees-grand-lyon.md`](api-donnees-grand-lyon.md), sections 4 (WFS, tracés) et 6 (GTFS enrichi de bus-tracker.fr).
+**À lire d’abord** : [`ROADMAP.md`](../ROADMAP.md), section « V4 » (décision du 02/12/2026 : **pas de suivi en direct**, la carte montre une course passée) ; [`doc/api-donnees-grand-lyon.md`](api-donnees-grand-lyon.md), section 4 (couches WFS, URL, pièges) ; README, `make shapes-archive`.
 
 **Vérification** : `make test` et `make frontend-check` à la fin de chaque étape.
 
-**Règles** : français partout ; README dans le même commit que le code ; tests sans réseau ni données réelles ; le tracé sert **à l’affichage seulement**, jamais aux mesures.
+**Règles** : français partout ; README dans le même commit que le code ; tests sans réseau, au format réel des réponses WFS ; le tracé sert **à l’affichage seulement**, jamais aux mesures.
 
 ## 1. Objectif et périmètre
 
@@ -18,69 +20,78 @@ Ce plan se suit étape par étape. Chaque étape est **petite, testable et commi
 
 **Hors périmètre** : véhicules en mouvement, carte de toute une ligne ou du réseau, calculs sur le tracé.
 
-## 2. Décisions
+## 2. Ce que fournit le WFS, et ce qui manque
 
-1. **Tracé** (qualité vérifiée le 08/12/2026, voir `doc/api-donnees-grand-lyon.md`, section 6 : arrêts à 2–4 m de leur tracé en médiane, toujours dans l’ordre ; version alignée sur l’officielle en moins d’un jour) : `shapes.txt` du GTFS enrichi de bus-tracker.fr (`https://gtfs.bus-tracker.fr/tcl.zip`, mêmes `trip_id` que le GTFS officiel, un tracé par course calculé sur OpenStreetMap). Service tiers sans engagement : **archivé par version**, comme le GTFS officiel. Repli : WFS Grand Lyon (tracé par ligne et sens, tous les tracés en une requête avec `count=2000`), **archivé à chaque mise à jour** (au moins hebdomadaire, sans historique côté portail ; URL du bouton GeoJSON du portail, `SRSNAME=EPSG:4326&sortBy=gid`, environ 22 Mo pour les bus, voir `doc/api-donnees-grand-lyon.md`, section 4), puis segments droits entre arrêts.
-2. **Attribution** : « © contributeurs OpenStreetMap » (ODbL) pour le tracé et le fond plan, mention IGN pour le satellite, visibles en permanence sur la carte.
-3. **Bibliothèque** **(à valider)** : Leaflet (léger, tuiles raster, licence BSD-2-Clause) recommandé ; MapLibre GL si l’on veut des tuiles vectorielles. Chargée côté client uniquement (`next/dynamic`, `ssr: false`), seulement à l’ouverture de l’onglet.
-4. **Fonds de carte** **(à valider par le responsable)** :
-   - plan : tuiles OpenStreetMap, dont la politique d’usage interdit un usage intensif ; pour un site public, un fournisseur dédié ou un serveur de tuiles est plus sûr ;
-   - satellite : orthophotographies IGN (Géoplateforme, WMTS ouvert, sans clé) ;
-   - URL et attribution configurables (`NEXT_PUBLIC_MAP_TILES_PLAN`, `NEXT_PUBLIC_MAP_TILES_SATELLITE`).
-5. **Données personnelles** : les tuiles sont demandées par le navigateur de chaque visiteur au fournisseur, qui reçoit son adresse IP. À mentionner dans les informations du site, ou à éviter par un relais de tuiles côté serveur ; décision du responsable du projet.
+- Cinq couches (bus, tram, métro-funiculaire, navette fluviale, Rhônexpress), **archivées chaque jour depuis le 08/12/2026** quand elles changent (`make shapes-archive`, `TCL_DATA_DIR/shapes/`). Le WFS n’a pas d’historique : les journées antérieures s’afficheront sur la première version archivée.
+- Un tracé par **variante et sens** d’une ligne (`ligne`, `code_trace`, `sens`, `type_trace`), géométrie `MultiLineString`, coordonnées en longitude, latitude.
+- **Rien ne relie un tracé à une course** : `origine` et `destination` n’utilisent pas les identifiants d’arrêts du GTFS ; une ligne a plusieurs variantes (branches, services partiels), et des tracés de travaux publiés en même temps que les tracés normaux (4 sur 18 en tram le 08/12/2026). C’est l’objet des étapes 2 et 3.
 
 ## 3. Étapes
 
-### Étape 1 — Archive du GTFS enrichi
+### Étape 1 — Archive (faite le 08/12/2026)
 
-**Archivage fait le 08/12/2026, avant le reste de la V4** (aucune source ne garde d’historique) : `make shapes-archive`, timer quotidien `tcl-shapes-archive.timer`, GTFS enrichi et cinq couches WFS, une copie par version (voir README). Reste pour cette étape : l’import en base (étape 2) et le choix de la version d’après la date de service. La couverture est affichée au journal plutôt que bloquante : une version qui couvre mal le GTFS officiel en vigueur reste utile pour sa propre période.
+`scripts/shapes_archive.py`, timer `tcl-shapes-archive.timer` (07h30) : une copie compressée de chaque couche par version, empreinte sans les horodatages nocturnes, réponses tronquées refusées. Reste à faire ici : choisir, pour une date de service, la version en vigueur (la dernière archivée à cette date, ou la première pour les dates antérieures au 08/12/2026).
 
-Texte d’origine :
+### Étape 2 — Mesurer la qualité du rapprochement (avant tout code de production)
 
-Commande `make gtfs-shapes-refresh` sur le modèle de `scripts/gtfs_versions.py` : télécharge le GTFS enrichi, vérifie que ses `trip_id` couvrent ceux de la version officielle en vigueur (taux affiché, refus sous 99 %), l’archive avec son empreinte et sa date ; ne garde de l’archive que `shapes.txt` et `trips.txt` (`trip_id` → `shape_id`). Lancée après chaque nouvelle version officielle (`make update` ou timer).
+Script d’analyse `scripts/diagnose_shapes.py` (`make diagnose-shapes`) : pour chaque **motif de course** d’une ligne (suite distincte d’arrêts dans le GTFS en vigueur), appliquer le rapprochement de l’étape 3 et mesurer :
 
-**Acceptation** : tests sur une archive construite dans le test (couverture suffisante, insuffisante, archive corrompue) ; `make gtfs-shapes-refresh` sur le serveur, taux de couverture noté dans le README.
+- la distance de chaque arrêt au tracé retenu (médiane, P95, maximum) ;
+- le respect de l’ordre des arrêts le long du tracé ;
+- l’écart avec le second meilleur tracé (rapprochement ambigu ?) ;
+- la part des motifs sans tracé convenable (seuils de l’étape 3).
 
-### Étape 2 — Tracés en base
+Sur T1, T4, C1, C13, 38, 86, 115, puis sur toutes les lignes. **Repère** : un tracé calculé course par course place les arrêts à 2–4 m en médiane, toujours dans l’ordre (mesure du 08/12/2026 sur des tracés de bus-tracker.fr, à titre de comparaison seulement).
 
-Tables `shapes (gtfs_version, shape_id, coordinates JSONB)` et `trip_shapes (gtfs_version, trip_id, shape_id)`, remplies à l’import d’une version ; tracé simplifié à l’import (Douglas-Peucker, tolérance d’environ 5 m) pour alléger les réponses **(tolérance à valider sur une ligne sinueuse)**.
+**Acceptation** : chiffres notés dans le README ; décision de continuer (ou d’ajuster les seuils) prise sur ces chiffres.
+
+### Étape 3 — Rapprochement d’une course et d’un tracé
+
+Un rapprochement par **motif de course** (et non par course : quelques centaines de motifs par ligne et par version au lieu de 22 000 courses par jour), refait pour chaque nouvelle version du GTFS ou du WFS :
+
+1. **Assembler** chaque tracé : relier les parties de la `MultiLineString` bout à bout (une partie peut être à l’envers ; plus proche extrémité d’abord), en signalant les trous de plus de 50 m.
+2. **Candidats** : les tracés dont `ligne` est le nom court de la ligne du GTFS (`route_short_name`) ; à défaut (lignes absentes du WFS), tous les tracés de la couche dont les extrémités sont à moins de 300 m des terminus du motif **(seuil à valider)**.
+3. **Projection ordonnée** : projeter chaque arrêt sur le tracé **en avançant** (position le long du tracé jamais inférieure à celle de l’arrêt précédent), ce qui gère les boucles et choisit naturellement le bon sens ; un tracé qu’on ne peut parcourir dans l’ordre des arrêts est écarté.
+4. **Score** : distance médiane des arrêts au tracé, pénalisée par la distance maximale et par la longueur de tracé hors des terminus du motif (une variante plus longue que la course ne doit pas l’emporter) ; `type_trace` = `TVX` (travaux) seulement si aucun tracé nominal ne convient **(à valider : ou selon la date de la course et les alertes travaux)**.
+5. **Seuils** **(à valider sur les chiffres de l’étape 2)** : tracé retenu si la distance médiane est sous 15 m et la maximale sous 100 m ; sinon, **segments droits** entre arrêts, signalés comme tels sur la carte.
+6. **Découpage** : couper le tracé retenu aux positions projetées des arrêts, un tronçon par paire d’arrêts successifs.
+
+**Acceptation** : tests sur des tracés construits au format réel : parties désordonnées ou inversées, boucle, deux variantes d’une même ligne (branche, service partiel), tracé de travaux, aucun tracé convenable (repli).
+
+### Étape 4 — Tracés en base
+
+Tables `line_shapes (wfs_version, gid, ligne, code_trace, sens, type_trace, coordinates JSONB)` et `pattern_shapes (gtfs_version, wfs_version, pattern_id, gid, score, segments JSONB)` remplies au premier besoin d’une version, tracé simplifié (Douglas-Peucker, environ 5 m) **(tolérance à valider sur une ligne sinueuse)** ; motif d’une course retrouvé par la suite de ses arrêts.
 
 **Acceptation** : tests d’import et de simplification ; volume en base noté dans le README.
 
-### Étape 3 — Découpage par arrêt
+### Étape 5 — Route `/api/trips/shape`
 
-Projeter chaque arrêt de la course sur son tracé, dans l’ordre (point du tracé le plus proche, en avançant le long du tracé pour gérer les boucles), et découper le tracé en tronçons entre arrêts successifs. En Python à l’import (résultat stocké) ou dans la route API **(à valider)**. Repli : segment droit pour un arrêt à plus de 100 m du tracé.
-
-**Acceptation** : tests sur une ligne droite, une boucle, un arrêt hors tracé.
-
-### Étape 4 — Route `/api/trips/shape`
-
-Paramètres `line`, `date`, `trip` ; version du tracé choisie d’après la date de service ; renvoie les tronçons (coordonnées) et les arrêts (position, nom) ; 404 sans tracé (le frontend se replie sur les segments droits entre arrêts de `/api/trips/stops`).
+Paramètres `line`, `date`, `trip` ; versions choisies d’après la date de service ; renvoie les tronçons (coordonnées), les arrêts et la nature du tracé (`wfs` ou `segments-droits`).
 
 **Acceptation** : `make frontend-check` ; réponse vérifiée sur la base locale avec un tracé de test.
 
-### Étape 5 — Composant carte
+### Étape 6 — Composant carte
 
-- Onglets « Arrêts » / « Carte » dans la vue d’une course du panneau (`TripView`, V3) ; la carte n’est chargée qu’au premier clic sur l’onglet.
-- Tronçons colorés par la dérive (mêmes seuils que la V3), arrêts en pastilles colorées par le retard, nom et retard au survol ou au toucher ; vue cadrée sur la course.
-- Sélecteur plan / satellite, attributions visibles, zoom au clavier ; hauteur adaptée sur mobile.
-- Accessibilité : la liste des arrêts (onglet « Arrêts ») reste l’alternative textuelle de la carte.
+- Onglets « Arrêts » / « Carte » dans la vue d’une course (`TripView`, V3) ; carte chargée au premier clic sur l’onglet (`next/dynamic`, `ssr: false`).
+- Tronçons colorés par la dérive (seuils de la V3), arrêts colorés par le retard, nom et retard au survol ou au toucher ; vue cadrée sur la course ; mention « tracé approximatif » pour les segments droits.
+- Sélecteur plan / satellite, attributions visibles en permanence, zoom au clavier ; hauteur adaptée sur mobile.
+- La liste des arrêts reste l’alternative textuelle de la carte.
 
-**Acceptation** : `make frontend-check` ; contrôle visuel sur ordinateur et mobile (course mesurée, course sans tracé, passage plan / satellite) ; poids ajouté au chargement initial de la page nul (bibliothèque chargée à la demande).
-
-### Étape 6 — Repli WFS
-
-Si la course n’a pas de tracé (version non archivée, course absente) : tracé du WFS Grand Lyon choisi par `ligne` et `sens` puis par proximité des arrêts. Préalable : vérifier la correspondance des codes `ligne` du WFS avec ceux du GTFS (`3085`, `BRMC`) et la signification de `type_trace`.
-
-**Acceptation** : tests sur des réponses WFS au format réel ; part des courses affichées avec le repli, notée dans le README.
+**Acceptation** : `make frontend-check` ; contrôle visuel sur ordinateur et mobile (tracé WFS, segments droits, plan et satellite) ; rien ajouté au chargement initial de la page.
 
 ### Étape 7 — Documentation
 
-README (sources du tracé, attributions, fonds de carte et leur configuration, volumétrie), ROADMAP (V4 livrée), `doc/api-donnees-grand-lyon.md` si le format réel diffère de ce qui est décrit.
+README (rapprochement et ses chiffres, fonds de carte et leur configuration, attributions, volumétrie), ROADMAP (V4 livrée).
 
-## 4. Points ouverts
+## 4. Décisions à prendre
 
-- **Tuiles pour un site public** : fournisseur, quotas, coût éventuel (décision 4).
-- **Conditions d’utilisation de bus-tracker.fr** : seule l’attribution OpenStreetMap est publiée (`attributions.txt`) ; à confirmer auprès de l’éditeur avant un affichage public.
-- **Durée de vie de bus-tracker.fr** : si le service disparaît, les versions archivées restent utilisables ; les nouvelles versions passeraient par le repli WFS.
-- **Tronçons déviés** : la V2 voit les positions hors itinéraire ; les afficher sur la carte demanderait de garder les positions d’une course (aujourd’hui seulement datées aux arrêts).
+1. **Bibliothèque** **(à valider)** : Leaflet (léger, tuiles raster, licence BSD-2-Clause) recommandé ; MapLibre GL pour des tuiles vectorielles.
+2. **Fonds de carte** **(responsable du projet)** : plan OpenStreetMap (politique d’usage défavorable à un usage intensif : fournisseur dédié ou serveur de tuiles pour un site public) ; satellite IGN (Géoplateforme, WMTS ouvert, sans clé) ; URL et attribution configurables (`NEXT_PUBLIC_MAP_TILES_PLAN`, `NEXT_PUBLIC_MAP_TILES_SATELLITE`).
+3. **Données personnelles** **(responsable du projet)** : les tuiles sont demandées par le navigateur de chaque visiteur, qui transmet son adresse IP au fournisseur : le mentionner, ou relayer les tuiles par le serveur.
+4. **Licence des tracés WFS** : vérifier la licence du jeu « Réseau transport commun lyonnais » sur le portail et la mention à afficher.
+
+## 5. Points ouverts
+
+- **Journées antérieures au 08/12/2026** : affichées sur la première version archivée, sans garantie que le tracé était le même.
+- **Lignes sans tracé** (scolaires `JD` par exemple) : à chiffrer à l’étape 2 ; repli sur segments droits.
+- **Tronçons déviés** : la V2 voit les positions hors itinéraire ; les afficher demanderait de garder les positions d’une course (aujourd’hui seulement datées aux arrêts).
