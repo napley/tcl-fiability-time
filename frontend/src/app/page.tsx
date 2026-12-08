@@ -7,10 +7,20 @@ export default function HomePage() {
   return (
     <main className="page-shell">
       <header className="page-header">
-        <div className="page-header-line">
-          <h1>Fiabilité des lignes TCL</h1>
-          <p className="page-intro">Écarts estimés à l’horaire prévu, par ligne, heure et terminus.</p>
+        <div className="page-hero">
+          <span className="page-hero-icon" aria-hidden="true">🚌</span>
+          <div>
+            <h1>Votre bus est-il à l’heure ?</h1>
+            <p className="page-intro">
+              La fiabilité des lignes TCL, heure par heure, d’après les annonces temps réel.
+            </p>
+          </div>
         </div>
+        <ol className="page-steps">
+          <li>Choisissez une ligne</li>
+          <li>Repérez les heures en orange ou en rouge</li>
+          <li>Cliquez une barre pour voir ses courses</li>
+        </ol>
         <details className="page-help">
           <summary>Comment lire ces chiffres</summary>
           <ul>
