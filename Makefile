@@ -13,7 +13,7 @@ RECOMPRESS_ARGS ?=
 DIAGNOSE_ARGS ?=
 COMPARE_ARGS ?=
 
-.PHONY: help install update collect aggregate import pipeline detect-gaps recompress-archives recompress-vehicle-archives gtfs-list gtfs-refresh gtfs-add diagnose compare-positions test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
+.PHONY: help install update collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives gtfs-list gtfs-refresh gtfs-add diagnose compare-positions test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
 
 help:
 	@printf '%s\n' \
@@ -26,6 +26,7 @@ help:
 	  '  aggregate           Aggregate JSON/.tar.gz (AGGREGATE_ARGS accepts --input-dir/--output-dir)' \
 	  '  import              Import the aggregate into PostgreSQL (IMPORT_ARGS="...")' \
 	  '  pipeline            Stream/import by service date (AGGREGATE_ARGS accepts --service-date or --service-date-from/--service-date-to)' \
+	  '  pipeline-background Same as pipeline, detached as the systemd unit tcl-pipeline (sudo; logs: journalctl -u tcl-pipeline -f)' \
 	  '  detect-gaps         Scan snapshot timestamps, including processed archives (DETECT_GAPS_ARGS="...")' \
 	  '  recompress-archives Convert legacy .tar.gz daily archives to .tar.xz (RECOMPRESS_ARGS="--dry-run")' \
 	  '  recompress-vehicle-archives Convert legacy .vm.tar vehicle archives to .vm.tar.xz (RECOMPRESS_ARGS="--dry-run")' \
@@ -80,6 +81,16 @@ import:
 
 pipeline:
 	$(PYTHON) scripts/aggregate_tcl_passages.py --daily-import $(AGGREGATE_ARGS)
+
+# Recalcul détaché de la session (survit à la déconnexion SSH), mêmes réglages que
+# tcl-aggregate.service ; nom d'unité fixe : un second lancement est refusé tant que le
+# premier tourne. --collect : l'unité disparaît à la fin, même en échec (journal conservé).
+pipeline-background:
+	sudo systemd-run --unit=tcl-pipeline --collect --working-directory=$(CURDIR) \
+	  --property=Nice=10 --property=IOSchedulingClass=idle \
+	  --property=EnvironmentFile=-/etc/tcl-collect/credentials --setenv=PYTHONUNBUFFERED=1 \
+	  $(abspath $(PYTHON)) -u $(CURDIR)/scripts/aggregate_tcl_passages.py --daily-import $(AGGREGATE_ARGS)
+	@echo "Journal : journalctl -u tcl-pipeline -f    État : systemctl status tcl-pipeline    Arrêt : sudo systemctl stop tcl-pipeline"
 
 detect-gaps:
 	$(PYTHON) scripts/collection_gaps.py $(DETECT_GAPS_ARGS)

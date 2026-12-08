@@ -318,8 +318,10 @@ make pipeline                                                     # toutes les s
 make pipeline AGGREGATE_ARGS="--service-date 2026-12-02"          # une date de service
 make pipeline AGGREGATE_ARGS="--service-date-from 2026-12-01 --service-date-to 2026-12-07"
 make pipeline AGGREGATE_ARGS="--catch-up"                         # dates closes non encore importées
+make pipeline-background AGGREGATE_ARGS="--service-date-from 2026-12-04 --service-date-to 2026-12-08"  # même calcul, détaché (systemd-run)
 ```
 
+- **`make pipeline-background`** : lance le même calcul comme unité systemd temporaire `tcl-pipeline` (`systemd-run`, sudo), détachée de la session : un recalcul long survit à la fermeture de la connexion SSH. Mêmes réglages que `tcl-aggregate.service` (`Nice=10`, E/S en priorité basse, identifiants de `/etc/tcl-collect/credentials`) ; un second lancement est refusé tant que le premier tourne. Suivi : `journalctl -u tcl-pipeline -f` ; état : `systemctl status tcl-pipeline` ; arrêt : `sudo systemctl stop tcl-pipeline`. L’unité disparaît à la fin, son journal reste consultable.
 - **Les archives ne sont jamais déplacées ni modifiées** : elles restent là où la collecte les écrit (sous-dossiers compris, comme un ancien `processed_archives/`).
 - **Sans filtre** : toutes les sources sont lues et les lots encore ouverts sont importés en fin de lecture.
 - **Avec une date ou une plage** : seules ces dates sont importées et **remplacées entièrement** en base (sauf avec `--line`, qui ne remplace que la ligne). Seules les captures de la veille au surlendemain (UTC) sont lues; les archives `AAAA-MM-JJ.tar.xz` (ou `.tar.gz`) hors fenêtre ne sont pas ouvertes.
