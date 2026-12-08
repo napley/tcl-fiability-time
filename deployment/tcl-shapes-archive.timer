@@ -1,0 +1,13 @@
+[Unit]
+Description=Archive quotidienne des tracés des lignes TCL à 07h30
+
+[Timer]
+# bus-tracker.fr régénère son GTFS enrichi vers 05h30, le WFS se met à jour dans la nuit :
+# ni l'un ni l'autre ne garde d'historique, d'où un passage chaque jour.
+OnCalendar=*-*-* 07:30:00
+RandomizedDelaySec=15min
+Persistent=true
+Unit=tcl-shapes-archive.service
+
+[Install]
+WantedBy=timers.target

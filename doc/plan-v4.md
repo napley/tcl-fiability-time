@@ -33,6 +33,10 @@ Ce plan se suit étape par étape. Chaque étape est **petite, testable et commi
 
 ### Étape 1 — Archive du GTFS enrichi
 
+**Archivage fait le 08/12/2026, avant le reste de la V4** (aucune source ne garde d’historique) : `make shapes-archive`, timer quotidien `tcl-shapes-archive.timer`, GTFS enrichi et cinq couches WFS, une copie par version (voir README). Reste pour cette étape : l’import en base (étape 2) et le choix de la version d’après la date de service. La couverture est affichée au journal plutôt que bloquante : une version qui couvre mal le GTFS officiel en vigueur reste utile pour sa propre période.
+
+Texte d’origine :
+
 Commande `make gtfs-shapes-refresh` sur le modèle de `scripts/gtfs_versions.py` : télécharge le GTFS enrichi, vérifie que ses `trip_id` couvrent ceux de la version officielle en vigueur (taux affiché, refus sous 99 %), l’archive avec son empreinte et sa date ; ne garde de l’archive que `shapes.txt` et `trips.txt` (`trip_id` → `shape_id`). Lancée après chaque nouvelle version officielle (`make update` ou timer).
 
 **Acceptation** : tests sur une archive construite dans le test (couverture suffisante, insuffisante, archive corrompue) ; `make gtfs-shapes-refresh` sur le serveur, taux de couverture noté dans le README.

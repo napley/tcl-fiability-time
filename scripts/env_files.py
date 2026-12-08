@@ -99,6 +99,11 @@ def gtfs_dir() -> Path:
     return (configured_data_dir() or PROJECT_DATA_DIR) / "gtfs"
 
 
+def shapes_dir() -> Path:
+    """Archives des tracés des lignes (V4 : bus-tracker.fr et WFS Grand Lyon, scripts/shapes_archive.py)."""
+    return (configured_data_dir() or PROJECT_DATA_DIR) / "shapes"
+
+
 def state_file() -> Path:
     """Dernière date de service importée par le rattrapage."""
     return (configured_data_dir() or PROJECT_DATA_DIR) / "daily_pipeline_state.json"

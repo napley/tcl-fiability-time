@@ -108,7 +108,8 @@ fi
 echo ""
 echo "--- Installation des unités systemd ---"
 for unit in tcl-collect.service tcl-collect-vehicles.service tcl-aggregate.service \
-            tcl-aggregate.timer tcl-db-backup.service tcl-db-backup.timer; do
+            tcl-aggregate.timer tcl-db-backup.service tcl-db-backup.timer \
+            tcl-shapes-archive.service tcl-shapes-archive.timer; do
     sed -e "s|@PROJECT_DIR@|$PROJECT_DIR|g" \
         -e "s|@DATA_DIR@|$DATA_DIR|g" \
         -e "s|@VEHICLES_DIR@|$VEHICLES_DIR|g" \
@@ -122,11 +123,12 @@ sudo systemctl enable --now tcl-collect-vehicles.service
 sudo systemctl restart tcl-collect-vehicles.service
 sudo systemctl enable --now tcl-aggregate.timer
 sudo systemctl enable --now tcl-db-backup.timer
+sudo systemctl enable --now tcl-shapes-archive.timer
 
 echo ""
 echo "=== État ==="
 sudo systemctl status tcl-collect.service tcl-collect-vehicles.service --no-pager || true
-systemctl list-timers --no-pager tcl-aggregate.timer tcl-db-backup.timer || true
+systemctl list-timers --no-pager tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer || true
 
 cat <<EOF
 
@@ -136,6 +138,7 @@ Commandes utiles :
   journalctl -u tcl-collect.service -f        # Logs de la collecte
   journalctl -u tcl-collect-vehicles.service -f  # Logs des positions des véhicules
   journalctl -u tcl-aggregate.service         # Logs de l'agrégation quotidienne
+  journalctl -u tcl-shapes-archive.service    # Logs de l'archive des tracés
   sudo systemctl start tcl-aggregate.service  # Lancer l'agrégation maintenant
   systemctl list-timers tcl-aggregate.timer   # Prochaine agrégation
 

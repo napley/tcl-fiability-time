@@ -107,7 +107,7 @@ En V3, construire la séquence d’arrêts à partir des arrêts réellement des
 
 ## V4 — Carte de la course
 
-**Plan d’implémentation détaillé, étape par étape : [`doc/plan-v4.md`](doc/plan-v4.md).**
+**Plan d’implémentation détaillé, étape par étape : [`doc/plan-v4.md`](doc/plan-v4.md).** Archivage des tracés en place depuis le 08/12/2026 (`make shapes-archive`, timer quotidien), les sources n’ayant pas d’historique.
 
 **Objectif** : afficher le thermomètre de la V3 sur une carte, au choix sur fond plan ou satellite.
 

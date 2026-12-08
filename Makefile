@@ -13,7 +13,7 @@ RECOMPRESS_ARGS ?=
 DIAGNOSE_ARGS ?=
 COMPARE_ARGS ?=
 
-.PHONY: help install update collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives gtfs-list gtfs-refresh gtfs-add diagnose compare-positions test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
+.PHONY: help install update collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives gtfs-list gtfs-refresh gtfs-add diagnose compare-positions shapes-archive test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
 
 help:
 	@printf '%s\n' \
@@ -35,6 +35,7 @@ help:
 	  '  gtfs-add            Archive a past GTFS (GTFS_FILE=path.zip GTFS_FIRST_SEEN=YYYY-MM-DD)' \
 	  '  diagnose            Check feed hypotheses at trip endpoints (default: yesterday UTC; DIAGNOSE_ARGS="--date-from YYYY-MM-DD ...")' \
 	  '  compare-positions   Compare E estimates with passages dated by vehicle positions (default: yesterday; COMPARE_ARGS="--lines T1,115 ...")' \
+	  '  shapes-archive      Archive line shapes (bus-tracker.fr enriched GTFS, Grand Lyon WFS) when they change' \
 	  '  test                Run the Python unit tests' \
 	  '' \
 	  'Frontend:' \
@@ -109,6 +110,9 @@ diagnose:
 
 compare-positions:
 	$(PYTHON) scripts/compare_positions.py $(COMPARE_ARGS)
+
+shapes-archive:
+	$(PYTHON) scripts/shapes_archive.py
 
 gtfs-refresh:
 	$(PYTHON) scripts/gtfs_versions.py refresh
