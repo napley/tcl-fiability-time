@@ -15,7 +15,9 @@ Sur une période de captures, le rapport indique :
 
 Usage :
     python3 scripts/diagnose_journeys.py --input-dir data/tcl-passages \\
-        --date-from 2026-12-02 [--date-to 2026-12-02] [--lines T1,C3,TB11] [--csv out.csv]
+        [--date-from 2026-12-02] [--date-to 2026-12-02] [--lines T1,C3,TB11] [--csv out.csv]
+
+Sans --date-from, la veille (date UTC des captures) : dernière journée de captures complète.
 """
 
 import argparse
@@ -221,11 +223,18 @@ def _gtfs_for(gtfs_dir: Path, gtfs_file: Path | None, day: date) -> dict | None:
     return load_gtfs_file(version.path if version else gtfs_dir / CURRENT_GTFS_FILENAME)
 
 
+def default_capture_date(now: datetime | None = None) -> date:
+    """Veille de `now` en UTC (date des noms de captures) : dernière journée de captures complète."""
+    current = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
+    return current.date() - timedelta(days=1)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Diagnostic du flux et des retards aux terminus")
     parser.add_argument("--input-dir", type=Path, default=None,
                         help="Captures (défaut : TCL_DATA_DIR, sinon data)")
-    parser.add_argument("--date-from", type=date.fromisoformat, required=True, help="Date UTC de capture (incluse)")
+    parser.add_argument("--date-from", type=date.fromisoformat, default=None,
+                        help="Date UTC de capture (incluse, défaut : la veille)")
     parser.add_argument("--date-to", type=date.fromisoformat, help="Date UTC de capture (incluse, défaut : --date-from)")
     parser.add_argument("--lines", help="Lignes à suivre, séparées par des virgules (défaut : toutes)")
     parser.add_argument("--gtfs-dir", type=Path, default=None,
@@ -236,6 +245,7 @@ def main() -> int:
     load_env_files()
     args.input_dir = args.input_dir or sources_dir()
     args.gtfs_dir = args.gtfs_dir or gtfs_dir()
+    args.date_from = args.date_from or default_capture_date()
     date_to = args.date_to or args.date_from
 
     gtfs = _gtfs_for(args.gtfs_dir, args.gtfs_file, args.date_from)

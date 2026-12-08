@@ -555,7 +555,7 @@ make diagnose DIAGNOSE_ARGS="--date-from 2026-12-02 --lines T1,C3,TB11 --csv dat
 2. **Délai de retrait du flux** au terminus (disparition − dernière annonce), qui explique pourquoi la disparition n’est pas utilisée.
 3. **Retards calculés comme dans l’agrégation** : part des courses avec un départ, une arrivée (dont au terminus même) et une durée, et répartition des retards. Référence au 01/12/2026 : départ 69 %, arrivée 67 % (médiane +1,9 min ; 64 % avant le repli à 20 min), durée 65 %.
 
-Les dates sont celles des captures (UTC). `--csv` écrit le détail par course.
+Les dates sont celles des captures (UTC) ; sans `--date-from`, la veille (dernière journée de captures complète), donc `make diagnose` seul suffit pour le suivi courant. `--csv` écrit le détail par course.
 
 Les tests couvrent la collecte (écriture atomique, marqueurs, archivage), la lecture et le dédoublonnage, le rapprochement GTFS, les retards au départ et à l’arrivée et les durées, les courses prévues, les versions du GTFS et leur période, les coupures et leur cause, le rattrapage, les alertes, l’import et les migrations. Leurs jeux de données reprennent le format réel des API.
 

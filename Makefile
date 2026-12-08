@@ -30,7 +30,7 @@ help:
 	  '  gtfs-list           List archived GTFS versions and their validity periods' \
 	  '  gtfs-refresh        Download the published GTFS and archive it if it changed (.env or /etc/tcl-collect/credentials)' \
 	  '  gtfs-add            Archive a past GTFS (GTFS_FILE=path.zip GTFS_FIRST_SEEN=YYYY-MM-DD)' \
-	  '  diagnose            Check feed hypotheses at trip endpoints (DIAGNOSE_ARGS="--date-from YYYY-MM-DD ...")' \
+	  '  diagnose            Check feed hypotheses at trip endpoints (default: yesterday UTC; DIAGNOSE_ARGS="--date-from YYYY-MM-DD ...")' \
 	  '  test                Run the Python unit tests' \
 	  '' \
 	  'Frontend:' \

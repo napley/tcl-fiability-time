@@ -1,9 +1,9 @@
 import io
 import unittest
 from contextlib import redirect_stdout
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
-from scripts.diagnose_journeys import analyse, collect_tracks, print_report
+from scripts.diagnose_journeys import analyse, collect_tracks, default_capture_date, print_report
 
 GTFS = {
     "trip_schedules": {
@@ -73,6 +73,12 @@ class DiagnoseJourneysTests(unittest.TestCase):
         self.assertNotIn("end_delay_sec", rows["theorique"])
         counts = self.summary["counts"]
         self.assertEqual((counts["start"], counts["end"], counts["duration"]), (1, 1, 1))
+
+    def test_default_date_is_the_previous_utc_capture_day(self):
+        # 00:30 à Paris le 08/12 = 23:30 UTC le 07/12 : les captures du 07/12 (UTC) ne sont pas closes.
+        paris_after_midnight = datetime(2026, 12, 8, 0, 30, tzinfo=timezone(timedelta(hours=1)))
+        self.assertEqual(default_capture_date(paris_after_midnight), date(2026, 12, 6))
+        self.assertEqual(default_capture_date(datetime(2026, 12, 8, 9, 0, tzinfo=timezone.utc)), date(2026, 12, 7))
 
     def test_report_is_printed(self):
         output = io.StringIO()
