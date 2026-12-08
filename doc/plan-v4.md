@@ -45,6 +45,8 @@ Sur T1, T4, C1, C13, 38, 86, 115, puis sur toutes les lignes. **Repère** : un t
 
 **Acceptation** : chiffres notés dans le README ; décision de continuer (ou d’ajuster les seuils) prise sur ces chiffres.
 
+**Fait le 08/12/2026** : `make diagnose-shapes`, algorithme dans `scripts/shape_matching.py` (déjà celui de l’étape 3). **97 % des courses** rapprochées sur tout le réseau, arrêts à 5 m du tracé en médiane (P95 21 m) ; détail et cas restants dans le README. Seuils ajustés sur ces chiffres : médiane ≤ 40 m (funiculaires à 33–37 m), maximale ≤ 150 m (terminus en gare routière, Perrache à 102–111 m), jusqu’à 10 % d’arrêts hors du tracé (un détour ou un arrêt déplacé ne fait plus rejeter tout le parcours). **Décision : continuer avec le WFS.**
+
 ### Étape 3 — Rapprochement d’une course et d’un tracé
 
 Un rapprochement par **motif de course** (et non par course : quelques centaines de motifs par ligne et par version au lieu de 22 000 courses par jour), refait pour chaque nouvelle version du GTFS ou du WFS :
@@ -53,7 +55,7 @@ Un rapprochement par **motif de course** (et non par course : quelques centaines
 2. **Candidats** : les tracés dont `ligne` est le nom court de la ligne du GTFS (`route_short_name`) ; à défaut (lignes absentes du WFS), tous les tracés de la couche dont les extrémités sont à moins de 300 m des terminus du motif **(seuil à valider)**.
 3. **Projection ordonnée** : projeter chaque arrêt sur le tracé **en avançant** (position le long du tracé jamais inférieure à celle de l’arrêt précédent), ce qui gère les boucles et choisit naturellement le bon sens ; un tracé qu’on ne peut parcourir dans l’ordre des arrêts est écarté.
 4. **Score** : distance médiane des arrêts au tracé, pénalisée par la distance maximale et par la longueur de tracé hors des terminus du motif (une variante plus longue que la course ne doit pas l’emporter) ; `type_trace` = `TVX` (travaux) seulement si aucun tracé nominal ne convient **(à valider : ou selon la date de la course et les alertes travaux)**.
-5. **Seuils** **(à valider sur les chiffres de l’étape 2)** : tracé retenu si la distance médiane est sous 15 m et la maximale sous 100 m ; sinon, **segments droits** entre arrêts, signalés comme tels sur la carte.
+5. **Seuils** (fixés le 08/12/2026 d’après l’étape 2) : distance médiane ≤ 40 m, maximale ≤ 150 m, au plus 10 % d’arrêts hors du tracé, reliés localement par un segment droit ; sinon, **segments droits** entre tous les arrêts, signalés comme tels sur la carte.
 6. **Découpage** : couper le tracé retenu aux positions projetées des arrêts, un tronçon par paire d’arrêts successifs.
 
 **Acceptation** : tests sur des tracés construits au format réel : parties désordonnées ou inversées, boucle, deux variantes d’une même ligne (branche, service partiel), tracé de travaux, aucun tracé convenable (repli).
