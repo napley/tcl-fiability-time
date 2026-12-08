@@ -2,8 +2,9 @@
 # Mise à jour du projet (make update) : ne redémarre que ce que les fichiers modifiés
 # par le git pull exigent.
 #
-# - frontend : en mode développement, le dossier frontend/ est monté dans le conteneur
-#   et Next.js recharge seul les .tsx/.css. Dépendances npm et image ne sont refaites
+# - frontend : le dossier frontend/ est monté dans le conteneur. En mode développement
+#   (FRONTEND_MODE du .env), Next.js recharge seul les .tsx/.css ; en mode production,
+#   tout changement sous frontend/ redémarre le conteneur, qui refait le build. Dépendances npm et image ne sont refaites
 #   que si package.json, package-lock.json ou le Dockerfile changent ; le conteneur
 #   n'est recréé que si sa configuration change (docker-compose.yml, next.config.mjs).
 # - Python : dépendances réinstallées si requirements.txt change.
@@ -35,6 +36,13 @@ else
     echo "$changed" | sed 's/^/  /'
 fi
 
+frontend_mode() {
+    # FRONTEND_MODE du .env (le dernier l'emporte, comme pour Compose), development par défaut.
+    local mode
+    mode="$(sed -n 's/^FRONTEND_MODE=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"' ")"
+    echo "${mode:-development}"
+}
+
 touches() {
     # Vrai si un fichier modifié correspond au motif (expression régulière étendue).
     [ "$changed" = "FORCE" ] || echo "$changed" | grep -Eq "$1"
@@ -61,8 +69,12 @@ elif touches '^(docker-compose\.yml|frontend/next\.config\.mjs)$'; then
     echo "→ Conteneurs : configuration modifiée"
     $COMPOSE up -d
     $COMPOSE restart frontend
+elif [ "$(frontend_mode)" = production ] && touches '^frontend/'; then
+    echo "→ Frontend (mode production) : reconstruction, site indisponible environ une minute"
+    $COMPOSE up -d
+    $COMPOSE restart frontend
 else
-    echo "→ Frontend : rechargé à chaud par Next.js, pas de redémarrage"
+    echo "→ Frontend : rechargé à chaud par Next.js (ou inchangé), pas de redémarrage"
     $COMPOSE up -d
 fi
 

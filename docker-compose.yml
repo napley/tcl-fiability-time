@@ -27,7 +27,9 @@ services:
     init: true
     restart: unless-stopped
     environment:
-      NODE_ENV: development
+      # development (défaut) : next dev, rechargement à chaud ; production : next build
+      # puis next start (frontend/start.sh). À mettre à production sur le serveur public.
+      FRONTEND_MODE: ${FRONTEND_MODE:-development}
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${POSTGRES_USER:-tcluser}
@@ -40,7 +42,7 @@ services:
       - ./frontend:/app
       - frontend-node-modules:/app/node_modules
       - frontend-next-build:/app/.next
-    command: npm run dev
+    command: sh ./start.sh
     depends_on:
       db:
         condition: service_healthy
