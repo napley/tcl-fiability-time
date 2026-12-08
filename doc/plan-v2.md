@@ -1,6 +1,6 @@
 # Plan de la V2 — départ et arrivée mesurés par la position des véhicules
 
-Ce plan se suit étape par étape. Chaque étape est **petite, testable et commitable seule** ; ne passez à la suivante que lorsque ses critères d’acceptation sont remplis. Les décisions marquées **(à valider)** sont des propositions : à confirmer avant de coder l’étape concernée.
+Ce plan se suit étape par étape. Chaque étape est **petite, testable et commitable seule** ; ne passez à la suivante que lorsque ses critères d’acceptation sont remplis. Les décisions de calcul et d’affichage ont été validées le 08/12/2026.
 
 ## 0. Avant de commencer
 
@@ -49,9 +49,9 @@ make frontend-check        # dès qu’une étape touche le frontend
 
 ## 3. Décisions de calcul
 
-1. **Départ mesuré** : sortie d’un rayon de **250 m** autour du premier arrêt, datée au milieu des deux relevés qui l’encadrent (au plus 3 min d’écart). Le véhicule doit avoir été vu **dans** le rayon avant d’en sortir : sinon, pas de mesure. La traversée du rayon ajoute environ 30 s **(à valider : garder telle quelle et le documenter, ou retrancher une durée fixe)**.
+1. **Départ mesuré** : sortie d’un rayon de **250 m** autour du premier arrêt, datée au milieu des deux relevés qui l’encadrent (au plus 3 min d’écart). Le véhicule doit avoir été vu **dans** le rayon avant d’en sortir : sinon, pas de mesure. La traversée du rayon ajoute environ 30 s : valeur **gardée telle quelle et documentée** dans le README (décision du 08/12/2026), du même ordre que la précision des relevés.
 2. **Arrivée mesurée** : entrée dans un rayon de **150 m** autour du terminus, même datation.
-3. **Garde-fous** (un même véhicule apparaît parfois sous la course suivante, voir `doc/api-donnees-grand-lyon.md`, section 5) **(seuils à valider)** :
+3. **Garde-fous** (un même véhicule apparaît parfois sous la course suivante, voir `doc/api-donnees-grand-lyon.md`, section 5), validés le 08/12/2026 :
    - retard au départ mesuré entre −5 min et +90 min, à l’arrivée entre −20 min et +120 min ;
    - départ mesuré antérieur à l’arrivée mesurée ;
    - hors de ces bornes, la mesure est écartée (on garde `E`) et comptée dans le résumé du pipeline.
@@ -106,7 +106,7 @@ Même définition dans `postgres/init.sql`, migration dans `pending_schema_migra
 ### Étape 5 — Frontend
 
 - `/api/trips` renvoie les sources ; types dans `frontend/src/types.ts`.
-- Tableau des courses : écart mesuré distingué de l’estimé **(à valider : pictogramme ◉ « mesuré GPS » au survol, ou couleur du texte)** ; légende des états mise à jour.
+- Tableau des courses : écart mesuré suivi d’un pictogramme **◉**, « mesuré par GPS » au survol ; rien pour l’écart estimé (décision du 08/12/2026) ; légende des états mise à jour.
 - `TripDetail` : « Départ mesuré par GPS » / « Départ estimé (flux temps réel) », et de même pour l’arrivée.
 - « Comment lire ces chiffres » : un point sur les mesures GPS et le biais des départs estimés.
 
