@@ -61,6 +61,12 @@ CREATE TABLE IF NOT EXISTS trip_journeys (
     end_delay_lead_sec INTEGER CHECK (end_delay_lead_sec >= 0),
     -- Annonce incohérente (avance de plus de 20 min) : conservée, hors statistiques
     is_suspect BOOLEAN NOT NULL DEFAULT FALSE,
+    -- V2 : source des retards (position des véhicules ou estimation du flux) et
+    -- estimation gardée à côté de la mesure ; NULL avant le recalcul (estimation)
+    start_delay_source TEXT CHECK (start_delay_source IN ('mesure', 'estimation')),
+    end_delay_source TEXT CHECK (end_delay_source IN ('mesure', 'estimation')),
+    start_delay_estimate_sec INTEGER,
+    end_delay_estimate_sec INTEGER,
     PRIMARY KEY (service_date, line_id, direction_id, hour_slot, trip_id),
     CHECK (effective_duration_sec IS NULL OR scheduled_duration_sec IS NOT NULL),
     CHECK (

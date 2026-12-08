@@ -136,6 +136,18 @@ TRIP_JOURNEY_SUSPECT_MIGRATION = """
     ALTER TABLE trip_journeys
     ADD COLUMN IF NOT EXISTS is_suspect BOOLEAN NOT NULL DEFAULT FALSE
 """
+# V2 : départ et arrivée mesurés par la position des véhicules ou estimés par le flux
+# (source de chaque valeur), avec l'estimation gardée à côté de la mesure.
+DELAY_SOURCES = ("mesure", "estimation")
+TRIP_JOURNEY_DELAY_SOURCE_MIGRATION = """
+    ALTER TABLE trip_journeys
+    ADD COLUMN IF NOT EXISTS start_delay_source TEXT
+        CHECK (start_delay_source IN ('mesure', 'estimation')),
+    ADD COLUMN IF NOT EXISTS end_delay_source TEXT
+        CHECK (end_delay_source IN ('mesure', 'estimation')),
+    ADD COLUMN IF NOT EXISTS start_delay_estimate_sec INTEGER,
+    ADD COLUMN IF NOT EXISTS end_delay_estimate_sec INTEGER
+"""
 # Texte détaillé de l'alerte (champ `message` de l'API), affiché dans le frontend.
 SERVICE_ALERT_MESSAGE_MIGRATION = """
     ALTER TABLE service_alerts
@@ -254,6 +266,11 @@ def pending_schema_migrations(state_rows) -> list[str]:
         pending.append(TRIP_JOURNEY_DELAY_LEAD_MIGRATION)
     if "trip_journeys.is_suspect" not in columns:
         pending.append(TRIP_JOURNEY_SUSPECT_MIGRATION)
+    if not {
+        "trip_journeys.start_delay_source", "trip_journeys.end_delay_source",
+        "trip_journeys.start_delay_estimate_sec", "trip_journeys.end_delay_estimate_sec",
+    } <= columns:
+        pending.append(TRIP_JOURNEY_DELAY_SOURCE_MIGRATION)
     if TRIP_JOURNEY_INDEX_NAME not in indexes:
         pending.append(TRIP_JOURNEY_INDEX)
     if not has_table("collection_gaps"):
@@ -294,8 +311,10 @@ TRIP_JOURNEY_UPSERT = """
         service_date, line_id, direction_id, hour_slot, trip_id, vehicle_label,
         start_stop_id, end_stop_id, scheduled_duration_sec, effective_duration_sec,
         duration_delta_sec, start_delay_sec, end_delay_sec, is_observed, departure_time_sec,
-        start_delay_stop_id, end_delay_stop_id, end_delay_lead_sec, is_suspect
-    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        start_delay_stop_id, end_delay_stop_id, end_delay_lead_sec, is_suspect,
+        start_delay_source, end_delay_source, start_delay_estimate_sec, end_delay_estimate_sec
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+              %s, %s, %s, %s)
     ON CONFLICT (service_date, line_id, direction_id, hour_slot, trip_id) DO UPDATE SET
         vehicle_label = EXCLUDED.vehicle_label,
         start_stop_id = EXCLUDED.start_stop_id,
@@ -310,7 +329,11 @@ TRIP_JOURNEY_UPSERT = """
         start_delay_stop_id = EXCLUDED.start_delay_stop_id,
         end_delay_stop_id = EXCLUDED.end_delay_stop_id,
         end_delay_lead_sec = EXCLUDED.end_delay_lead_sec,
-        is_suspect = EXCLUDED.is_suspect
+        is_suspect = EXCLUDED.is_suspect,
+        start_delay_source = EXCLUDED.start_delay_source,
+        end_delay_source = EXCLUDED.end_delay_source,
+        start_delay_estimate_sec = EXCLUDED.start_delay_estimate_sec,
+        end_delay_estimate_sec = EXCLUDED.end_delay_estimate_sec
 """
 
 
@@ -550,6 +573,17 @@ def _validate_trip_journeys(records):
             raise ValueError(f"{location}.is_suspect must be a boolean")
         departure_time_sec = _optional_integer(record, "departure_time_sec", location, 0)
         end_delay_lead_sec = _optional_integer(record, "end_delay_lead_sec", location, 0)
+        sources = []
+        for side, delay in (("start", start_delay_sec), ("end", end_delay_sec)):
+            source = record.get(f"{side}_delay_source")
+            if source is not None and source not in DELAY_SOURCES:
+                raise ValueError(f"{location}.{side}_delay_source must be 'mesure', 'estimation' or null")
+            if source is not None and delay is None:
+                raise ValueError(f"{location}.{side}_delay_source requires a {side} delay")
+            sources.append(source)
+        delay_estimates = [
+            _optional_integer(record, f"{side}_delay_estimate_sec", location) for side in ("start", "end")
+        ]
         if end_delay_lead_sec is not None and end_delay_sec is None:
             raise ValueError(f"{location}.end_delay_lead_sec requires an arrival delay")
         if effective_duration_sec is None:
@@ -582,6 +616,8 @@ def _validate_trip_journeys(records):
             *delay_stop_ids,
             end_delay_lead_sec,
             is_suspect,
+            *sources,
+            *delay_estimates,
         ))
 
     return normalized

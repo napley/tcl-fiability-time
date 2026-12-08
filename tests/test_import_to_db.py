@@ -11,6 +11,7 @@ from scripts.import_to_db import (
     COLLECTION_GAP_UPSERT,
     LEGACY_ALERT_DELETE,
     SERVICE_ALERT_MESSAGE_MIGRATION,
+    TRIP_JOURNEY_DELAY_SOURCE_MIGRATION,
     SCHEMA_STATE_QUERY,
     STATUS_COLOR_MIGRATION,
     database_config,
@@ -35,6 +36,10 @@ COMPLETE_SCHEMA_STATE = [
     ("column", "trip_journeys.end_delay_stop_id"),
     ("column", "trip_journeys.end_delay_lead_sec"),
     ("column", "trip_journeys.is_suspect"),
+    ("column", "trip_journeys.start_delay_source"),
+    ("column", "trip_journeys.end_delay_source"),
+    ("column", "trip_journeys.start_delay_estimate_sec"),
+    ("column", "trip_journeys.end_delay_estimate_sec"),
     ("column", "collection_gaps.gap_start_at"),
     ("column", "collection_gaps.cause"),
     ("column", "service_alerts.alert_id"),
@@ -353,8 +358,8 @@ class ImportValidationTests(unittest.TestCase):
         journey = document["trip_journeys"][0]
         journey["end_delay_lead_sec"] = 16 * 60
         _, _, journeys = validate_data(document)
-        self.assertEqual(journeys[0][-2], 16 * 60)
-        self.assertIs(journeys[0][-1], False)  # is_suspect par défaut
+        self.assertEqual(journeys[0][-6], 16 * 60)
+        self.assertIs(journeys[0][-5], False)  # is_suspect par défaut
 
         journey["end_delay_sec"] = None
         journey["effective_duration_sec"] = None
@@ -366,10 +371,30 @@ class ImportValidationTests(unittest.TestCase):
     def test_suspect_flag_must_be_boolean(self):
         document = sample_document()
         document["trip_journeys"][0]["is_suspect"] = True
-        self.assertIs(validate_data(document)[2][0][-1], True)
+        self.assertIs(validate_data(document)[2][0][-5], True)
 
         document["trip_journeys"][0]["is_suspect"] = "oui"
         with self.assertRaisesRegex(ValueError, "is_suspect must be a boolean"):
+            validate_data(document)
+
+    def test_delay_sources_and_estimates_are_stored(self):
+        # V2 : départ mesuré par GPS, arrivée estimée ; estimation du départ gardée à côté.
+        document = sample_document()
+        journey = document["trip_journeys"][0]
+        journey.update(start_delay_source="mesure", end_delay_source="estimation",
+                       start_delay_estimate_sec=0, end_delay_estimate_sec=journey["end_delay_sec"])
+        self.assertEqual(validate_data(document)[2][0][-4:],
+                         ("mesure", "estimation", 0, journey["end_delay_sec"]))
+        # Fiche sans source (export ou calcul antérieur à la V2) : colonnes nulles.
+        self.assertEqual(validate_data(sample_document())[2][0][-4:], (None, None, None, None))
+
+        journey["start_delay_source"] = "gps"
+        with self.assertRaisesRegex(ValueError, "start_delay_source must be"):
+            validate_data(document)
+        journey["start_delay_source"] = "mesure"
+        journey["start_delay_sec"] = None
+        journey["effective_duration_sec"] = journey["duration_delta_sec"] = None
+        with self.assertRaisesRegex(ValueError, "start_delay_source requires a start delay"):
             validate_data(document)
 
     def test_rejects_duplicate_trip_journey_keys(self):
@@ -535,6 +560,14 @@ class SchemaMigrationTests(unittest.TestCase):
         state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "service_alerts.message")]
 
         self.assertEqual(pending_schema_migrations(state), [SERVICE_ALERT_MESSAGE_MIGRATION])
+
+    def test_delay_source_columns_are_added_once(self):
+        # Base antérieure à la V2 : une seule migration pour les quatre colonnes, puis plus rien.
+        v2_columns = {"start_delay_source", "end_delay_source", "start_delay_estimate_sec", "end_delay_estimate_sec"}
+        state = [row for row in COMPLETE_SCHEMA_STATE
+                 if not (row[0] == "column" and row[1].split(".")[-1] in v2_columns)]
+        self.assertEqual(pending_schema_migrations(state), [TRIP_JOURNEY_DELAY_SOURCE_MIGRATION])
+        self.assertEqual(pending_schema_migrations(COMPLETE_SCHEMA_STATE), [])
 
     def test_alert_message_is_imported_and_optional_in_old_exports(self):
         document = sample_document()
