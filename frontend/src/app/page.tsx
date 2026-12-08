@@ -1,14 +1,48 @@
 import Dashboard from '@/components/Dashboard';
+import { DAY_ON_TIME_GREEN_MIN, DAY_ON_TIME_ORANGE_MIN, ON_TIME_MAX_SEC, PARTIAL_ARRIVAL_COVERAGE } from '@/lib/delays';
+
+const percent = (share: number) => `${Math.round(share * 100)} %`;
 
 export default function HomePage() {
   return (
     <main className="page-shell">
       <header className="page-header">
-        <p className="eyebrow">Mobilité lyonnaise · V1 locale</p>
-        <h1>Fiabilité des lignes TCL</h1>
-        <p className="page-intro">
-          Consultez les retards et le nombre de courses par heure, direction et jour.
-        </p>
+        <div className="page-header-line">
+          <h1>Fiabilité des lignes TCL</h1>
+          <p className="page-intro">Écarts estimés à l’horaire prévu, par ligne, heure et terminus.</p>
+        </div>
+        <details className="page-help">
+          <summary>Comment lire ces chiffres</summary>
+          <ul>
+            <li>
+              Les écarts comparent les heures annoncées en temps réel par TCL à l’horaire prévu :
+              ce sont des <strong>estimations</strong>, pas des mesures de passage.
+            </li>
+            <li>
+              Une course est <strong>suivie</strong> quand son départ et son arrivée ont une estimation
+              (l’arrivée peut être estimée jusqu’à 20 min avant le terminus). Les courses sans
+              temps réel ne comptent ni à l’heure ni en retard.
+            </li>
+            <li>
+              Un créneau prend la couleur de son pire terminus, d’après l’écart médian des arrivées
+              estimées. Il est <strong>hachuré</strong> si moins de {percent(PARTIAL_ARRIVAL_COVERAGE)} des
+              courses prévues ont une arrivée estimée : la couleur repose alors sur peu de données.
+            </li>
+            <li>
+              Une journée est verte si au moins {percent(DAY_ON_TIME_GREEN_MIN)} des arrivées estimées
+              sont à ±{ON_TIME_MAX_SEC / 60} min, orange à partir de {percent(DAY_ON_TIME_ORANGE_MIN)},
+              rouge en dessous.
+            </li>
+            <li>
+              ⏸️ <strong>coupure de collecte</strong> : des relevés manquent, les statistiques peuvent
+              être incomplètes. ⚠️ <strong>alerte trafic</strong> publiée par TCL sur la période.
+            </li>
+            <li>
+              Les <strong>annonces incohérentes</strong> du flux (une course publiée sous l’identifiant
+              d’une autre) sont affichées mais écartées des calculs.
+            </li>
+          </ul>
+        </details>
       </header>
       <Dashboard />
       <footer className="page-footer">
