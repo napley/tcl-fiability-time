@@ -224,7 +224,7 @@ Points d’attention :
 | `.snapshots.lock` | Verrou : l’archivage le prend en exclusif, l’agrégation journalière en partagé pendant sa lecture |
 
 - L’archivage tourne dans un thread séparé, vérifie l’archive octet par octet avant de supprimer les sources, et conserve les fichiers en cas d’échec.
-- Identifiants refusés (HTTP 401) : arrêt avec le code 78; systemd ne relance pas le service.
+- Identifiants refusés (HTTP 401) : marqueur `.error` et nouvel essai au cycle suivant ; arrêt avec le code 78 (systemd ne relance pas le service) seulement si les refus durent 30 min sans aucun succès (`AUTH_FAILURE_TOLERANCE`). Un 401 isolé peut venir de l’API : le 05/12/2026 à 00:36 UTC, un seul 401, avec des identifiants valides, a arrêté la collecte des positions pendant deux jours et demi, quand le premier refus suffisait à l’arrêter.
 - **Conversion des anciennes archives** : `make recompress-archives` (`scripts/recompress_archives.py`) convertit chaque `AAAA-MM-JJ.tar.gz` du dossier des données (sous-dossiers compris) en `.tar.xz` : membres recopiés dans le même ordre, vérification nom par nom (taille, SHA-256), `fsync`, renommage, puis suppression du `.tar.gz`. Mesuré sur le 23/11/2026 : 251 Mo → 49 Mo, environ 8 min par journée. Chaque conversion se fait sous le verrou exclusif du dossier (collecte et agrégation n’y voient jamais les deux formats d’une même journée) ; une journée qui a déjà son `.tar.xz` n’est pas touchée. `RECOMPRESS_ARGS="--dry-run"` liste sans rien modifier, `--keep-original` garde les `.tar.gz`.
 - En production, la collecte tourne **24 h/24** (le réseau circule la nuit). Avant le 01/12/2026, elle s’arrêtait de 01:00 à 04:30 (voir `COLLECTION_PAUSE_UNTIL`).
 
@@ -234,7 +234,7 @@ Points d’attention :
 
 - **Dossier à part, jamais dans `TCL_DATA_DIR`** : `TCL_VEHICLES_DIR`, par défaut à côté (`/srv/tcl/data` → `/srv/tcl/data-vehicles`, ou `data-vehicles/` à la racine du projet). Le pipeline et `make detect-gaps` parcourent tout `TCL_DATA_DIR`, archives comprises : ~600 Ko par minute les ralentiraient ; `install.sh` refuse un dossier placé dedans.
 - `YYYYMMDDTHHMMSS.ffffffZ.vm.json.xz` : réponse brute compressée dès l’écriture (~29 Ko au lieu de ~600 Ko ; 581 véhicules sur 128 lignes le 04/12/2026 à 11:41), soit ~42 Mo par jour ; `.error` pour un appel raté ; `YYYY-MM-DD.vm.tar` : journée UTC terminée, sans recompression, vérifiée avant suppression des fichiers.
-- Un échec n’affecte pas la collecte des passages (service distinct) ; identifiants refusés : arrêt avec le code 78.
+- Un échec n’affecte pas la collecte des passages (service distinct) ; identifiants refusés pendant 30 min : arrêt avec le code 78 (même règle que les passages).
 
 ## Calculs
 
@@ -474,7 +474,7 @@ Deux traitements systemd (Ubuntu Server) :
 
 | Unité | Rôle |
 |---|---|
-| `tcl-collect.service` | Collecte 24 h/24 ; relance après 10 s en cas d’échec, sauf identifiants refusés (code 78) |
+| `tcl-collect.service` | Collecte 24 h/24 ; relance après 10 s en cas d’échec, sauf identifiants refusés pendant 30 min (code 78) |
 | `tcl-collect-vehicles.service` | Collecte d’essai des positions des véhicules toutes les 60 s, dans `TCL_VEHICLES_DIR` (voir « Positions des véhicules ») ; mêmes règles de relance |
 | `tcl-aggregate.service` | `aggregate_tcl_passages.py --daily-import --catch-up` (oneshot, `Nice=10`, E/S en priorité basse) |
 | `tcl-aggregate.timer` | Chaque jour à **09h00** (heure du serveur, à régler sur Europe/Paris), `Persistent=true` |

@@ -8,9 +8,10 @@ import unittest
 from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
+from scripts.collect_tcl_passages import AUTH_FAILURE_EXIT_CODE, AuthFailureTracker
 from scripts.collect_vehicle_positions import (
     archive_completed_vehicle_days,
     fetch_vehicles_once,
@@ -84,6 +85,32 @@ class VehicleSnapshotTests(unittest.TestCase):
             self.assertEqual(
                 sorted(path.name.rsplit(".", 1)[-1] for path in output_dir.iterdir()), ["error", "xz"],
             )
+
+    def test_an_isolated_401_is_retried_but_a_lasting_one_stops_the_collector(self):
+        # 05/12/2026 à 00:36 UTC : un seul 401, identifiants valides, collecte arrêtée 2 jours et demi.
+        request = Request("https://example.invalid/vehicle-monitoring.json")
+        now = [0.0]
+        tracker = AuthFailureTracker(tolerance=1800, clock=lambda: now[0])
+        unauthorized = HTTPError(request.full_url, 401, "Unauthorized", {}, None)
+        body = json.dumps(SIRI_RESPONSE).encode("utf-8")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+            with patch("scripts.collect_vehicle_positions.urlopen", side_effect=unauthorized):
+                self.assertIsNone(fetch_vehicles_once(request, output_dir, tracker))
+            now[0] = 60
+            with patch("scripts.collect_vehicle_positions.urlopen", return_value=FakeResponse(body)):
+                self.assertIsNotNone(fetch_vehicles_once(request, output_dir, tracker))
+
+            # Après un succès, la tolérance repart de zéro ; des refus continus pendant 30 min arrêtent.
+            for now[0] in (100, 1000):
+                with patch("scripts.collect_vehicle_positions.urlopen", side_effect=unauthorized):
+                    self.assertIsNone(fetch_vehicles_once(request, output_dir, tracker))
+            now[0] = 1900
+            with patch("scripts.collect_vehicle_positions.urlopen", side_effect=unauthorized):
+                with self.assertRaises(SystemExit) as stopped:
+                    fetch_vehicles_once(request, output_dir, tracker)
+            self.assertEqual(stopped.exception.code, AUTH_FAILURE_EXIT_CODE)
+            self.assertEqual(len(list(output_dir.glob("*.error"))), 4)
 
     def test_completed_days_are_archived_and_removed(self):
         with tempfile.TemporaryDirectory() as temp_dir:

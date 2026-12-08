@@ -38,6 +38,42 @@ API_URL = (
 MAX_RESPONSE_SIZE = 100 * 1024 * 1024  # 100 Mo
 # Identifiants refusés : systemd ne relance pas le service (RestartPreventExitStatus=78).
 AUTH_FAILURE_EXIT_CODE = 78
+# Un HTTP 401 isolé peut venir de l'API et non des identifiants (05/12/2026 à 00:36 UTC :
+# un seul 401 a arrêté la collecte des positions pendant 2 jours et demi). On ne s'arrête
+# que si les refus durent au moins AUTH_FAILURE_TOLERANCE secondes sans aucun succès.
+AUTH_FAILURE_TOLERANCE = 30 * 60
+
+
+class AuthFailureTracker:
+    """Refus d'authentification (HTTP 401) consécutifs : abandon après une durée de tolérance."""
+
+    def __init__(self, tolerance: float = AUTH_FAILURE_TOLERANCE, clock=time.monotonic) -> None:
+        self.tolerance = tolerance
+        self._clock = clock
+        self._first_failure: float | None = None
+
+    def record_failure(self) -> bool:
+        """Enregistre un 401 ; True s'il faut abandonner (refus depuis la durée de tolérance)."""
+        now = self._clock()
+        if self._first_failure is None:
+            self._first_failure = now
+        return now - self._first_failure >= self.tolerance
+
+    def record_success(self) -> None:
+        self._first_failure = None
+
+
+def handle_auth_failure(output_dir: Path, tracker: "AuthFailureTracker", error: HTTPError) -> str:
+    """Marqueur `.error` d'un 401 ; SystemExit(AUTH_FAILURE_EXIT_CODE) si les refus persistent."""
+    if tracker.record_failure():
+        write_failure_marker(output_dir, datetime.now(timezone.utc), "HTTP 401")
+        print(
+            f"Authentification refusée (HTTP 401) depuis {tracker.tolerance / 60:g} min : "
+            "vérifiez vos identifiants Grand Lyon.",
+            file=sys.stderr,
+        )
+        raise SystemExit(AUTH_FAILURE_EXIT_CODE) from error
+    return "HTTP 401 (nouvel essai au prochain cycle)"
 SNAPSHOT_SUFFIX = ".json"
 # Un appel raté laisse une trace `<horodatage>.error` : la détection des coupures
 # distingue ainsi une API indisponible d'un serveur ou collecteur arrêté.
@@ -315,6 +351,7 @@ def collect(
     last_archive_check = 0.0
     last_alerts_check: float | None = None
     last_alerts_written: dict = {}
+    auth_failures = AuthFailureTracker()
     with ThreadPoolExecutor(max_workers=1) as archive_executor:
         while True:
             if archive_future is not None and archive_future.done():
@@ -344,14 +381,10 @@ def collect(
                     body = response.read()
                 json.loads(body)
             except HTTPError as error:
-                if error.code == 401:
-                    write_failure_marker(output_dir, datetime.now(timezone.utc), "HTTP 401")
-                    print(
-                        "Authentification refusée (HTTP 401) : vérifiez vos identifiants Grand Lyon.",
-                        file=sys.stderr,
-                    )
-                    raise SystemExit(AUTH_FAILURE_EXIT_CODE) from error
-                failure = f"HTTP {error.code}"
+                failure = (
+                    handle_auth_failure(output_dir, auth_failures, error)
+                    if error.code == 401 else f"HTTP {error.code}"
+                )
             except json.JSONDecodeError as error:
                 failure = f"Réponse JSON invalide : {error}"
             except ValueError as error:
@@ -362,6 +395,7 @@ def collect(
                 print(f"Échec de la récupération : {failure}", file=sys.stderr)
                 write_failure_marker(output_dir, datetime.now(timezone.utc), failure)
             else:
+                auth_failures.record_success()
                 timestamp = datetime.now(timezone.utc)
                 destination = write_snapshot(output_dir, timestamp, body)
                 print(f"{timestamp.isoformat()} — {len(body)} octets enregistrés dans {destination}")

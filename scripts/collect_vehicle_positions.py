@@ -28,23 +28,25 @@ from urllib.request import Request, urlopen
 
 try:
     from scripts.collect_tcl_passages import (
-        AUTH_FAILURE_EXIT_CODE,
         FAILURE_MARKER_SUFFIX,
         MAX_RESPONSE_SIZE,
+        AuthFailureTracker,
         _archive_matches,
         _write_atomically,
         fsync_path,
+        handle_auth_failure,
         write_failure_marker,
     )
     from scripts.env_files import load_env_files, vehicles_dir
 except ImportError:  # lancement direct : python3 scripts/collect_vehicle_positions.py
     from collect_tcl_passages import (
-        AUTH_FAILURE_EXIT_CODE,
         FAILURE_MARKER_SUFFIX,
         MAX_RESPONSE_SIZE,
+        AuthFailureTracker,
         _archive_matches,
         _write_atomically,
         fsync_path,
+        handle_auth_failure,
         write_failure_marker,
     )
     from env_files import load_env_files, vehicles_dir
@@ -123,8 +125,12 @@ def archive_completed_vehicle_days(output_dir: Path, today: date) -> list[Path]:
     return created
 
 
-def fetch_vehicles_once(request: Request, output_dir: Path) -> Path | None:
-    """Un relevé : instantané écrit, ou marqueur `.error` ; SystemExit si identifiants refusés."""
+def fetch_vehicles_once(
+    request: Request, output_dir: Path, auth_failures: AuthFailureTracker | None = None,
+) -> Path | None:
+    """Un relevé : instantané écrit, ou marqueur `.error` ; SystemExit si les identifiants
+    sont refusés depuis la durée de tolérance (voir AuthFailureTracker)."""
+    auth_failures = auth_failures or AuthFailureTracker()
     failure = None
     try:
         with urlopen(request, timeout=20) as response:
@@ -134,11 +140,10 @@ def fetch_vehicles_once(request: Request, output_dir: Path) -> Path | None:
             body = response.read()
         count = vehicle_count(json.loads(body))
     except HTTPError as error:
-        if error.code == 401:
-            write_failure_marker(output_dir, datetime.now(timezone.utc), "HTTP 401")
-            print("Authentification refusée (HTTP 401) : vérifiez vos identifiants Grand Lyon.", file=sys.stderr)
-            raise SystemExit(AUTH_FAILURE_EXIT_CODE) from error
-        failure = f"HTTP {error.code}"
+        failure = (
+            handle_auth_failure(output_dir, auth_failures, error)
+            if error.code == 401 else f"HTTP {error.code}"
+        )
     except json.JSONDecodeError as error:
         failure = f"Réponse JSON invalide : {error}"
     except ValueError as error:
@@ -149,6 +154,7 @@ def fetch_vehicles_once(request: Request, output_dir: Path) -> Path | None:
         print(f"Échec du relevé des véhicules : {failure}", file=sys.stderr)
         write_failure_marker(output_dir, datetime.now(timezone.utc), failure)
         return None
+    auth_failures.record_success()
     timestamp = datetime.now(timezone.utc)
     path = write_vehicles_snapshot(output_dir, timestamp, body)
     print(f"{timestamp.isoformat()} — {count} véhicules, {path.stat().st_size} octets dans {path}")
@@ -161,6 +167,7 @@ def collect_vehicles(output_dir: Path, interval: float, username: str, password:
     request = Request(VEHICLE_MONITORING_URL, headers={"Authorization": f"Basic {credentials}"})
     print(f"Positions des véhicules toutes les {interval:g} secondes dans {output_dir}.")
     archived_until: date | None = None
+    auth_failures = AuthFailureTracker()
     while True:
         started_at = time.monotonic()
         today = datetime.now(timezone.utc).date()
@@ -171,7 +178,7 @@ def collect_vehicles(output_dir: Path, interval: float, username: str, password:
                 archived_until = today
             except (OSError, RuntimeError, tarfile.TarError) as error:
                 print(f"Échec de l’archivage quotidien : {error}", file=sys.stderr)
-        fetch_vehicles_once(request, output_dir)
+        fetch_vehicles_once(request, output_dir, auth_failures)
         time.sleep(max(0, interval - (time.monotonic() - started_at)))
 
 
