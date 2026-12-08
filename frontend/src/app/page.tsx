@@ -8,9 +8,9 @@ export default function HomePage() {
     <main className="page-shell">
       <header className="page-header">
         <div className="page-hero">
-          <span className="page-hero-icon" aria-hidden="true">🚌</span>
+          <span className="page-hero-icon" aria-hidden="true">⏱️</span>
           <div>
-            <h1>Votre bus est-il à l’heure ?</h1>
+            <h1>Votre ligne est-elle à l’heure ?</h1>
             <p className="page-intro">
               La fiabilité des lignes TCL, heure par heure, d’après les annonces temps réel.
             </p>
@@ -18,8 +18,8 @@ export default function HomePage() {
         </div>
         <ol className="page-steps">
           <li>Choisissez une ligne</li>
-          <li>Repérez les heures en orange ou en rouge</li>
-          <li>Cliquez une barre pour voir ses courses</li>
+          <li>Visualisez sa fiabilité horaire</li>
+          <li>Cliquez sur le jour ou la barre horaire pour plus de détail</li>
         </ol>
         <details className="page-help">
           <summary>Comment lire ces chiffres</summary>
