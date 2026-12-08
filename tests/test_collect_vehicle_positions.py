@@ -1,3 +1,4 @@
+import fcntl
 import io
 import json
 import lzma
@@ -5,6 +6,7 @@ import os
 import tarfile
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -15,6 +17,7 @@ from scripts.collect_tcl_passages import AUTH_FAILURE_EXIT_CODE, AuthFailureTrac
 from scripts.collect_vehicle_positions import (
     archive_completed_vehicle_days,
     convert_legacy_vehicle_archive,
+    convert_legacy_vehicle_archives,
     fetch_vehicles_once,
     vehicle_count,
     write_vehicles_snapshot,
@@ -158,6 +161,21 @@ class VehicleSnapshotTests(unittest.TestCase):
                 legacy.write_bytes(b"")
                 convert_legacy_vehicle_archive(legacy)
 
+
+    def test_an_archive_being_converted_elsewhere_is_skipped(self):
+        # 08/12/2026 : deux conversions lancées en parallèle ; la seconde a planté sur les
+        # archives déjà converties et supprimées par la première.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+            legacy = output_dir / "2026-12-04.vm.tar"
+            with tarfile.open(legacy, "w"):
+                pass
+            with legacy.open("rb") as other_process, redirect_stdout(io.StringIO()) as output:
+                fcntl.flock(other_process, fcntl.LOCK_EX)
+                self.assertEqual(convert_legacy_vehicle_archives(output_dir), 0)
+            self.assertIn("conversion en cours dans un autre processus", output.getvalue())
+            self.assertTrue(legacy.exists())
+            self.assertFalse((output_dir / "2026-12-04.vm.tar.xz").exists())
 
 class VehiclesDirTests(unittest.TestCase):
     def test_default_is_next_to_the_data_dir_never_inside(self):

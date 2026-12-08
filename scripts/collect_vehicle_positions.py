@@ -17,6 +17,7 @@ successifs se ressemblent). Un appel raté laisse un marqueur `.error`.
 
 import argparse
 import base64
+import fcntl
 import hashlib
 import io
 import json
@@ -212,12 +213,27 @@ def convert_legacy_vehicle_archives(output_dir: Path, dry_run: bool = False) -> 
     print(f"{len(archives)} archive(s) {LEGACY_VEHICLES_ARCHIVE_SUFFIX} dans {output_dir}.")
     failures = 0
     for index, path in enumerate(archives, start=1):
-        size_before = path.stat().st_size
-        if dry_run:
-            print(f"  {path.name} : {size_before / 1e6:.1f} Mo")
-            continue
         try:
-            converted = convert_legacy_vehicle_archive(path)
+            # Verrou sur l'archive elle-même : une seconde conversion lancée en parallèle
+            # (08/12/2026) passe son chemin au lieu de la traiter deux fois. Aucun fichier
+            # de verrou créé : lancé avec sudo, il appartiendrait à root.
+            with path.open("rb") as legacy_handle:
+                try:
+                    fcntl.flock(legacy_handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    print(f"… [{index}/{len(archives)}] {path.name} : conversion en cours dans un autre processus")
+                    continue
+                if not path.exists():
+                    print(f"✓ [{index}/{len(archives)}] {path.name} : déjà convertie par un autre processus")
+                    continue
+                size_before = path.stat().st_size
+                if dry_run:
+                    print(f"  {path.name} : {size_before / 1e6:.1f} Mo")
+                    continue
+                converted = convert_legacy_vehicle_archive(path)
+        except FileNotFoundError:
+            print(f"✓ [{index}/{len(archives)}] {path.name} : déjà convertie par un autre processus")
+            continue
         except (OSError, tarfile.TarError, lzma.LZMAError, EOFError) as error:
             failures += 1
             print(f"❌ [{index}/{len(archives)}] {path.name} : {error}", file=sys.stderr)
