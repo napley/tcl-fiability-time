@@ -224,6 +224,15 @@ https://data.grandlyon.com/geoserver/sytral/ows?service=WFS&version=2.0.0&reques
   &typename=sytral:tcl_sytral.tcllignebus_2_0_0&outputFormat=application/json
 ```
 
+URL du bouton GeoJSON du portail (relevée le 08/12/2026), **à utiliser pour l'archivage** : elle fixe la projection et l'ordre des tracés.
+
+```
+https://data.grandlyon.com/geoserver/sytral/ows?SERVICE=WFS&VERSION=2.0.0&request=GetFeature
+  &typename=sytral:tcl_sytral.tcllignebus_2_0_0&outputFormat=application/json&SRSNAME=EPSG:4326&sortBy=gid
+```
+
+Testée le 08/12/2026 : les 1 744 tracés en une réponse (21,9 Mo), triés par `gid`. **Piège** : la réponse déclare `"crs": "urn:ogc:def:crs:EPSG::4326"`, notation qui implique normalement l'ordre latitude, longitude, mais les coordonnées sont bien en **longitude, latitude** (`[4.93198833, 45.73454117]`), comme le veut GeoJSON : ne pas inverser les axes d'après ce champ.
+
 `count=<n>` limite le nombre d'entités, `propertyName=<champ1>,<champ2>` restreint les attributs ; `request=GetCapabilities` liste les couches.
 
 | Couche (`sytral:tcl_sytral.…`) | Contenu | Entités au 02/12/2026 |
