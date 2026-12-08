@@ -25,11 +25,13 @@ export default function HomePage() {
           <summary>Comment lire ces chiffres</summary>
           <ul>
             <li>
-              Les écarts comparent les heures annoncées en temps réel par TCL à l’horaire prévu :
-              ce sont des <strong>estimations</strong>, pas des mesures de passage.
+              Les écarts comparent à l’horaire prévu le passage <strong>mesuré</strong> par la position
+              GPS du véhicule (◉) quand il est suivi, sinon l’heure <strong>estimée</strong> en temps réel
+              par TCL. Au départ, l’estimation reprend souvent l’heure prévue alors que le véhicule
+              part 2 à 3 min plus tard : un écart au départ estimé est à lire avec prudence.
             </li>
             <li>
-              Une course est <strong>suivie</strong> quand son départ et son arrivée ont une estimation
+              Une course est <strong>suivie</strong> quand son départ et son arrivée sont mesurés ou estimés
               (l’arrivée peut être estimée jusqu’à 20 min avant le terminus). Les courses sans
               temps réel ne comptent ni à l’heure ni en retard.
             </li>

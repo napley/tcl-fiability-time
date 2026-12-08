@@ -4,20 +4,24 @@ import {
   formatJourneyTime,
   getDifferenceClass,
   journeyDataStatus,
+  measuredDeltas,
   measurementPlace,
 } from '@/lib/journeys';
 import type { TripJourney } from '@/types';
+import { MeasuredMark } from './TripTable';
 
 /**
  * Détail complet d'une course : horaires prévus et estimés, arrêts de mesure, durées.
  * Titre lisible (heure de départ prévue et terminus), identifiant GTFS en petit dessous ;
  * sans aucune estimation, seule la durée prévue est affichée (les autres valeurs seraient vides).
+ * V2 : une heure mesurée par la position GPS du véhicule est suivie de ◉.
  */
 export default function TripDetail({ journey }: { journey: TripJourney }) {
   const hasEstimate = journey.effective_departure_time_sec !== null
     || journey.effective_arrival_time_sec !== null
     || journey.duration_delta_sec !== null
     || journey.end_delay_sec !== null;
+  const measured = measuredDeltas(journey);
   return (
     <div className="hour-tooltip-journey">
       <div className="hour-tooltip-journey-heading">
@@ -43,28 +47,38 @@ export default function TripDetail({ journey }: { journey: TripJourney }) {
         <div className="hour-tooltip-time-header" role="row">
           <span role="columnheader">Étape</span>
           <span role="columnheader">Heure prévue</span>
-          <span role="columnheader">Heure estimée</span>
+          <span role="columnheader">Heure réelle</span>
         </div>
         <div className="hour-tooltip-time-row" role="row">
           <span role="rowheader">Départ</span>
           <strong role="cell">{formatJourneyTime(journey.scheduled_departure_time_sec)}</strong>
-          <strong role="cell">{formatJourneyTime(journey.effective_departure_time_sec)}</strong>
+          <strong role="cell">
+            {formatJourneyTime(journey.effective_departure_time_sec)}
+            {measured.departure ? <MeasuredMark /> : null}
+          </strong>
         </div>
         <div className="hour-tooltip-time-row" role="row">
           <span role="rowheader">Arrivée</span>
           <strong role="cell">{formatJourneyTime(journey.scheduled_arrival_time_sec)}</strong>
-          <strong role="cell">{formatJourneyTime(journey.effective_arrival_time_sec)}</strong>
+          <strong role="cell">
+            {formatJourneyTime(journey.effective_arrival_time_sec)}
+            {measured.arrival ? <MeasuredMark /> : null}
+          </strong>
         </div>
       </div>
       {journey.is_observed ? (
         <span className="hour-tooltip-measurement-places">
           {[
-            measurementPlace(journey.start_delay_stop_id, journey.start_stop_id,
-              'Départ estimé au premier arrêt', 'Départ estimé à un arrêt proche du départ'),
-            measurementPlace(journey.end_delay_stop_id, journey.end_stop_id,
-              'arrivée estimée au terminus', journey.end_delay_lead_sec !== null
-                ? `arrivée estimée ${Math.round(journey.end_delay_lead_sec / 60)} min avant le terminus`
-                : 'arrivée estimée peu avant le terminus'),
+            measured.departure
+              ? 'Départ mesuré par GPS au premier arrêt'
+              : measurementPlace(journey.start_delay_stop_id, journey.start_stop_id,
+                'Départ estimé au premier arrêt', 'Départ estimé à un arrêt proche du départ'),
+            measured.arrival
+              ? 'arrivée mesurée par GPS au terminus'
+              : measurementPlace(journey.end_delay_stop_id, journey.end_stop_id,
+                'arrivée estimée au terminus', journey.end_delay_lead_sec !== null
+                  ? `arrivée estimée ${Math.round(journey.end_delay_lead_sec / 60)} min avant le terminus`
+                  : 'arrivée estimée peu avant le terminus'),
           ].filter(Boolean).join(' · ') || 'Dans le flux avec l’horaire théorique seulement : aucune estimation temps réel près des terminus'}
         </span>
       ) : null}
@@ -76,7 +90,7 @@ export default function TripDetail({ journey }: { journey: TripJourney }) {
         {hasEstimate ? (
         <>
         <div className="hour-tooltip-metric">
-          <span>Durée totale estimée</span>
+          <span>{measured.duration ? 'Durée totale mesurée' : 'Durée totale estimée'}</span>
           <strong className={`hour-tooltip-delta${getDifferenceClass(journey.duration_delta_sec)}`}>
             {formatDuration(journey.effective_duration_sec)}
           </strong>

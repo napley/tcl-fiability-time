@@ -28,27 +28,40 @@ export function formatCompactDuration(seconds: number | null): string {
 
 export type DeltaSubject = 'departure' | 'arrival' | 'duration';
 
-const DELTA_SUBJECTS: Record<DeltaSubject, { missing: string; onTime: string }> = {
-  departure: { missing: 'Départ non estimé', onTime: 'Départ estimé à l’heure prévue' },
-  arrival: { missing: 'Arrivée non estimée', onTime: 'Arrivée estimée à l’heure prévue' },
-  duration: { missing: 'Durée non estimée', onTime: 'Trajet estimé de la durée prévue' },
+const DELTA_SUBJECTS: Record<DeltaSubject, { missing: string; noun: string; feminine: boolean }> = {
+  departure: { missing: 'Départ non renseigné', noun: 'Départ', feminine: false },
+  arrival: { missing: 'Arrivée non renseignée', noun: 'Arrivée', feminine: true },
+  duration: { missing: 'Durée non renseignée', noun: 'Trajet', feminine: false },
 };
 
 /**
- * Infobulle d'un écart du tableau : sens de l'écart en toutes lettres, rappel qu'il s'agit
- * d'une estimation (« Arrivée estimée 3 min après l’heure prévue »).
+ * Infobulle d'un écart du tableau : sens de l'écart en toutes lettres et sa nature, mesure
+ * GPS (V2) ou estimation du flux (« Arrivée mesurée par GPS 3 min après l’heure prévue »).
  */
-export function describeDelta(subject: DeltaSubject, seconds: number | null, isSuspect = false): string {
+export function describeDelta(
+  subject: DeltaSubject,
+  seconds: number | null,
+  isSuspect = false,
+  measured = false,
+): string {
   const prefix = isSuspect ? 'Annonce incohérente, hors statistiques. ' : '';
-  if (seconds === null) return prefix + DELTA_SUBJECTS[subject].missing;
+  const { missing, noun, feminine } = DELTA_SUBJECTS[subject];
+  if (seconds === null) return prefix + missing;
+  const nature = measured ? `mesuré${feminine ? 'e' : ''} par GPS` : `estimé${feminine ? 'e' : ''}`;
   const minutes = Math.round(seconds / 60);
-  if (minutes === 0) return prefix + DELTA_SUBJECTS[subject].onTime;
-  const amount = `${Math.abs(minutes)} min`;
   if (subject === 'duration') {
-    return `${prefix}Trajet estimé ${amount} plus ${minutes > 0 ? 'long' : 'court'} que prévu`;
+    if (minutes === 0) return `${prefix}${noun} ${nature} de la durée prévue`;
+    return `${prefix}${noun} ${nature} ${Math.abs(minutes)} min plus ${minutes > 0 ? 'long' : 'court'} que prévu`;
   }
-  const label = subject === 'departure' ? 'Départ estimé' : 'Arrivée estimée';
-  return `${prefix}${label} ${amount} ${minutes > 0 ? 'après' : 'avant'} l’heure prévue`;
+  if (minutes === 0) return `${prefix}${noun} ${nature} à l’heure prévue`;
+  return `${prefix}${noun} ${nature} ${Math.abs(minutes)} min ${minutes > 0 ? 'après' : 'avant'} l’heure prévue`;
+}
+
+/** Écarts mesurés par GPS (V2) : départ, arrivée, et durée quand les deux le sont. */
+export function measuredDeltas(journey: TripJourney): Record<DeltaSubject, boolean> {
+  const departure = journey.start_delay_source === 'mesure';
+  const arrival = journey.end_delay_source === 'mesure';
+  return { departure, arrival, duration: departure && arrival };
 }
 
 /** Écart compact pour le tableau : minutes arrondies et signées (« +3 », « −91 », « 0 »), « — » sans estimation. */
@@ -95,9 +108,9 @@ export function journeyDataKind(journey: TripJourney): JourneyDataKind {
 }
 
 export const JOURNEY_DATA_LABELS: Record<JourneyDataKind, string> = {
-  complete: 'Départ et arrivée estimés',
-  'start-only': 'Départ estimé seulement',
-  'end-only': 'Arrivée estimée seulement',
+  complete: 'Départ et arrivée connus',
+  'start-only': 'Départ connu seulement',
+  'end-only': 'Arrivée connue seulement',
   theoretical: 'Sans temps réel',
   missing: 'Non collectée',
   suspect: 'Annonce incohérente',

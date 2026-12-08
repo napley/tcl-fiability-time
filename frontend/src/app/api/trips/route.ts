@@ -64,7 +64,9 @@ export async function GET(request: Request) {
          end_delay_stop_id,
          end_delay_lead_sec,
          is_suspect,
-         is_observed
+         is_observed,
+         start_delay_source,
+         end_delay_source
        FROM trip_journeys
        WHERE line_id = $1
          AND service_date = $2::date

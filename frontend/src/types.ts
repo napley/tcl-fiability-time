@@ -75,4 +75,9 @@ export interface TripJourney {
   /** Annonce incohérente : heures publiées conservées, course exclue des statistiques. */
   is_suspect: boolean;
   is_observed: boolean;
+  /** V2 : retard mesuré par la position GPS du véhicule ou estimé par le flux (null : aucun, ou fiche antérieure). */
+  start_delay_source: DelaySource | null;
+  end_delay_source: DelaySource | null;
 }
+
+export type DelaySource = 'mesure' | 'estimation';

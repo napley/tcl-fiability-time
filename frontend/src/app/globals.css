@@ -2018,6 +2018,15 @@ h1 {
 }
 
 .trip-table-delta.is-early { color: #1d4ed8; }
+
+/* V2 : écart mesuré par la position GPS du véhicule (TripTable, TripDetail, légende). */
+.trip-measured {
+  margin-left: 2px;
+  color: #475569;
+  font-size: 0.72em;
+  font-weight: 400;
+  vertical-align: 1px;
+}
 .trip-table-delta.is-on-time { color: #15803d; }
 .trip-table-delta.is-delayed { color: #c2410c; }
 .trip-table-delta.is-late { color: #b91c1c; }

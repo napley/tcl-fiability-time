@@ -9,6 +9,7 @@ import {
   getDifferenceClass,
   JOURNEY_DATA_LABELS,
   journeyDataKind,
+  measuredDeltas,
   sortJourneys,
   type JourneyDataKind,
 } from '@/lib/journeys';
@@ -26,6 +27,16 @@ export function TripStateIcon({ kind }: { kind: JourneyDataKind }) {
     : <span className={`trip-state is-${kind}`} aria-hidden="true" />;
 }
 
+/** Écart mesuré par la position GPS du véhicule (V2), plutôt qu'estimé par le flux. */
+export function MeasuredMark() {
+  return (
+    <>
+      <span className="trip-measured" aria-hidden="true">◉</span>
+      <span className="visually-hidden"> mesuré par GPS</span>
+    </>
+  );
+}
+
 const LEGEND_KINDS: JourneyDataKind[] = ['complete', 'start-only', 'end-only', 'theoretical', 'missing', 'suspect'];
 
 /** Légende des états, repliée par défaut, et rappel sur la nature des écarts (panneaux). */
@@ -40,11 +51,12 @@ export function TripStateLegend() {
               <TripStateIcon kind={kind} /> {JOURNEY_DATA_LABELS[kind]}
             </li>
           ))}
+          <li><MeasuredMark /> Écart mesuré par la position GPS du véhicule</li>
         </ul>
       </details>
       <p className="trips-panel-note">
-        Écarts en minutes par rapport à l’horaire prévu, d’après les dernières annonces temps réel
-        de TCL ; ce ne sont pas des mesures. Cliquez une course pour son détail.
+        Écarts en minutes par rapport à l’horaire prévu : <MeasuredMark /> mesurés par la position GPS
+        du véhicule, sinon estimés d’après les annonces temps réel de TCL. Cliquez une course pour son détail.
       </p>
     </>
   );
@@ -58,8 +70,8 @@ interface TripTableProps {
 
 /**
  * Tableau compact des courses d'un créneau, une ligne par course, groupé par terminus :
- * départ et arrivée prévus, durée prévue du trajet, chacun suivi de son écart estimé
- * (sens en toutes lettres au survol), état des données. Une ligne
+ * départ et arrivée prévus, durée prévue du trajet, chacun suivi de son écart (◉ : mesuré
+ * par GPS, sinon estimé ; sens en toutes lettres au survol), état des données. Une ligne
  * s'ouvre sur le détail complet (TripDetail).
  */
 export default function TripTable({ journeys, stats = [] }: TripTableProps) {
@@ -96,6 +108,7 @@ export default function TripTable({ journeys, stats = [] }: TripTableProps) {
               const key = `${journey.direction_id}:${journey.trip_id}`;
               const kind = journeyDataKind(journey);
               const isOpen = openTrip === key;
+              const measured = measuredDeltas(journey);
               // Annonce incohérente : écarts affichés mais neutres (hors statistiques).
               const deltaClass = (seconds: number | null) => (
                 kind === 'suspect' ? ' is-neutral' : getDifferenceClass(seconds)
@@ -122,27 +135,30 @@ export default function TripTable({ journeys, stats = [] }: TripTableProps) {
                       </button>
                       <span
                         className={`trip-table-delta${deltaClass(journey.start_delay_sec)}`}
-                        title={describeDelta('departure', journey.start_delay_sec, kind === 'suspect')}
+                        title={describeDelta('departure', journey.start_delay_sec, kind === 'suspect', measured.departure)}
                       >
                         {formatCompactDelta(journey.start_delay_sec)}
+                        {measured.departure ? <MeasuredMark /> : null}
                       </span>
                     </td>
                     <td>
                       {formatJourneyTime(journey.scheduled_arrival_time_sec)}
                       <span
                         className={`trip-table-delta${deltaClass(journey.end_delay_sec)}`}
-                        title={describeDelta('arrival', journey.end_delay_sec, kind === 'suspect')}
+                        title={describeDelta('arrival', journey.end_delay_sec, kind === 'suspect', measured.arrival)}
                       >
                         {formatCompactDelta(journey.end_delay_sec)}
+                        {measured.arrival ? <MeasuredMark /> : null}
                       </span>
                     </td>
                     <td>
                       {formatCompactDuration(journey.scheduled_duration_sec)}
                       <span
                         className={`trip-table-delta${deltaClass(journey.duration_delta_sec)}`}
-                        title={describeDelta('duration', journey.duration_delta_sec, kind === 'suspect')}
+                        title={describeDelta('duration', journey.duration_delta_sec, kind === 'suspect', measured.duration)}
                       >
                         {formatCompactDelta(journey.duration_delta_sec)}
+                        {measured.duration ? <MeasuredMark /> : null}
                       </span>
                     </td>
                     <td className="trip-table-state" title={JOURNEY_DATA_LABELS[kind]}>
