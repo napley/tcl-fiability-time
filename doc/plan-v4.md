@@ -14,7 +14,7 @@ Ce plan se suit étape par étape. Chaque étape est **petite, testable et commi
 
 ## 1. Objectif et périmètre
 
-**Objectif** : dans le détail par arrêt d’une course (V3), un onglet « Carte » montre son parcours, chaque tronçon coloré par sa dérive, les arrêts en pastilles colorées par leur retard, sur fond plan ou satellite.
+**Objectif** : dans la vue d’une course (V3), un onglet « Carte » montre son parcours, chaque tronçon coloré par sa dérive, les arrêts en pastilles colorées par leur retard, sur fond plan ou satellite.
 
 **Hors périmètre** : véhicules en mouvement, carte de toute une ligne ou du réseau, calculs sur le tracé.
 
@@ -57,7 +57,7 @@ Paramètres `line`, `date`, `trip` ; version du tracé choisie d’après la dat
 
 ### Étape 5 — Composant carte
 
-- Onglets « Arrêts » / « Carte » dans `TripStopsDialog` (V3) ; la carte n’est chargée qu’au premier clic sur l’onglet.
+- Onglets « Arrêts » / « Carte » dans la vue d’une course du panneau (`TripView`, V3) ; la carte n’est chargée qu’au premier clic sur l’onglet.
 - Tronçons colorés par la dérive (mêmes seuils que la V3), arrêts en pastilles colorées par le retard, nom et retard au survol ou au toucher ; vue cadrée sur la course.
 - Sélecteur plan / satellite, attributions visibles, zoom au clavier ; hauteur adaptée sur mobile.
 - Accessibilité : la liste des arrêts (onglet « Arrêts ») reste l’alternative textuelle de la carte.

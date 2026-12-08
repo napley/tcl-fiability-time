@@ -84,7 +84,7 @@ Une date de service est le jour civil du départ prévu (00:00 → 23:59, Europe
 ### Parcours utilisateur
 
 1. Clic sur une tranche V1 → panneau latéral : courses groupées par terminus, comparaison des durées prévue/estimée, alertes et coupures du créneau (existant).
-2. Clic sur une course → schéma « thermomètre » : liste des arrêts, chacun coloré selon son retard (avance, à l’heure, retard), reliés par des segments colorés selon la dérive du tronçon. La carte est reportée en V4.
+2. Clic sur une course → le panneau affiche la vue de la course (retour au tableau par « ← », Échap ou le retour du navigateur ; course dans l’URL) : petite courbe du retard le long de la ligne, puis la liste des arrêts en « thermomètre », chacun coloré selon son retard, reliés par des segments colorés selon la dérive du tronçon (décision du 08/12/2026, `doc/plan-v3.md`, étape 6). La carte est reportée en V4.
 
 ### Mesure
 

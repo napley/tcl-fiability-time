@@ -26,14 +26,14 @@ make frontend-check        # dès qu’une étape touche le frontend
 
 ## 1. Objectif et périmètre
 
-**Objectif** : depuis le détail d’une course (panneau d’un créneau ou d’une journée), voir ses arrêts dans l’ordre avec l’horaire prévu, le retard à chaque arrêt et le retard **pris sur chaque tronçon** (« dérive »), coloré pour repérer les points noirs.
+**Objectif** : en cliquant une course (panneau d’un créneau ou d’une journée), voir ses arrêts dans l’ordre avec l’horaire prévu, le retard à chaque arrêt et le retard **pris sur chaque tronçon** (« dérive »), coloré pour repérer les points noirs.
 
 **Définitions** :
 
 - *Retard à l’arrêt i* : heure de passage − horaire GTFS de l’arrêt i (départ prévu au premier arrêt, arrivée prévue aux autres). `None` si inconnu.
 - *Dérive du tronçon (j → i)* : retard à i − retard à j, j étant le **dernier arrêt précédent au retard connu**. Positive : temps perdu ; négative : temps rattrapé.
 
-**Hors périmètre** : statistiques par tronçon agrégées sur plusieurs jours (voir § 5), carte (V4), courses supprimées et déviations (ROADMAP, V3, « Gestion des déviations »).
+**Hors périmètre** : statistiques par tronçon agrégées sur plusieurs jours (voir § 5), graphique espace-temps de plusieurs courses, carte (V4), courses supprimées et déviations (ROADMAP, V3, « Gestion des déviations »).
 
 ## 2. Décisions de calcul
 
@@ -114,13 +114,31 @@ Paramètres `line`, `date`, `trip` (validation comme `/api/trips`) ; dépliage d
 
 **Acceptation** : `make frontend-check` ; avec des lignes de test en base locale, arrêts dans l’ordre, noms présents, dérives cohérentes.
 
-### Étape 6 — Affichage « thermomètre »
+### Étape 6 — Vue d’une course dans le panneau
 
-- `lib/delays.ts` : seuils de dérive distincts de ceux des retards **(à valider)** : `< −60 s` bleu (rattrapé), `≤ 60 s` vert (dans le bruit de mesure), `≤ 180 s` orange, au-delà rouge.
-- `TripStopsDialog` : liste verticale des arrêts (pastille du retard, nom, heure prévue, retard), segments colorés par la dérive ; mention de la source (« mesuré par GPS, ±30 s » ou « estimé, en avance en début de ligne ») ; dialogue accessible (`role="dialog"`, `aria-modal`, Échap ne ferme que le dialogue, bouton « Fermer ») ; ouvert par un bouton « Détail par arrêt » dans `TripDetail`, par-dessus le panneau, état dans `Dashboard`.
-- Mobile : plein écran sous 640 px.
+Décidé le 08/12/2026 : pas de dialogue par-dessus le panneau, mais une **navigation dans le même panneau**, comme une liste qui ouvre une fiche.
 
-**Acceptation** : `make frontend-check` ; contrôle visuel sur ordinateur et mobile (course mesurée, course estimée, arrêts sans retard en gris « — »).
+**Navigation** :
+
+- Un clic sur une course du tableau (`TripTable`, panneau d’un créneau ou heure dépliée du détail d’une journée) **remplace le contenu du panneau** par la vue de la course ; le dépliage actuel de `TripDetail` sous la ligne disparaît (un seul clic pour tout voir).
+- Retour au tableau, **à la même position de défilement** : bouton « ← Courses de 08 h » (« ← Journée du 4 décembre » depuis le détail d’une journée), touche Échap (un premier appui revient au tableau, un second ferme le panneau), bouton retour du navigateur ou du téléphone.
+- La course entre dans l’URL (`…&trip=<trip_id>`) : lien partageable vers une course précise ; à l’ouverture d’un tel lien, panneau du créneau ouvert directement sur la course.
+- Mobile : le panneau est déjà en plein écran ; l’en-tête et la courbe restent visibles pendant le défilement de la liste.
+
+**Contenu de la vue** (`TripView`, nouveau composant, reprend `TripDetail`) :
+
+1. **En-tête** : « Course de 08:04 → Debourg », identifiant GTFS en petit ; départ, arrivée et trajet prévus avec leurs écarts (◉ si mesurés) ; source des retards par arrêt (« mesurée par GPS, ±30 s » ou « estimée, en avance en début de ligne »).
+2. **Courbe du retard** le long de la ligne, en petit (environ 60 px, sans noms d’arrêts) : arrêts en abscisse, retard en ordonnée, ligne de référence à 0 ; une pente montante signale du temps perdu. Toucher ou survoler un point fait défiler la liste jusqu’à l’arrêt. Dessin en SVG, sans bibliothèque.
+3. **Liste des arrêts** (« thermomètre ») : pour chaque arrêt, pastille colorée par le retard (seuils de la grille), nom, heure prévue, retard ; arrêt non daté : cercle vide et « — », la dérive suivante partant du dernier arrêt connu. Entre deux arrêts, trait vertical coloré par la dérive du tronçon, et la dérive en clair (« ▲ +3 min sur ce tronçon », « ▼ −2 min rattrapées ») seulement au-delà d’une minute.
+4. **Course sans aucun passage connu** (non collectée, sans temps réel) : en-tête, liste des arrêts avec les heures prévues seulement, mention « aucune donnée temps réel pour cette course ».
+
+**Seuils de dérive** dans `lib/delays.ts`, distincts de ceux des retards **(à valider)** : `< −60 s` bleu (rattrapé), `≤ 60 s` vert (dans le bruit de mesure), `≤ 180 s` orange, au-delà rouge.
+
+**Accessibilité** : la liste est l’alternative textuelle de la courbe (courbe `aria-hidden`) ; focus placé sur le titre de la vue à l’ouverture, rendu à la ligne de la course au retour.
+
+**Acceptation** : `make frontend-check` ; contrôle visuel sur ordinateur et mobile depuis les deux panneaux (course mesurée, course estimée, course sans données, arrêt non daté) ; retour à la même position par le bouton, Échap et le retour du navigateur ; lien partagé ouvrant la bonne course.
+
+**Plus tard** : toutes les courses d’un créneau superposées dans un graphique espace-temps (temps en abscisse, arrêts en ordonnée, « graphique de Marey »), pour voir les tronçons lents communs à plusieurs courses et les rattrapages ; à rapprocher des statistiques par tronçon (§ 5).
 
 ### Étape 7 — Documentation et déploiement
 
