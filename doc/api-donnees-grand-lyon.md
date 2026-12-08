@@ -213,7 +213,7 @@ Fichiers lus par `scripts/gtfs_loader.py` : `trips.txt`, `stop_times.txt`, `rout
 
 ## 4. Tracés des lignes — WFS
 
-**Pagination** (revérifié le 08/12/2026 : avec `count=2000`, les 1 744 tracés de bus arrivent en une réponse, et `startIndex` avec `sortBy=gid` pagine correctement ; `resultType=hits` donne le total sans les données) : sans `count`, le GeoServer de Grand Lyon ne renvoyait que 1 000 objets par réponse ; sans pagination, des lignes entières manquent (15, 52, 89, C5, C7, C12… d'après Lyon Pocket, `CLAUDE.md` et `coupures/README.md`). Le tracé de RX en est absent, bien que la ligne circule dans le flux SIRI.
+**Pagination** (revérifié le 08/12/2026 : avec `count=2000`, les 1 744 tracés de bus arrivent en une réponse, et `startIndex` avec `sortBy=gid` pagine correctement ; `resultType=hits` donne le total sans les données) : sans `count`, le GeoServer de Grand Lyon ne renvoyait que 1 000 objets par réponse ; sans pagination, des lignes entières manquent (15, 52, 89, C5, C7, C12… d'après Lyon Pocket, `CLAUDE.md` et `coupures/README.md`). Le tracé de RX n'est dans aucune couche `tcl_sytral` : il est publié à part, dans `rx_rhonexpress.rxligne_2_0_0` (voir le tableau des couches ci-dessous).
 
 Jeu « Réseau transport commun lyonnais » : <https://data.grandlyon.com/portail/fr/jeux-de-donnees/reseau-transport-commun-lyonnais/info>. Constaté le 02/12/2026 : service WFS GeoServer **accessible sans authentification**, réponse GeoJSON en WGS84 (longitude, latitude).
 
@@ -237,9 +237,10 @@ Même URL, en changeant `typename`, pour les autres couches (testé le 08/12/202
 
 | Couche | Taille | Contenu |
 |---|---|---|
-| `tcllignetram_2_0_0` | 0,9 Mo | 18 tracés, T1 à T7 : 14 `NOM` (« Semaine 09 - 2026 V2 ») et 4 `TVX` (« ADOF 2025 »), tracés de travaux publiés **en même temps** que les nominaux ; **Rhônexpress absent** |
+| `tcllignetram_2_0_0` | 0,9 Mo | 18 tracés, T1 à T7 : 14 `NOM` (« Semaine 09 - 2026 V2 ») et 4 `TVX` (« ADOF 2025 »), tracés de travaux publiés **en même temps** que les nominaux ; Rhônexpress n'y est pas |
 | `tcllignemf_2_0_0` | 33 Ko | 12 tracés : métros A, B, C, D, funiculaires F1, F2 |
 | `tcllignefluv` | 5 Ko | 2 tracés : NAVI1, sans `type_trace` ni `nom_version` |
+| `rx_rhonexpress.rxligne_2_0_0` (`typename=sytral:rx_rhonexpress.rxligne_2_0_0`, schéma distinct) | 33 Ko | 2 tracés `RX` (Aller Part-Dieu → Saint-Exupéry, Retour), mêmes attributs que les couches TCL |
 
 `nom_version` n'indique pas la fraîcheur d'une couche (« Semaine 09 - 2026 » pour les trams le 08/12/2026) : se fier à `last_update`. Une même ligne peut avoir un tracé nominal et un tracé de travaux : le rattachement à une course doit choisir par proximité des arrêts, pas par `type_trace`.
 
