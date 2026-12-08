@@ -233,6 +233,16 @@ https://data.grandlyon.com/geoserver/sytral/ows?SERVICE=WFS&VERSION=2.0.0&reques
 
 Testée le 08/12/2026 : les 1 744 tracés en une réponse (21,9 Mo), triés par `gid`. **Piège** : la réponse déclare `"crs": "urn:ogc:def:crs:EPSG::4326"`, notation qui implique normalement l'ordre latitude, longitude, mais les coordonnées sont bien en **longitude, latitude** (`[4.93198833, 45.73454117]`), comme le veut GeoJSON : ne pas inverser les axes d'après ce champ.
 
+Même URL, en changeant `typename`, pour les autres couches (testé le 08/12/2026, coordonnées en longitude, latitude) :
+
+| Couche | Taille | Contenu |
+|---|---|---|
+| `tcllignetram_2_0_0` | 0,9 Mo | 18 tracés, T1 à T7 : 14 `NOM` (« Semaine 09 - 2026 V2 ») et 4 `TVX` (« ADOF 2025 »), tracés de travaux publiés **en même temps** que les nominaux ; **Rhônexpress absent** |
+| `tcllignemf_2_0_0` | 33 Ko | 12 tracés : métros A, B, C, D, funiculaires F1, F2 |
+| `tcllignefluv` | 5 Ko | 2 tracés : NAVI1, sans `type_trace` ni `nom_version` |
+
+`nom_version` n'indique pas la fraîcheur d'une couche (« Semaine 09 - 2026 » pour les trams le 08/12/2026) : se fier à `last_update`. Une même ligne peut avoir un tracé nominal et un tracé de travaux : le rattachement à une course doit choisir par proximité des arrêts, pas par `type_trace`.
+
 `count=<n>` limite le nombre d'entités, `propertyName=<champ1>,<champ2>` restreint les attributs ; `request=GetCapabilities` liste les couches.
 
 | Couche (`sytral:tcl_sytral.…`) | Contenu | Entités au 02/12/2026 |
