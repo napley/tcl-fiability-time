@@ -8,9 +8,9 @@ Le projet collecte toutes les 2 minutes les prochains passages temps réel publi
 
 | Fichier | Contenu |
 |---|---|
-| [`ROADMAP.md`](ROADMAP.md) | État, prochaines étapes, V2 (détail par arrêt), V3 (carte), V4 (positions des véhicules) |
+| [`ROADMAP.md`](ROADMAP.md) | État, prochaines étapes, V2 (positions des véhicules), V3 (détail par arrêt), V4 (carte) |
 | [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md) | Format réel des trois sources, du tracé des lignes, des annexes SIRI Lite / NeTEx et des données de bus-tracker.fr (GTFS enrichi, GTFS-RT, historique), extraits, hypothèses ouvertes |
-| [`doc/plan-v2.md`](doc/plan-v2.md) | Plan d’implémentation pas à pas de la V2 (détail d’une course arrêt par arrêt) |
+| [`doc/plan-v3.md`](doc/plan-v3.md) | Plan d’implémentation pas à pas de la V3 (détail d’une course arrêt par arrêt) |
 | [`AGENTS.md`](AGENTS.md) | Consignes pour les agents qui modifient le code |
 
 ## Sommaire
@@ -103,7 +103,7 @@ tcl-fiability-time/
 ├── README.md, ROADMAP.md, AGENTS.md
 ├── doc/
 │   ├── api-donnees-grand-lyon.md     # Format réel des sources (API, WFS, SIRI Lite, NeTEx, GTFS)
-│   └── plan-v2.md                    # Plan d'implémentation de la V2
+│   └── plan-v3.md                    # Plan d'implémentation de la V3
 ├── .env.example                      # Modèle de configuration (.env ignoré par Git)
 ├── Makefile                          # Toutes les commandes (make help)
 ├── requirements.txt                  # psycopg (import PostgreSQL)
@@ -208,7 +208,7 @@ Une ligne du flux temps réel = un passage prévu d’une course à **un** arrê
 Points d’attention :
 
 - **`delaipassage` n’est pas un retard** : c’est `heurepassage` moins l’heure de génération du flux. Le retard se calcule toujours par rapport au GTFS.
-- **Aucun identifiant de véhicule** dans les trois sources utilisées : `vehicle_label` contient l’identifiant de course. Le flux SIRI Lite *Vehicle Monitoring* en fournit un : il est collecté à l’essai depuis le 04/12/2026 (voir « Positions des véhicules »), sans être encore utilisé par le pipeline (V4).
+- **Aucun identifiant de véhicule** dans les trois sources utilisées : `vehicle_label` contient l’identifiant de course. Le flux SIRI Lite *Vehicle Monitoring* en fournit un : il est collecté à l’essai depuis le 04/12/2026 (voir « Positions des véhicules »), sans être encore utilisé par le pipeline (V2).
 - **`type` = `T` est l’horaire théorique** : son heure annoncée est toujours égale à l’horaire GTFS (vérifié le 01/12/2026 sur 618 000 relevés). Au terminus, 87 % des courses n’ont que des passages `T`.
 - Le flux ne donne pas d’événement de passage : les retards sont des **estimations** de TCL (voir [Calculs](#calculs)), pas des mesures GPS.
 
@@ -231,7 +231,7 @@ Points d’attention :
 
 ### Positions des véhicules (collecte d’essai)
 
-`scripts/collect_vehicle_positions.py` (service `tcl-collect-vehicles.service`, depuis le 04/12/2026) relève toutes les **60 s** (`--interval`) le flux SIRI Lite *Vehicle Monitoring* (`https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json`, mêmes identifiants), pour l’étape 2 de la V4 (voir ROADMAP) : mesurer la couverture du flux avant de s’en servir. Rien ne le lit encore dans le pipeline.
+`scripts/collect_vehicle_positions.py` (service `tcl-collect-vehicles.service`, depuis le 04/12/2026) relève toutes les **60 s** (`--interval`) le flux SIRI Lite *Vehicle Monitoring* (`https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json`, mêmes identifiants), pour l’étape 2 de la V2 (voir ROADMAP) : mesurer la couverture du flux avant de s’en servir. Rien ne le lit encore dans le pipeline.
 
 - **Dossier à part, jamais dans `TCL_DATA_DIR`** : `TCL_VEHICLES_DIR`, par défaut à côté (`/srv/tcl/data` → `/srv/tcl/data-vehicles`, ou `data-vehicles/` à la racine du projet). Le pipeline et `make detect-gaps` parcourent tout `TCL_DATA_DIR`, archives comprises : ~600 Ko par minute les ralentiraient ; `install.sh` refuse un dossier placé dedans.
 - `YYYYMMDDTHHMMSS.ffffffZ.vm.json.xz` : réponse brute compressée dès l’écriture (~29 Ko au lieu de ~600 Ko ; 581 véhicules sur 128 lignes le 04/12/2026 à 11:41), soit ~42 Mo par jour ; `.error` pour un appel raté ; `YYYY-MM-DD.vm.tar.xz` : journée UTC terminée, **même format que les archives des passages** (JSON décompressés `.vm.json` et marqueurs, xz niveau 7 sur toute la journée), écrite en tâche de fond (environ 1 min) et vérifiée membre par membre avant suppression des fichiers. Mesuré le 08/12/2026 : 10,0 Mo pour la journée du 04/12 au lieu de 19,3 Mo en `.tar` d’instantanés compressés un par un (−44 % à −48 %), les instantanés successifs se ressemblant.
@@ -560,7 +560,7 @@ make diagnose DIAGNOSE_ARGS="--date-from 2026-12-02 --lines T1,C3,TB11 --csv dat
 
 Les dates sont celles des captures (UTC) ; sans `--date-from`, la veille (dernière journée de captures complète), donc `make diagnose` seul suffit pour le suivi courant. `--csv` écrit le détail par course.
 
-`make compare-positions` (`scripts/compare_positions.py`, étape 4 de la V4) compare, course par course, la dernière estimation `E` aux passages déduits des positions des véhicules (`TCL_VEHICLES_DIR`), aux mêmes arrêts : **départ** (sortie d’un rayon de 250 m autour du premier arrêt, où les véhicules attendent souvent à l’écart du poteau ; la traversée ajoute environ 30 s), **arrêts 2 à N** (relevé le plus proche, à moins de 80 m ; `--max-rank`, 6 par défaut) et **terminus** (entrée dans un rayon de 150 m). Un passage GPS est daté au milieu de deux relevés (±30 s à 60 s d’intervalle, au plus 3 min). Pour chaque ligne et chaque étape : estimé − prévu, GPS − prévu, estimé − GPS (médiane, P10, P90). Jours du calendrier GTFS (`DataFrameRef` du flux des véhicules), la veille par défaut ; `--lines T1,115`, `--csv` pour le détail. Les identifiants de course des deux flux encodent `@` en `_x0040_` (décodé par `normalize_gtfs_trip_id`). Le GTFS garde pour cela les coordonnées des arrêts (`stop_lat`, `stop_lon`).
+`make compare-positions` (`scripts/compare_positions.py`, étape 4 de la V2) compare, course par course, la dernière estimation `E` aux passages déduits des positions des véhicules (`TCL_VEHICLES_DIR`), aux mêmes arrêts : **départ** (sortie d’un rayon de 250 m autour du premier arrêt, où les véhicules attendent souvent à l’écart du poteau ; la traversée ajoute environ 30 s), **arrêts 2 à N** (relevé le plus proche, à moins de 80 m ; `--max-rank`, 6 par défaut) et **terminus** (entrée dans un rayon de 150 m). Un passage GPS est daté au milieu de deux relevés (±30 s à 60 s d’intervalle, au plus 3 min). Pour chaque ligne et chaque étape : estimé − prévu, GPS − prévu, estimé − GPS (médiane, P10, P90). Jours du calendrier GTFS (`DataFrameRef` du flux des véhicules), la veille par défaut ; `--lines T1,115`, `--csv` pour le détail. Les identifiants de course des deux flux encodent `@` en `_x0040_` (décodé par `normalize_gtfs_trip_id`). Le GTFS garde pour cela les coordonnées des arrêts (`stop_lat`, `stop_lon`).
 
 ```bash
 make compare-positions COMPARE_ARGS="--date-from 2026-12-04 --lines T1,115"

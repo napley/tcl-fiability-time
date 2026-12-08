@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collecte d'essai des positions des véhicules TCL (SIRI Lite Vehicle Monitoring).
 
-Étape 2 de la V4 (ROADMAP) : mesurer la couverture du flux (lignes et courses suivies,
+Étape 2 de la V2 (ROADMAP) : mesurer la couverture du flux (lignes et courses suivies,
 stabilité selon l'heure) avant de s'en servir pour dater les passages aux arrêts.
 
 Les instantanés vont dans un dossier **distinct de TCL_DATA_DIR** : le pipeline et

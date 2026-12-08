@@ -1,4 +1,4 @@
-# Plan de la V2 — détail d’une course arrêt par arrêt
+# Plan de la V3 — détail d’une course arrêt par arrêt
 
 Ce plan est écrit pour être suivi étape par étape, sans décision d’architecture à prendre. Chaque étape est **petite, testable et commitable seule**. Ne passez à l’étape suivante que lorsque tous les critères d’acceptation de l’étape en cours sont remplis.
 
@@ -20,7 +20,7 @@ make frontend-check                         # lint, typecheck et build dans les 
 - Ne jamais dater un passage par sa **disparition** du flux.
 - Les tests ne lisent ni `data/` ni le vrai `.env` : utilisez des dossiers temporaires et des données construites dans le test, au format réel de l’API ([`doc/api-donnees-grand-lyon.md`](api-donnees-grand-lyon.md)).
 - Mettez à jour le README dans le même commit que le code qu’il décrit.
-- Ne modifiez pas les calculs existants (retards au départ et à l’arrivée, statistiques horaires) : la V2 **ajoute** des données, elle ne change pas celles de la V1.
+- Ne modifiez pas les calculs existants (retards au départ et à l’arrivée, statistiques horaires) : la V3 **ajoute** des données, elle ne change pas celles de la V1.
 
 ## 1. Objectif et périmètre
 
@@ -222,12 +222,12 @@ Depuis le 04/12/2026, la grille n’a plus de popover : un clic sur une barre ou
 ### Étape 7 — Documentation
 
 - README : sections « Calculs » (retard par arrêt et dérive), « Base de données » (tables `trip_stop_delays` et `stops`), « Frontend » (route et dialogue), et volumétrie (environ 10 Mo par jour en plus).
-- `ROADMAP.md` : marquer la V2 « détail par arrêt » comme livrée ; la carte reste prévue en V3.
+- `ROADMAP.md` : marquer la V3 « détail par arrêt » comme livrée ; la carte reste prévue en V4.
 - `AGENTS.md` : rien à changer sauf nouveau piège découvert.
 
-### Carte : reportée en V3
+### Carte : reportée en V4
 
-La carte (tracé réel des lignes, fond plan ou satellite) est décrite dans [`ROADMAP.md`](../ROADMAP.md), section « V3 ». Les coordonnées des arrêts chargées à l’étape 4 lui serviront.
+La carte (tracé réel des lignes, fond plan ou satellite) est décrite dans [`ROADMAP.md`](../ROADMAP.md), section « V4 ». Les coordonnées des arrêts chargées à l’étape 4 lui serviront.
 
 ## 4. Pièges à éviter
 

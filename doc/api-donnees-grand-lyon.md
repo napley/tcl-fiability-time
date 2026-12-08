@@ -344,7 +344,7 @@ Perturbations au format SIRI, équivalent supposé de `tclalertetrafic_2` ; non 
 - en plus : `shapes.txt` (41 Mo, `shape_id` renseigné pour toutes les courses) et `attributions.txt` (« OpenStreetMap contributors » : tracés calculés sur OpenStreetMap, licence ODbL) ;
 - pas d’historique : il suit la version courante du GTFS officiel.
 
-Source non officielle : à réserver à l’affichage des tracés (V3, voir `ROADMAP.md`), archivée localement, jamais pour les calculs.
+Source non officielle : à réserver à l’affichage des tracés (V4, voir `ROADMAP.md`), archivée localement, jamais pour les calculs.
 
 **Flux GTFS-RT public** (vérifié le 02/12/2026, sans authentification, protobuf) : `https://gtfs.bus-tracker.fr/gtfs-rt/tcl/` (complet, ~512 Ko), `…/vehicle-positions` (~75 Ko), `…/trip-updates` (~344 Ko). Produit par `gtfsrt-tcl` à partir des flux SIRI Lite, lu par l’application [`kevinbioj/bus-tracker-2`](https://github.com/kevinbioj/bus-tracker-2) (bus-tracker.fr, licence **GPL-3.0** : s’en inspirer sans reprendre de code, sinon le projet devrait passer sous la même licence). **Non retenu comme source** : il dérive des flux SIRI Lite que nous lisons déjà et une partie de ses positions est extrapolée. bus-tracker.fr distingue trois niveaux de position : **réelle** (GPS ou odomètre transmis par l’opérateur, Vehicle Monitoring), **estimée** (heures temps réel et tracé), **théorique** (horaire seul) — mêmes catégories que nos courses estimées et « Sans temps réel ».
 

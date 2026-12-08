@@ -2,7 +2,7 @@
 """
 Compare les estimations temps réel (`E`) aux passages déduits des positions des véhicules.
 
-Étape 4 de la V4 (ROADMAP) : avant d'utiliser les positions pour mesurer les passages,
+Étape 4 de la V2 (ROADMAP) : avant d'utiliser les positions pour mesurer les passages,
 vérifier course par course ce qu'elles disent face aux estimations du flux des passages.
 Pour chaque course présente dans les deux flux, aux mêmes arrêts :
 
