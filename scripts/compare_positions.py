@@ -2,6 +2,8 @@
 """
 Compare les estimations temps réel (`E`) aux passages déduits des positions des véhicules.
 
+La datation GPS est dans `scripts/aggregation/positions.py`, partagée avec l'agrégation.
+
 Étape 4 de la V2 (ROADMAP) : avant d'utiliser les positions pour mesurer les passages,
 vérifier course par course ce qu'elles disent face aux estimations du flux des passages.
 Pour chaque course présente dans les deux flux, aux mêmes arrêts :
@@ -26,16 +28,10 @@ Usage :
 
 import argparse
 import csv
-import json
-import lzma
-import math
-import re
 import statistics
 import sys
-import tarfile
 from collections import defaultdict
-from collections.abc import Iterator
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 if __package__ in (None, ""):
@@ -43,122 +39,19 @@ if __package__ in (None, ""):
 
 from scripts.aggregation.constants import PARIS_TIMEZONE
 from scripts.aggregation.observations import is_theoretical_passage, parse_passage_datetime
+from scripts.aggregation.positions import (
+    Point,
+    gps_arrival,
+    gps_departure,
+    gps_passage,
+    iter_vehicle_documents,
+    vehicle_positions,
+)
 from scripts.aggregation.service_dates import calendar_service_date_for_passage, normalize_gtfs_trip_id
 from scripts.aggregation.sources import iter_snapshot_documents
 from scripts.env_files import gtfs_dir, load_env_files, sources_dir, vehicles_dir
 from scripts.gtfs_loader import load_gtfs_file
 from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, list_versions, select_version
-
-DEPARTURE_RADIUS_M = 250
-STOP_RADIUS_M = 80
-TERMINUS_RADIUS_M = 150
-MAX_GAP = timedelta(minutes=3)
-
-VEHICLE_FILE = re.compile(r"(\d{8})T\d{6}\.\d+Z\.vm\.json(\.xz)?$")
-VEHICLE_ARCHIVE = re.compile(r"(\d{4}-\d{2}-\d{2})\.vm\.tar(\.xz)?$")
-DATA_FRAME_DAY = re.compile(r"(\d{4})\.(\d{2})\.(\d{2})")
-LINE_REF = re.compile(r"::([^:]+):")
-
-Point = tuple[float, float]
-
-
-def distance_m(a: Point, b: Point) -> float:
-    """Distance approchée en mètres (projection équirectangulaire, suffisante à l'échelle d'une ville)."""
-    dlat = math.radians(b[0] - a[0])
-    dlon = math.radians(b[1] - a[1]) * math.cos(math.radians(a[0]))
-    return 6_371_000 * math.hypot(dlat, dlon)
-
-
-def _midpoint(before: datetime, after: datetime) -> datetime | None:
-    return before + (after - before) / 2 if after - before <= MAX_GAP else None
-
-
-def gps_departure(track: list[tuple[datetime, Point]], stop: Point) -> datetime | None:
-    """Sortie du rayon de départ, après au moins un relevé à l'intérieur."""
-    for index in range(1, len(track)):
-        if distance_m(stop, track[index][1]) > DEPARTURE_RADIUS_M:
-            if distance_m(stop, track[index - 1][1]) <= DEPARTURE_RADIUS_M:
-                return _midpoint(track[index - 1][0], track[index][0])
-            return None  # vu pour la première fois déjà hors du rayon
-    return None
-
-
-def gps_passage(track: list[tuple[datetime, Point]], stop: Point) -> datetime | None:
-    """Relevé le plus proche de l'arrêt, s'il en est à moins de STOP_RADIUS_M."""
-    if not track:
-        return None
-    moment, closest = min(((t, distance_m(stop, p)) for t, p in track), key=lambda item: item[1])
-    return moment if closest <= STOP_RADIUS_M else None
-
-
-def gps_arrival(track: list[tuple[datetime, Point]], stop: Point) -> datetime | None:
-    """Entrée dans le rayon du terminus, après au moins un relevé à l'extérieur."""
-    for index in range(1, len(track)):
-        if distance_m(stop, track[index][1]) <= TERMINUS_RADIUS_M:
-            if distance_m(stop, track[index - 1][1]) > TERMINUS_RADIUS_M:
-                return _midpoint(track[index - 1][0], track[index][0])
-            return None
-    return None
-
-
-def vehicle_positions(document: dict) -> Iterator[tuple[str, str, date, datetime, Point]]:
-    """(ligne, course GTFS, jour du calendrier GTFS, heure de Paris sans fuseau, position)."""
-    try:
-        deliveries = document["Siri"]["ServiceDelivery"]["VehicleMonitoringDelivery"]
-    except (KeyError, TypeError):
-        return
-    for delivery in deliveries:
-        for activity in delivery.get("VehicleActivity") or []:
-            journey = activity.get("MonitoredVehicleJourney") or {}
-            frame = journey.get("FramedVehicleJourneyRef") or {}
-            ref = str(frame.get("DatedVehicleJourneyRef", ""))
-            day = DATA_FRAME_DAY.search(str((frame.get("DataFrameRef") or {}).get("value", "")))
-            line = LINE_REF.search(str((journey.get("LineRef") or {}).get("value", "")))
-            location = journey.get("VehicleLocation") or {}
-            recorded = str(activity.get("RecordedAtTime", ""))
-            if "::" not in ref or not day or not line or location.get("Latitude") is None:
-                continue
-            try:
-                moment = datetime.fromisoformat(recorded[:19]).replace(tzinfo=timezone.utc)
-                point = (float(location["Latitude"]), float(location["Longitude"]))
-            except (ValueError, TypeError, KeyError):
-                continue
-            trip = normalize_gtfs_trip_id(ref.split("::", 1)[1].rsplit(":", 1)[0])
-            yield (
-                line.group(1), trip, date(*map(int, day.groups())),
-                moment.astimezone(PARIS_TIMEZONE).replace(tzinfo=None), point,
-            )
-
-
-def iter_vehicle_documents(directory: Path, day_from: date, day_to: date) -> Iterator[dict]:
-    """Instantanés des positions (archives `.vm.tar.xz`, anciennes `.vm.tar`, fichiers du jour)."""
-    def in_range(day: date) -> bool:
-        return day_from <= day <= day_to
-
-    for path in sorted(directory.glob("*.vm.tar*")):
-        match = VEHICLE_ARCHIVE.match(path.name)
-        if not match or not in_range(date.fromisoformat(match.group(1))):
-            continue
-        print(f"  Positions : {path.name}", flush=True)
-        with tarfile.open(path, "r:*") as archive:
-            for member in archive:
-                if member.isfile() and VEHICLE_FILE.search(member.name):
-                    handle = archive.extractfile(member)
-                    if handle is not None:
-                        yield _vehicle_document(member.name, handle.read())
-    for path in sorted(directory.glob("*.vm.json.xz")):
-        match = VEHICLE_FILE.search(path.name)
-        if match and in_range(datetime.strptime(match.group(1), "%Y%m%d").date()):
-            yield _vehicle_document(path.name, path.read_bytes())
-
-
-def _vehicle_document(name: str, content: bytes) -> dict:
-    try:
-        return json.loads(lzma.decompress(content) if name.endswith(".xz") else content)
-    except (lzma.LZMAError, json.JSONDecodeError):
-        print(f"⚠ Instantané illisible ignoré : {name}", file=sys.stderr)
-        return {}
-
 
 def compare_trip(
     stops: tuple[tuple[str, ...], list[int], list[int]],

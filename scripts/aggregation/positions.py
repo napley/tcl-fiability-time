@@ -1,0 +1,190 @@
+"""Passages mesurés par la position des véhicules (flux SIRI Lite Vehicle Monitoring).
+
+V2 (ROADMAP, doc/plan-v2.md) : le départ et l'arrivée d'une course se datent par ses
+positions GPS successives, là où le flux des passages n'a que des estimations `E`
+biaisées au départ (le départ réel est 2 à 3 min plus tard en médiane, constat du
+08/12/2026 sur T1, T2, 115 et C13 ; au terminus, `E` et les positions concordent).
+
+- **départ** : sortie d'un rayon de 250 m autour du premier arrêt (le véhicule attend
+  souvent à l'écart du poteau ; la traversée du rayon ajoute environ 30 s, valeur
+  gardée telle quelle, du même ordre que la précision des relevés) ;
+- **arrêt intermédiaire** : relevé le plus proche de l'arrêt, à moins de 80 m ;
+- **terminus** : entrée dans un rayon de 150 m.
+
+Un passage est daté au milieu des deux relevés qui l'encadrent (±30 s à 60 s
+d'intervalle), jamais au-delà de 3 min d'écart. Les identifiants de course encodent
+`@` en `_x0040_` ; le jour vient de `DataFrameRef` (jour du calendrier GTFS).
+"""
+
+import json
+import lzma
+import math
+import re
+import sys
+import tarfile
+from collections.abc import Iterator
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from scripts.aggregation.constants import PARIS_TIMEZONE
+from scripts.aggregation.service_dates import normalize_gtfs_trip_id
+
+DEPARTURE_RADIUS_M = 250
+STOP_RADIUS_M = 80
+TERMINUS_RADIUS_M = 150
+MAX_GAP = timedelta(minutes=3)
+
+VEHICLE_FILE = re.compile(r"(\d{8})T\d{6}\.\d+Z\.vm\.json(\.xz)?$")
+VEHICLE_ARCHIVE = re.compile(r"(\d{4}-\d{2}-\d{2})\.vm\.tar(\.xz)?$")
+DATA_FRAME_DAY = re.compile(r"(\d{4})\.(\d{2})\.(\d{2})")
+LINE_REF = re.compile(r"::([^:]+):")
+
+Point = tuple[float, float]
+
+
+def distance_m(a: Point, b: Point) -> float:
+    """Distance approchée en mètres (projection équirectangulaire, suffisante à l'échelle d'une ville)."""
+    dlat = math.radians(b[0] - a[0])
+    dlon = math.radians(b[1] - a[1]) * math.cos(math.radians(a[0]))
+    return 6_371_000 * math.hypot(dlat, dlon)
+
+
+def _midpoint(before: datetime, after: datetime) -> datetime | None:
+    return before + (after - before) / 2 if after - before <= MAX_GAP else None
+
+
+def gps_departure(track: list[tuple[datetime, Point]], stop: Point) -> datetime | None:
+    """Sortie du rayon de départ, après au moins un relevé à l'intérieur."""
+    for index in range(1, len(track)):
+        if distance_m(stop, track[index][1]) > DEPARTURE_RADIUS_M:
+            if distance_m(stop, track[index - 1][1]) <= DEPARTURE_RADIUS_M:
+                return _midpoint(track[index - 1][0], track[index][0])
+            return None  # vu pour la première fois déjà hors du rayon
+    return None
+
+
+def gps_passage(track: list[tuple[datetime, Point]], stop: Point) -> datetime | None:
+    """Relevé le plus proche de l'arrêt, s'il en est à moins de STOP_RADIUS_M."""
+    if not track:
+        return None
+    moment, closest = min(((t, distance_m(stop, p)) for t, p in track), key=lambda item: item[1])
+    return moment if closest <= STOP_RADIUS_M else None
+
+
+def gps_arrival(track: list[tuple[datetime, Point]], stop: Point) -> datetime | None:
+    """Entrée dans le rayon du terminus, après au moins un relevé à l'extérieur."""
+    for index in range(1, len(track)):
+        if distance_m(stop, track[index][1]) <= TERMINUS_RADIUS_M:
+            if distance_m(stop, track[index - 1][1]) > TERMINUS_RADIUS_M:
+                return _midpoint(track[index - 1][0], track[index][0])
+            return None
+    return None
+
+
+def vehicle_positions(document: dict) -> Iterator[tuple[str, str, date, datetime, Point]]:
+    """(ligne, course GTFS, jour du calendrier GTFS, heure de Paris sans fuseau, position)."""
+    try:
+        deliveries = document["Siri"]["ServiceDelivery"]["VehicleMonitoringDelivery"]
+    except (KeyError, TypeError):
+        return
+    for delivery in deliveries:
+        for activity in delivery.get("VehicleActivity") or []:
+            journey = activity.get("MonitoredVehicleJourney") or {}
+            frame = journey.get("FramedVehicleJourneyRef") or {}
+            ref = str(frame.get("DatedVehicleJourneyRef", ""))
+            day = DATA_FRAME_DAY.search(str((frame.get("DataFrameRef") or {}).get("value", "")))
+            line = LINE_REF.search(str((journey.get("LineRef") or {}).get("value", "")))
+            location = journey.get("VehicleLocation") or {}
+            recorded = str(activity.get("RecordedAtTime", ""))
+            if "::" not in ref or not day or not line or location.get("Latitude") is None:
+                continue
+            try:
+                moment = datetime.fromisoformat(recorded[:19]).replace(tzinfo=timezone.utc)
+                point = (float(location["Latitude"]), float(location["Longitude"]))
+            except (ValueError, TypeError, KeyError):
+                continue
+            trip = normalize_gtfs_trip_id(ref.split("::", 1)[1].rsplit(":", 1)[0])
+            yield (
+                line.group(1), trip, date(*map(int, day.groups())),
+                moment.astimezone(PARIS_TIMEZONE).replace(tzinfo=None), point,
+            )
+
+
+def iter_vehicle_documents(directory: Path, day_from: date, day_to: date) -> Iterator[dict]:
+    """Instantanés des positions (archives `.vm.tar.xz`, anciennes `.vm.tar`, fichiers du jour)."""
+    def in_range(day: date) -> bool:
+        return day_from <= day <= day_to
+
+    for path in sorted(directory.glob("*.vm.tar*")):
+        match = VEHICLE_ARCHIVE.match(path.name)
+        if not match or not in_range(date.fromisoformat(match.group(1))):
+            continue
+        print(f"  Positions : {path.name}", flush=True)
+        with tarfile.open(path, "r:*") as archive:
+            for member in archive:
+                if member.isfile() and VEHICLE_FILE.search(member.name):
+                    handle = archive.extractfile(member)
+                    if handle is not None:
+                        yield _vehicle_document(member.name, handle.read())
+    for path in sorted(directory.glob("*.vm.json.xz")):
+        match = VEHICLE_FILE.search(path.name)
+        if match and in_range(datetime.strptime(match.group(1), "%Y%m%d").date()):
+            yield _vehicle_document(path.name, path.read_bytes())
+
+
+def _vehicle_document(name: str, content: bytes) -> dict:
+    try:
+        return json.loads(lzma.decompress(content) if name.endswith(".xz") else content)
+    except (lzma.LZMAError, json.JSONDecodeError):
+        print(f"⚠ Instantané illisible ignoré : {name}", file=sys.stderr)
+        return {}
+
+
+
+# Garde-fous des mesures (décision du 08/12/2026) : un même véhicule apparaît parfois
+# sous la course suivante (doc/api-donnees-grand-lyon.md, section 5). Hors de ces bornes,
+# la mesure est écartée au profit de l'estimation du flux.
+MEASURED_START_DELAY_RANGE = (-5 * 60, 90 * 60)
+MEASURED_END_DELAY_RANGE = (-20 * 60, 120 * 60)
+
+
+def measured_endpoints(
+    track: list[tuple[datetime, Point]],
+    stops: tuple[tuple[str, ...], list[int], list[int]],
+    coordinates: dict[str, Point],
+    calendar_day: date,
+) -> dict:
+    """Retards au départ et à l'arrivée mesurés par GPS, en secondes.
+
+    `stops` : arrêts de la course avec heures d'arrivée et de départ prévues (GTFS),
+    `calendar_day` : jour du calendrier GTFS de la course. Renvoie
+    `{"start_delay_sec", "end_delay_sec", "rejected"}` : une valeur vaut None si elle
+    n'est pas datable ou hors des garde-fous ; `rejected` nomme les mesures écartées
+    (`depart`, `arrivee`) pour le résumé du pipeline.
+    """
+    stop_ids, arrivals, departures = stops
+    midnight = datetime.combine(calendar_day, datetime.min.time())
+    track = sorted(track)
+    result = {"start_delay_sec": None, "end_delay_sec": None, "rejected": []}
+    if len(stop_ids) < 2:
+        return result
+
+    first, last = coordinates.get(stop_ids[0]), coordinates.get(stop_ids[-1])
+    departed = gps_departure(track, first) if first else None
+    arrived = gps_arrival(track, last) if last else None
+    if departed is not None and arrived is not None and departed >= arrived:
+        result["rejected"] = ["depart", "arrivee"]
+        return result
+
+    for key, label, moment, scheduled_sec, (low, high) in (
+        ("start_delay_sec", "depart", departed, departures[0], MEASURED_START_DELAY_RANGE),
+        ("end_delay_sec", "arrivee", arrived, arrivals[-1], MEASURED_END_DELAY_RANGE),
+    ):
+        if moment is None:
+            continue
+        delay = round((moment - (midnight + timedelta(seconds=scheduled_sec))).total_seconds())
+        if low <= delay <= high:
+            result[key] = delay
+        else:
+            result["rejected"].append(label)
+    return result

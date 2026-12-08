@@ -7,16 +7,16 @@ import unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from scripts.compare_positions import (
-    compare_trip,
-    default_day,
+from scripts.aggregation.positions import (
     distance_m,
     gps_arrival,
     gps_departure,
     gps_passage,
     iter_vehicle_documents,
+    measured_endpoints,
     vehicle_positions,
 )
+from scripts.compare_positions import compare_trip, default_day
 
 # Arrêts fictifs alignés vers l'est, à 1 km l'un de l'autre (0,0128° de longitude à 45,76° N).
 STEP = 0.0128
@@ -124,6 +124,48 @@ class CompareTripTests(unittest.TestCase):
         self.assertEqual(result["3"], (60, 120))
         self.assertEqual(result["terminus"], (60, 90))
         self.assertNotIn("4", result)  # le dernier arrêt est le terminus
+
+
+class MeasuredEndpointsTests(unittest.TestCase):
+    # Course prévue de s1 (8:00) à s3 (8:04) : départ réel à 8:02:30, arrivée à 8:05:30.
+    STOPS = (("s1", "s2", "s3"), [28800, 28920, 29040], [28800, 28920, 29040])
+    TRACK = [(at(0), along(0.1)), (at(2), along(0.1)), (at(3), along(0.5)),
+             (at(5), along(1.8)), (at(6), along(2.0))]
+
+    def test_departure_and_arrival_are_measured(self):
+        result = measured_endpoints(self.TRACK, self.STOPS, STOPS, DAY)
+        self.assertEqual(result, {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": []})
+
+    def test_undatable_endpoints_are_left_to_the_estimates(self):
+        # Vu pour la première fois en route, et jamais arrivé dans les relevés.
+        result = measured_endpoints([(at(3), along(0.5)), (at(4), along(1.0))], self.STOPS, STOPS, DAY)
+        self.assertEqual(result, {"start_delay_sec": None, "end_delay_sec": None, "rejected": []})
+        # Arrêts sans coordonnées dans le GTFS : rien de mesuré, rien d'inventé.
+        self.assertEqual(measured_endpoints(self.TRACK, self.STOPS, {}, DAY)["start_delay_sec"], None)
+
+    def test_out_of_range_delays_are_rejected(self):
+        # Mêmes positions 2 h plus tard : départ à +122,5 min (> +90), arrivée à +121,5 min (> +120).
+        late = [(moment + timedelta(hours=2), point) for moment, point in self.TRACK]
+        result = measured_endpoints(late, self.STOPS, STOPS, DAY)
+        self.assertEqual(result, {"start_delay_sec": None, "end_delay_sec": None,
+                                  "rejected": ["depart", "arrivee"]})
+        # Départ 6 min avant l'heure (< −5 min) : écarté, l'arrivée reste mesurée.
+        early = [(at(-8), along(0.1)), (at(-7), along(0.1)), (at(-6), along(0.5)),
+                 (at(5), along(1.8)), (at(6), along(2.0))]
+        result = measured_endpoints(early, self.STOPS, STOPS, DAY)
+        self.assertEqual((result["start_delay_sec"], result["end_delay_sec"], result["rejected"]),
+                         (None, 90, ["depart"]))
+
+    def test_departure_after_arrival_rejects_both(self):
+        # Véhicule affiché sous cette course en finissant la précédente : il entre dans le
+        # rayon du terminus avant de quitter celui du premier arrêt (ligne en boucle).
+        loop_stops = (("s1", "s2", "s1b"), [28800, 28920, 29040], [28800, 28920, 29040])
+        coordinates = {**STOPS, "s1b": along(0.3)}
+        # À 200 m du départ, le véhicule est déjà à 100 m du terminus (300 m plus loin).
+        track = [(at(0), along(0.0)), (at(1), along(0.2)), (at(2), along(0.6))]
+        result = measured_endpoints(track, loop_stops, coordinates, DAY)
+        self.assertEqual(result, {"start_delay_sec": None, "end_delay_sec": None,
+                                  "rejected": ["depart", "arrivee"]})
 
 
 if __name__ == "__main__":
