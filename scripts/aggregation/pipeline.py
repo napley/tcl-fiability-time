@@ -1,7 +1,7 @@
 """Pipeline journalier : agrégation et import date de service par date de service."""
 
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -36,8 +36,13 @@ def aggregate_and_import_by_service_date(
     replace_full_service_dates: bool | None = None,
     previous_capture_time: datetime | None = None,
     failure_times: list[datetime] | None = None,
+    vehicle_tracks_for: Callable[[date], dict] | None = None,
 ) -> dict:
-    """Aggregate and import complete service-date batches while streaming snapshots once."""
+    """Aggregate and import complete service-date batches while streaming snapshots once.
+
+    `vehicle_tracks_for(date de service)` renvoie les positions GPS de ses courses
+    (`positions.load_vehicle_tracks`) ; None : aucune position lue (V1 inchangée).
+    """
     if not gtfs:
         raise ValueError("Le traitement journalier exige le GTFS statique")
     if close_buffer < timedelta(0):
@@ -128,6 +133,12 @@ def aggregate_and_import_by_service_date(
         nonlocal imported_stats_count, imported_journeys_count
         bucket = buckets.pop(service_date)
         try:
+            # V2 : positions des véhicules de la date (départ et arrivée mesurés, plan V2 étape 3).
+            vehicle_tracks = (
+                vehicle_tracks_for(date.fromisoformat(service_date)) if vehicle_tracks_for else {}
+            )
+            if vehicle_tracks_for:
+                print(f"  Positions des véhicules : {len(vehicle_tracks)} course(s) suivie(s) par GPS")
             bucket.flush()
             store = DeduplicatedPassageStore(bucket.connection, bucket.raw_passages_count)
             stats_list, parsing_stats, trip_journeys = aggregate_by_hour(

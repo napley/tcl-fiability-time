@@ -32,7 +32,7 @@ if __package__ in (None, ""):
     # Lancement direct (python3 scripts/aggregate_tcl_passages.py) : rendre `scripts` importable.
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.env_files import gtfs_dir, load_env_files, sources_dir, state_file
+from scripts.env_files import gtfs_dir, load_env_files, sources_dir, state_file, vehicles_dir
 from scripts.alerts_loader import (
     AlertBook,
     get_perturbations_for_line,
@@ -47,6 +47,7 @@ from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, file_sha256, list_versi
 from scripts.aggregation.constants import MAX_TERMINAL_UPDATE_AGE, PARIS_TIMEZONE
 from scripts.aggregation.hourly import aggregate_by_hour, annotate_stats_with_alerts
 from scripts.aggregation.pipeline import aggregate_and_import_by_service_date
+from scripts.aggregation.positions import load_vehicle_tracks
 from scripts.aggregation.service_dates import latest_gtfs_service_time, service_date_close_time
 from scripts.aggregation.reporting import display_results
 from scripts.aggregation.sources import (
@@ -241,6 +242,11 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
             threshold=timedelta(minutes=args.snapshot_gap_threshold_minutes),
         )
 
+    # V2 : positions des véhicules (départ et arrivée mesurés) ; dossier absent : V1 seule.
+    vehicles_available = args.vehicles_dir.is_dir()
+    if not vehicles_available:
+        print(f"⚠ Positions des véhicules introuvables ({args.vehicles_dir}) : "
+              "départs et arrivées estimés seulement.")
     result = {
         "stats_count": 0, "journeys_count": 0, "snapshots_count": 0,
         "raw_passages_count": 0, "elapsed_sec": 0.0,
@@ -261,6 +267,11 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
             )
             failure_times = []
             snapshot_iterator = source_documents(capture_date_from, capture_date_to)
+            vehicle_tracks_for = (
+                (lambda service_day, gtfs_version=group_gtfs:
+                    load_vehicle_tracks(args.vehicles_dir, service_day, gtfs_version))
+                if vehicles_available else None
+            )
             try:
                 with tempfile.TemporaryDirectory(
                     prefix=".daily-aggregation-", dir=args.output.parent
@@ -284,6 +295,7 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
                         replace_full_service_dates=user_date_filter and not args.line,
                         previous_capture_time=previous_capture_time,
                         failure_times=failure_times,
+                        vehicle_tracks_for=vehicle_tracks_for,
                     )
             except (OSError, ValueError, RuntimeError, sqlite3.Error, tarfile.TarError, EOFError) as error:
                 print(f"❌ Le pipeline journalier a échoué; les archives restent en place : {error}", file=sys.stderr)
@@ -502,6 +514,15 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "Répertoire source des instantanés JSON et archives (.tar.xz ou .tar.gz) "
             "(alias historique: --data-dir; défaut: TCL_DATA_DIR, sinon data)"
+        ),
+    )
+    parser.add_argument(
+        "--vehicles-dir",
+        type=Path,
+        default=vehicles_dir(),
+        help=(
+            "Positions des véhicules pour mesurer départs et arrivées (--daily-import ; "
+            "défaut : TCL_VEHICLES_DIR, sinon dossier voisin de TCL_DATA_DIR ; absent : estimations seules)"
         ),
     )
     parser.add_argument(

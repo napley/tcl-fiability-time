@@ -324,6 +324,7 @@ make pipeline AGGREGATE_ARGS="--catch-up"                         # dates closes
 - **Avec une date ou une plage** : seules ces dates sont importées et **remplacées entièrement** en base (sauf avec `--line`, qui ne remplace que la ligne). Seules les captures de la veille au surlendemain (UTC) sont lues; les archives `AAAA-MM-JJ.tar.xz` (ou `.tar.gz`) hors fenêtre ne sont pas ouvertes.
 - **`--catch-up`** : calcule la dernière date close et traite toutes les dates depuis la dernière réussite enregistrée dans `--state-file` (défaut `TCL_DATA_DIR/daily_pipeline_state.json`, sinon `data/daily_pipeline_state.json`; première exécution : la dernière date close seulement). Un échec n’avance pas l’état; une date sans statistique est signalée sans bloquer la suite.
 - Chaque date est calculée avec la **version du GTFS en vigueur** ce jour-là (voir [GTFS et versions](#gtfs-et-versions)).
+- **Positions des véhicules** (V2, en cours : lues, pas encore utilisées dans les calculs) : pour chaque date de service, `--vehicles-dir` (défaut `TCL_VEHICLES_DIR`, passé par `tcl-aggregate.service`) fournit les positions de ses courses (`load_vehicle_tracks`, `scripts/aggregation/positions.py`) : instantanés de la veille 22:00 UTC au lendemain 03:00 UTC, triés sur leur nom sans être lus hors de cette fenêtre, gardés si le jour du calendrier GTFS (`DataFrameRef`) donne cette date de service ; un relevé inchangé d’un instantané à l’autre n’est gardé qu’une fois. Mesuré le 08/12/2026 sur la demi-journée collectée du 04/12 : 8 417 courses, 310 000 positions, 15 s, 10 Mo en mémoire (environ le double pour une journée entière). Dossier absent : avertissement, estimations seules.
 - Une observation qui arrive pour une date déjà importée arrête le traitement : augmenter `--service-date-close-buffer-hours` et relancer. Relancer une date déjà importée est sans risque.
 - `--date-from`/`--date-to` sont refusés dans ce mode (ils filtrent les captures, pas les journées).
 - Une capture illisible (vide ou tronquée, par exemple après un arrêt brutal du serveur avant le 02/12/2026) est signalée (« ⚠ Capture illisible ignorée ») et ignorée, comme si elle manquait ; elle n’arrête plus le traitement.
@@ -482,7 +483,7 @@ Deux traitements systemd (Ubuntu Server) :
 |---|---|
 | `tcl-collect.service` | Collecte 24 h/24 ; relance après 10 s en cas d’échec, sauf identifiants refusés pendant 30 min (code 78) |
 | `tcl-collect-vehicles.service` | Collecte d’essai des positions des véhicules toutes les 60 s, dans `TCL_VEHICLES_DIR` (voir « Positions des véhicules ») ; mêmes règles de relance |
-| `tcl-aggregate.service` | `aggregate_tcl_passages.py --daily-import --catch-up` (oneshot, `Nice=10`, E/S en priorité basse) |
+| `tcl-aggregate.service` | `aggregate_tcl_passages.py --daily-import --catch-up --vehicles-dir …` (oneshot, `Nice=10`, E/S en priorité basse) |
 | `tcl-aggregate.timer` | Chaque jour à **09h00** (heure du serveur, à régler sur Europe/Paris), `Persistent=true` |
 | `tcl-db-backup.service` / `.timer` | `make db-backup` chaque jour à **09h30** (`Persistent=true`), vers `TCL_DATA_DIR/backups/postgres/` |
 

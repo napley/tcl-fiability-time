@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=oneshot
 WorkingDirectory=@PROJECT_DIR@
 # Traite chaque date de service close non encore importée (rattrapage inclus).
-ExecStart=@PYTHON@ -u @PROJECT_DIR@/scripts/aggregate_tcl_passages.py --daily-import --catch-up --input-dir @DATA_DIR@ --gtfs-dir @DATA_DIR@/gtfs --state-file @DATA_DIR@/daily_pipeline_state.json
+ExecStart=@PYTHON@ -u @PROJECT_DIR@/scripts/aggregate_tcl_passages.py --daily-import --catch-up --input-dir @DATA_DIR@ --gtfs-dir @DATA_DIR@/gtfs --state-file @DATA_DIR@/daily_pipeline_state.json --vehicles-dir @VEHICLES_DIR@
 StandardOutput=journal
 StandardError=journal
 Environment=PYTHONUNBUFFERED=1

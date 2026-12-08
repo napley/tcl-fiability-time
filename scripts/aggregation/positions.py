@@ -22,19 +22,20 @@ import math
 import re
 import sys
 import tarfile
+from array import array
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from scripts.aggregation.constants import PARIS_TIMEZONE
-from scripts.aggregation.service_dates import normalize_gtfs_trip_id
+from scripts.aggregation.service_dates import normalize_gtfs_trip_id, service_date_for_departure
 
 DEPARTURE_RADIUS_M = 250
 STOP_RADIUS_M = 80
 TERMINUS_RADIUS_M = 150
 MAX_GAP = timedelta(minutes=3)
 
-VEHICLE_FILE = re.compile(r"(\d{8})T\d{6}\.\d+Z\.vm\.json(\.xz)?$")
+VEHICLE_FILE = re.compile(r"(\d{8}T\d{6})\.\d+Z\.vm\.json(\.xz)?$")
 VEHICLE_ARCHIVE = re.compile(r"(\d{4}-\d{2}-\d{2})\.vm\.tar(\.xz)?$")
 DATA_FRAME_DAY = re.compile(r"(\d{4})\.(\d{2})\.(\d{2})")
 LINE_REF = re.compile(r"::([^:]+):")
@@ -110,25 +111,39 @@ def vehicle_positions(document: dict) -> Iterator[tuple[str, str, date, datetime
             )
 
 
-def iter_vehicle_documents(directory: Path, day_from: date, day_to: date) -> Iterator[dict]:
-    """Instantanés des positions (archives `.vm.tar.xz`, anciennes `.vm.tar`, fichiers du jour)."""
-    def in_range(day: date) -> bool:
-        return day_from <= day <= day_to
+def iter_vehicle_documents(
+    directory: Path,
+    day_from: date,
+    day_to: date,
+    window: tuple[datetime, datetime] | None = None,
+) -> Iterator[dict]:
+    """Instantanés des positions (archives `.vm.tar.xz`, anciennes `.vm.tar`, fichiers du jour).
+
+    `day_from`, `day_to` : jours UTC des fichiers ; `window` (UTC sans fuseau, bornes
+    incluses) écarte d'après leur nom, sans les lire, les instantanés hors de la fenêtre.
+    """
+    def wanted(name: str) -> bool:
+        match = VEHICLE_FILE.search(name)
+        if not match:
+            return False
+        moment = datetime.strptime(match.group(1), "%Y%m%dT%H%M%S")
+        if not day_from <= moment.date() <= day_to:
+            return False
+        return window is None or window[0] <= moment <= window[1]
 
     for path in sorted(directory.glob("*.vm.tar*")):
         match = VEHICLE_ARCHIVE.match(path.name)
-        if not match or not in_range(date.fromisoformat(match.group(1))):
+        if not match or not day_from <= date.fromisoformat(match.group(1)) <= day_to:
             continue
         print(f"  Positions : {path.name}", flush=True)
         with tarfile.open(path, "r:*") as archive:
             for member in archive:
-                if member.isfile() and VEHICLE_FILE.search(member.name):
+                if member.isfile() and wanted(member.name):
                     handle = archive.extractfile(member)
                     if handle is not None:
                         yield _vehicle_document(member.name, handle.read())
     for path in sorted(directory.glob("*.vm.json.xz")):
-        match = VEHICLE_FILE.search(path.name)
-        if match and in_range(datetime.strptime(match.group(1), "%Y%m%d").date()):
+        if wanted(path.name):
             yield _vehicle_document(path.name, path.read_bytes())
 
 
@@ -188,3 +203,53 @@ def measured_endpoints(
         else:
             result["rejected"].append(label)
     return result
+
+
+# Positions d'une date de service, par course : tableau plat [t, lat, lon, t, lat, lon…]
+# (t en secondes, heure de Paris sans fuseau) : environ 860 000 positions un jour de
+# semaine, trop pour des tuples de datetime.
+_EPOCH = datetime(1970, 1, 1)
+
+
+def load_vehicle_tracks(directory: Path, service_date: date, gtfs: dict) -> dict[str, array]:
+    """Positions des courses de la date de service (date civile du départ prévu), par course GTFS.
+
+    Lit les instantanés de la veille 22:00 UTC au lendemain 03:00 UTC (une course de D part
+    au plus tôt à 00:00, heure de Paris, et finit avant 03:00 le lendemain). Dossier absent :
+    aucune position, sans erreur. Un relevé inchangé d'un instantané à l'autre (même
+    `RecordedAtTime`) n'est gardé qu'une fois.
+    """
+    if not directory.is_dir():
+        return {}
+    schedules = gtfs.get("trip_schedules", {})
+    wanted_date = service_date.isoformat()
+    window = (
+        datetime.combine(service_date - timedelta(days=1), datetime.min.time()) + timedelta(hours=22),
+        datetime.combine(service_date + timedelta(days=1), datetime.min.time()) + timedelta(hours=3),
+    )
+    tracks: dict[str, array] = {}
+    for document in iter_vehicle_documents(
+        directory, service_date - timedelta(days=1), service_date + timedelta(days=1), window,
+    ):
+        for _, trip_id, calendar_day, moment, (latitude, longitude) in vehicle_positions(document):
+            schedule = schedules.get(trip_id)
+            if schedule is None or schedule.get("departure_time_sec") is None:
+                continue
+            if service_date_for_departure(calendar_day, schedule["departure_time_sec"]) != wanted_date:
+                continue
+            seconds = (moment - _EPOCH).total_seconds()
+            track = tracks.get(trip_id)
+            if track is None:
+                track = tracks[trip_id] = array("d")
+            elif track[-3] == seconds:
+                continue
+            track.extend((seconds, latitude, longitude))
+    return tracks
+
+
+def track_points(track: array) -> list[tuple[datetime, Point]]:
+    """Positions d'une course (voir load_vehicle_tracks), dans l'ordre chronologique."""
+    return sorted(
+        (_EPOCH + timedelta(seconds=track[index]), (track[index + 1], track[index + 2]))
+        for index in range(0, len(track), 3)
+    )

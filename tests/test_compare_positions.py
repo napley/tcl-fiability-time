@@ -13,7 +13,9 @@ from scripts.aggregation.positions import (
     gps_departure,
     gps_passage,
     iter_vehicle_documents,
+    load_vehicle_tracks,
     measured_endpoints,
+    track_points,
     vehicle_positions,
 )
 from scripts.compare_positions import compare_trip, default_day
@@ -32,14 +34,15 @@ def along(km: float) -> tuple[float, float]:
     return (45.76, 4.80 + STEP + km * STEP)
 
 
-def activity(trip_ref: str, recorded: str, lat: float, lon: float, line: str = "115") -> dict:
+def activity(trip_ref: str, recorded: str, lat: float, lon: float, line: str = "115",
+             frame: str = "2026.12.04") -> dict:
     # Forme réelle d'une entrée du flux SIRI Lite Vehicle Monitoring (04/12/2026).
     return {
         "RecordedAtTime": recorded,
         "MonitoredVehicleJourney": {
             "LineRef": {"value": f"ActIV:Line::{line}:SYTRAL"},
             "FramedVehicleJourneyRef": {
-                "DataFrameRef": {"value": "ActIV:DataFrame::2026.12.04:LOC"},
+                "DataFrameRef": {"value": f"ActIV:DataFrame::{frame}:LOC"},
                 "DatedVehicleJourneyRef": f"ActIV:VehicleJourney::{trip_ref}:LOC",
             },
             "VehicleLocation": {"Longitude": lon, "Latitude": lat},
@@ -105,6 +108,50 @@ class VehicleFeedTests(unittest.TestCase):
 
     def test_default_day_is_yesterday_in_paris(self):
         self.assertEqual(default_day(datetime.fromisoformat("2026-12-08T23:30:00+00:00")), date(2026, 12, 8))
+
+
+    def test_tracks_of_one_service_date_are_read_from_all_formats(self):
+        # Date de service du 04/12 : course de nuit du calendrier du 03/12 (24:25), course
+        # de jour du 04/12 ; la course du 05/12 et les instantanés hors fenêtre sont ignorés.
+        gtfs = {"trip_schedules": {
+            "nuit": {"departure_time_sec": 24 * 3600 + 25 * 60},
+            "jour": {"departure_time_sec": 10 * 3600},
+            "demain": {"departure_time_sec": 10 * 3600},
+        }}
+
+        def write(archive, name, *activities):
+            body = json.dumps(document(*activities)).encode()
+            data = lzma.compress(body) if name.endswith(".xz") else body
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            directory = Path(temp_dir)
+            with tarfile.open(directory / "2026-12-03.vm.tar", "w") as archive:  # ancien format
+                write(archive, "20261203T100000.000000Z.vm.json.xz",  # 11:00 le 03/12 : hors fenêtre
+                      activity("nuit", "2026-12-03T10:00:00Z", 45.7, 4.8, frame="2026.12.03"))
+                write(archive, "20261203T233000.000000Z.vm.json.xz",  # 00:30 le 04/12, heure de Paris
+                      activity("nuit", "2026-12-03T23:30:00Z", 45.7, 4.8, frame="2026.12.03"))
+            with tarfile.open(directory / "2026-12-04.vm.tar.xz", "w:xz") as archive:
+                # Relevé inchangé d'un instantané à l'autre : gardé une fois.
+                for name in ("20261204T090000.000000Z.vm.json", "20261204T090100.000000Z.vm.json"):
+                    write(archive, name, activity("jour", "2026-12-04T09:00:00Z", 45.71, 4.81),
+                          activity("inconnue", "2026-12-04T09:00:00Z", 45.7, 4.8))
+            (directory / "20261205T001000.000000Z.vm.json.xz").write_bytes(lzma.compress(json.dumps(document(
+                activity("jour", "2026-12-05T00:10:00Z", 45.72, 4.82),
+                activity("demain", "2026-12-05T00:10:00Z", 45.7, 4.8, frame="2026.12.05"),
+            )).encode()))
+
+            tracks = load_vehicle_tracks(directory, DAY, gtfs)
+            missing = load_vehicle_tracks(directory / "absent", DAY, gtfs)
+
+        self.assertEqual(sorted(tracks), ["jour", "nuit"])
+        self.assertEqual(track_points(tracks["nuit"]), [(datetime(2026, 12, 4, 0, 30), (45.7, 4.8))])
+        self.assertEqual(track_points(tracks["jour"]), [
+            (datetime(2026, 12, 4, 10, 0), (45.71, 4.81)), (datetime(2026, 12, 5, 1, 10), (45.72, 4.82)),
+        ])
+        self.assertEqual(missing, {})
 
 
 class CompareTripTests(unittest.TestCase):
