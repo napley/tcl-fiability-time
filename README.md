@@ -12,6 +12,7 @@ Le projet collecte toutes les 2 minutes les prochains passages temps réel publi
 | [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md) | Format réel des trois sources, du tracé des lignes, des annexes SIRI Lite / NeTEx et des données de bus-tracker.fr (GTFS enrichi, GTFS-RT, historique), extraits, hypothèses ouvertes |
 | [`doc/plan-v2.md`](doc/plan-v2.md) | Plan d’implémentation pas à pas de la V2 (départ et arrivée mesurés par la position des véhicules) |
 | [`doc/plan-v3.md`](doc/plan-v3.md) | Plan d’implémentation pas à pas de la V3 (détail d’une course arrêt par arrêt) |
+| [`doc/plan-v4.md`](doc/plan-v4.md) | Plan d’implémentation pas à pas de la V4 (carte de la course) |
 | [`AGENTS.md`](AGENTS.md) | Consignes pour les agents qui modifient le code |
 
 ## Sommaire
@@ -105,7 +106,8 @@ tcl-fiability-time/
 ├── doc/
 │   ├── api-donnees-grand-lyon.md     # Format réel des sources (API, WFS, SIRI Lite, NeTEx, GTFS)
 │   ├── plan-v2.md                    # Plan d'implémentation de la V2
-│   └── plan-v3.md                    # Plan d'implémentation de la V3
+│   ├── plan-v3.md                    # Plan d'implémentation de la V3
+│   └── plan-v4.md                    # Plan d'implémentation de la V4
 ├── .env.example                      # Modèle de configuration (.env ignoré par Git)
 ├── Makefile                          # Toutes les commandes (make help)
 ├── requirements.txt                  # psycopg (import PostgreSQL)

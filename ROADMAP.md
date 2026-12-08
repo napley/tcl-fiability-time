@@ -92,19 +92,7 @@ Une date de service est le jour civil du départ prévu (00:00 → 23:59, Europe
 
 ### Données à ajouter
 
-**`trip_stop_segments`** — un enregistrement par tronçon de course, reconstitué en fin de journée :
-
-| Colonne | Type | Description |
-|---|---|---|
-| `service_date`, `line_id`, `direction_id`, `hour_slot`, `trip_id` | DATE/TEXT/SMALLINT | Identité de la course |
-| `stop_sequence` | SMALLINT | Ordre de l’arrêt dans le trajet |
-| `from_stop_id`, `to_stop_id` | TEXT | Tronçon |
-| `scheduled_duration_sec`, `actual_duration_sec` | INTEGER | Durées prévue et estimée entre les deux arrêts |
-| `delay_delta_sec` | INTEGER | Retard pris sur ce tronçon |
-
-Volume : prévoir une fenêtre glissante (15–30 jours) en base, l’historique complet restant dans les archives.
-
-**`stops`** — référence statique issue de `stops.txt` (`stop_id`, `stop_name`, `stop_lat`, `stop_lon`, `parent_station`), mise à jour à chaque nouvelle version du GTFS. Le flux temps réel ne donne que des identifiants d’arrêts : cette table est nécessaire pour afficher des noms.
+Détail dans [`doc/plan-v3.md`](doc/plan-v3.md) (révisé le 08/12/2026) : table **`trip_stop_delays`**, une ligne par course avec ses arrêts, horaires prévus et retards (environ 10 Mo par jour de semaine ; rétention à décider), une seule source par course (positions GPS si la course est suivie, sinon estimations `E`, jamais mélangées : leur écart systématique créerait une fausse dérive) ; table **`stops`** (noms et coordonnées des arrêts, depuis le GTFS en vigueur), le flux ne donnant que des identifiants.
 
 ### Gestion des déviations
 
@@ -118,6 +106,8 @@ Ne pas faire de jointure rigide avec le GTFS :
 En V3, construire la séquence d’arrêts à partir des arrêts réellement desservis; les arrêts sautés apparaissent en pointillés.
 
 ## V4 — Carte de la course
+
+**Plan d’implémentation détaillé, étape par étape : [`doc/plan-v4.md`](doc/plan-v4.md).**
 
 **Objectif** : afficher le thermomètre de la V3 sur une carte, au choix sur fond plan ou satellite.
 
