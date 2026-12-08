@@ -414,8 +414,9 @@ export default function HourlyGrid({
         {comparing ? (
           <p className="status-message">La comparaison s’affiche sur un écran plus large.</p>
         ) : null}
-        {dates.map((date) => (
-          <details className="mobile-day-card" key={date}>
+        {/* Jour le plus récent déplié d'emblée : une grille visible sans toucher. */}
+        {dates.map((date, index) => (
+          <details className="mobile-day-card" key={date} open={index === 0}>
             <summary>
               <time dateTime={date}>{formatServiceDate(date)}</time>
               <span className="mobile-day-summary">{renderDailySummary(date)}</span>

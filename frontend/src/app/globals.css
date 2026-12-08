@@ -1588,20 +1588,15 @@ h1 {
   color: #b91c1c;
 }
 
+/* Invitation à choisir une ligne : une ligne, le bandeau d'accueil donne déjà les étapes. */
 .line-invite {
-  margin: 16px 0;
-  padding: 18px 20px;
+  margin: 12px 0;
+  padding: 10px 14px;
   border: 1px dashed #93c5fd;
   border-radius: 10px;
   background: #eff6ff;
   color: #1e3a8a;
-  font-size: 0.9rem;
-}
-
-.line-invite strong {
-  display: block;
-  margin-bottom: 4px;
-  font-size: 1rem;
+  font-size: 0.85rem;
 }
 
 .empty-cell {
@@ -1744,10 +1739,6 @@ h1 {
     display: none;
   }
 
-  /* Détail d'une heure dans le panneau d'une journée : retrait réduit. */
-  .day-table-detail > td {
-    padding-left: 6px;
-  }
 
   .dashboard-card {
     padding: 15px;
@@ -1775,14 +1766,32 @@ h1 {
   .mobile-day-card > summary {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    gap: 8px;
     padding: 12px;
     background: #f8fafc;
     color: #1e293b;
     font-weight: 700;
     cursor: pointer;
-    list-style-position: inside;
+    list-style: none;
+  }
+
+  /* En flex, le triangle natif disparaît : chevron dessiné pour montrer que la carte se déplie. */
+  .mobile-day-card > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .mobile-day-card > summary::before {
+    content: '▸';
+    color: #64748b;
+    font-size: 0.75rem;
+  }
+
+  .mobile-day-card[open] > summary::before {
+    content: '▾';
+  }
+
+  .mobile-day-card > summary > .mobile-day-summary {
+    margin-left: auto;
   }
 
   /* Pastille du jour et bouton ⏸️ sur la même ligne que la date. */
@@ -2132,7 +2141,18 @@ h1 {
 /* Alertes et coupures dans un panneau latéral (mêmes cartes que les popovers des badges). */
 .panel-notices {
   display: grid;
-  gap: 10px;
+}
+
+/*
+ * Bandeaux repliés des panneaux (aide, coupures, alertes) : une liste serrée, séparée
+ * par un filet, plutôt que des blocs espacés (chacun fait 44 px sur écran tactile).
+ */
+.trips-panel .panel-disclosure {
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.trips-panel .panel-disclosure + .panel-notices {
+  margin-top: -10px; /* annule l'écart de la grille du panneau entre l'aide et les avis */
 }
 
 .panel-notice {
@@ -2318,11 +2338,26 @@ h1 {
   border-left: 3px solid #e2e8f0;
 }
 
+/*
+ * Détail d'une heure dans le panneau d'une journée : retrait réduit sur mobile.
+ * Après la règle de base (même spécificité : la dernière déclarée l'emporte).
+ */
+@media (max-width: 640px) {
+  .day-table-detail > td {
+    padding-left: 6px;
+  }
+}
+
 /* Écran tactile : bandeaux repliables assez hauts pour le doigt. */
 @media (pointer: coarse) {
   .panel-disclosure > summary,
   .page-help > summary,
   .legend-toggle {
     min-height: 44px;
+  }
+
+  /* La zone tactile de l'aide mange la marge et le bas du bandeau : pas de grand blanc. */
+  .page-help {
+    margin: 0 0 -10px;
   }
 }

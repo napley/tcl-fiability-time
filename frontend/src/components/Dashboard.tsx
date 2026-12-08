@@ -507,9 +507,7 @@ export default function Dashboard() {
       ) : null}
       {showLineInvite ? (
         <div className="line-invite" role="status">
-          <strong>Choisissez une ligne</strong>
-          Sélectionnez une ligne dans le filtre « Ligne » ci-dessus pour afficher la ponctualité
-          de ses courses, heure par heure, sur les {MAX_PERIOD_DAYS} dernières dates.
+          Choisissez une ligne ci-dessus pour afficher sa fiabilité heure par heure.
         </div>
       ) : null}
 
