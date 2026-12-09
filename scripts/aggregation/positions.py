@@ -10,9 +10,12 @@ biaisées au départ (le départ réel est 2 à 3 min plus tard en médiane, con
   gardée telle quelle, du même ordre que la précision des relevés) ;
 - **arrêt intermédiaire** : relevé le plus proche de l'arrêt, à moins de 80 m ;
 - **terminus** : entrée dans un rayon de 150 m.
+  Si la trace de la course ne l'atteint jamais, les relevés du même véhicule publiés
+  ensuite sous une autre course de la même ligne prennent le relais (`relayed_arrival`).
 
 Un passage est daté au milieu des deux relevés qui l'encadrent (±30 s à 60 s
-d'intervalle), jamais au-delà de 3 min d'écart. Les identifiants de course encodent
+d'intervalle), jamais au-delà de 3 min d'écart (5 min pour l'arrivée de
+`measured_endpoints`, `MAX_ARRIVAL_GAP`). Les identifiants de course encodent
 `@` en `_x0040_` ; le jour vient de `DataFrameRef` (jour du calendrier GTFS).
 """
 
@@ -39,6 +42,12 @@ DEPARTURE_RADIUS_M = 250
 STOP_RADIUS_M = 80
 TERMINUS_RADIUS_M = 150
 MAX_GAP = timedelta(minutes=3)
+# Arrivée mesurée (`measured_endpoints`) : la datation au milieu des deux relevés se trompe
+# au plus de la moitié de l'écart, quelle que soit l'approche (bouchon ou non). Simulation
+# du 08/12/2026 (relevés retirés d'arrivées mesurées à 1 min près) : erreur médiane 90 s,
+# P90 120 s pour 4 à 5 min d'écart, contre 46 % au-delà de 2 min pour 5 à 6 min (décision
+# du 09/12/2026). Les départs et `compare_positions` gardent MAX_GAP.
+MAX_ARRIVAL_GAP = timedelta(minutes=5)
 
 VEHICLE_FILE = re.compile(r"(\d{8}T\d{6})\.\d+Z\.vm\.json(\.xz)?$")
 VEHICLE_ARCHIVE = re.compile(r"(\d{4}-\d{2}-\d{2})\.vm\.tar(\.xz)?$")
@@ -55,8 +64,8 @@ def distance_m(a: Point, b: Point) -> float:
     return 6_371_000 * math.hypot(dlat, dlon)
 
 
-def _midpoint(before: datetime, after: datetime) -> datetime | None:
-    return before + (after - before) / 2 if after - before <= MAX_GAP else None
+def _midpoint(before: datetime, after: datetime, max_gap: timedelta = MAX_GAP) -> datetime | None:
+    return before + (after - before) / 2 if after - before <= max_gap else None
 
 
 def gps_departure(track: list[tuple[datetime, Point]], stop: Point) -> datetime | None:
@@ -77,18 +86,27 @@ def gps_passage(track: list[tuple[datetime, Point]], stop: Point) -> datetime | 
     return moment if closest <= STOP_RADIUS_M else None
 
 
-def gps_arrival(track: list[tuple[datetime, Point]], stop: Point) -> datetime | None:
-    """Entrée dans le rayon du terminus, après au moins un relevé à l'extérieur."""
+def gps_arrival(
+    track: list[tuple[datetime, Point]], stop: Point, max_gap: timedelta = MAX_GAP,
+) -> datetime | None:
+    """Entrée dans le rayon du terminus, après au moins un relevé à l'extérieur,
+    au plus `max_gap` entre les deux relevés."""
     for index in range(1, len(track)):
         if distance_m(stop, track[index][1]) <= TERMINUS_RADIUS_M:
             if distance_m(stop, track[index - 1][1]) > TERMINUS_RADIUS_M:
-                return _midpoint(track[index - 1][0], track[index][0])
+                return _midpoint(track[index - 1][0], track[index][0], max_gap)
             return None
     return None
 
 
 def vehicle_positions(document: dict) -> Iterator[tuple[str, str, date, datetime, Point]]:
     """(ligne, course GTFS, jour du calendrier GTFS, heure de Paris sans fuseau, position)."""
+    for line, trip, day, moment, point, _ in vehicle_activities(document):
+        yield line, trip, day, moment, point
+
+
+def vehicle_activities(document: dict) -> Iterator[tuple[str, str, date, datetime, Point, str]]:
+    """Comme `vehicle_positions`, avec l'identifiant du véhicule (`VehicleRef`, chaîne vide sans)."""
     try:
         deliveries = document["Siri"]["ServiceDelivery"]["VehicleMonitoringDelivery"]
     except (KeyError, TypeError):
@@ -110,9 +128,10 @@ def vehicle_positions(document: dict) -> Iterator[tuple[str, str, date, datetime
             except (ValueError, TypeError, KeyError):
                 continue
             trip = normalize_gtfs_trip_id(ref.split("::", 1)[1].rsplit(":", 1)[0])
+            vehicle = str((journey.get("VehicleRef") or {}).get("value", "") or "")
             yield (
                 line.group(1), trip, date(*map(int, day.groups())),
-                moment.astimezone(PARIS_TIMEZONE).replace(tzinfo=None), point,
+                moment.astimezone(PARIS_TIMEZONE).replace(tzinfo=None), point, vehicle,
             )
 
 
@@ -168,30 +187,54 @@ MEASURED_START_DELAY_RANGE = (-5 * 60, 90 * 60)
 MEASURED_END_DELAY_RANGE = (-20 * 60, 120 * 60)
 
 
+def relayed_arrival(
+    track: list[tuple[datetime, Point]], relay: list[tuple[datetime, Point]], stop: Point,
+) -> datetime | None:
+    """Arrivée datée sur les relevés du même véhicule publiés sous sa course suivante.
+
+    Seulement si la trace de la course n'a jamais atteint le rayon du terminus : le flux
+    des véhicules passe parfois à la course suivante avant le terminus (constat du
+    08/12/2026). Même règle que l'arrivée de `measured_endpoints` (entrée dans le rayon,
+    au plus `MAX_ARRIVAL_GAP` entre les deux relevés), à partir du dernier relevé de la course.
+    """
+    if not track or not relay or any(distance_m(stop, point) <= TERMINUS_RADIUS_M for _, point in track):
+        return None
+    return gps_arrival(
+        [track[-1]] + [record for record in relay if record[0] > track[-1][0]], stop, MAX_ARRIVAL_GAP,
+    )
+
+
 def measured_endpoints(
     track: list[tuple[datetime, Point]],
     stops: tuple[tuple[str, ...], list[int], list[int]],
     coordinates: dict[str, Point],
     calendar_day: date,
+    relay: list[tuple[datetime, Point]] = (),
 ) -> dict:
     """Retards au départ et à l'arrivée mesurés par GPS, en secondes.
 
     `stops` : arrêts de la course avec heures d'arrivée et de départ prévues (GTFS),
-    `calendar_day` : jour du calendrier GTFS de la course. Renvoie
-    `{"start_delay_sec", "end_delay_sec", "rejected"}` : une valeur vaut None si elle
-    n'est pas datable ou hors des garde-fous ; `rejected` nomme les mesures écartées
-    (`depart`, `arrivee`) pour le résumé du pipeline.
+    `calendar_day` : jour du calendrier GTFS de la course, `relay` : relevés du même
+    véhicule sous sa course suivante (`relayed_arrival`, arrivée seulement). Renvoie
+    `{"start_delay_sec", "end_delay_sec", "rejected", "relayed"}` : une valeur vaut None
+    si elle n'est pas datable ou hors des garde-fous ; `rejected` nomme les mesures
+    écartées (`depart`, `arrivee`) pour le résumé du pipeline ; `relayed` indique une
+    arrivée datée par relais.
     """
     stop_ids, arrivals, departures = stops
     midnight = datetime.combine(calendar_day, datetime.min.time())
     track = sorted(track)
-    result = {"start_delay_sec": None, "end_delay_sec": None, "rejected": []}
+    result = {"start_delay_sec": None, "end_delay_sec": None, "rejected": [], "relayed": False}
     if len(stop_ids) < 2:
         return result
 
     first, last = coordinates.get(stop_ids[0]), coordinates.get(stop_ids[-1])
     departed = gps_departure(track, first) if first else None
-    arrived = gps_arrival(track, last) if last else None
+    arrived = gps_arrival(track, last, MAX_ARRIVAL_GAP) if last else None
+    relayed = False
+    if arrived is None and last:
+        arrived = relayed_arrival(track, sorted(relay), last)
+        relayed = arrived is not None
     if departed is not None and arrived is not None and departed >= arrived:
         result["rejected"] = ["depart", "arrivee"]
         return result
@@ -207,6 +250,7 @@ def measured_endpoints(
             result[key] = delay
         else:
             result["rejected"].append(label)
+    result["relayed"] = relayed and result["end_delay_sec"] is not None
     return result
 
 
@@ -216,39 +260,89 @@ def measured_endpoints(
 _EPOCH = datetime(1970, 1, 1)
 
 
-def load_vehicle_tracks(directory: Path, service_date: date, gtfs: dict) -> dict[str, array]:
+# Relais (`relayed_arrival`) : relevés du véhicule gardés après la fin de la trace d'une course.
+RELAY_WINDOW = timedelta(minutes=30)
+
+
+class VehicleTracks(dict):
+    """Positions par course GTFS (`dict`), avec `relays[course]` : relevés du même véhicule
+    publiés ensuite sous une autre course de la même ligne (`relayed_arrival`)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.relays: dict[str, array] = {}
+
+
+def load_vehicle_tracks(directory: Path, service_date: date, gtfs: dict) -> VehicleTracks:
     """Positions des courses de la date de service (date civile du départ prévu), par course GTFS.
 
     Lit les instantanés de la veille 22:00 UTC au lendemain 03:00 UTC (une course de D part
     au plus tôt à 00:00, heure de Paris, et finit avant 03:00 le lendemain). Dossier absent :
     aucune position, sans erreur. Un relevé inchangé d'un instantané à l'autre (même
     `RecordedAtTime`) n'est gardé qu'une fois.
+
+    `relays[course]` : relevés du véhicule qui a publié le dernier relevé de la course,
+    dans les `RELAY_WINDOW` suivantes, sous d'autres courses de la même ligne (`route_id`
+    du GTFS), jusqu'au premier relevé d'une autre ligne.
     """
+    tracks = VehicleTracks()
     if not directory.is_dir():
-        return {}
+        return tracks
     schedules = gtfs.get("trip_schedules", {})
     wanted_date = service_date.isoformat()
     window = (
         datetime.combine(service_date - timedelta(days=1), datetime.min.time()) + timedelta(hours=22),
         datetime.combine(service_date + timedelta(days=1), datetime.min.time()) + timedelta(hours=3),
     )
-    tracks: dict[str, array] = {}
+    # Relevés de chaque véhicule, toutes courses connues du GTFS : (t, lat, lon) et course.
+    vehicle_points: dict[str, array] = {}
+    vehicle_trips: dict[str, list[str]] = {}
+    last_records: dict[str, tuple[float, str]] = {}  # course → (t, véhicule) de son dernier relevé
     for document in iter_vehicle_documents(
         directory, service_date - timedelta(days=1), service_date + timedelta(days=1), window,
     ):
-        for _, trip_id, calendar_day, moment, (latitude, longitude) in vehicle_positions(document):
+        for _, trip_id, calendar_day, moment, (latitude, longitude), vehicle in vehicle_activities(document):
             schedule = schedules.get(trip_id)
             if schedule is None or schedule.get("departure_time_sec") is None:
                 continue
+            seconds = (moment - _EPOCH).total_seconds()
+            if vehicle:
+                points = vehicle_points.get(vehicle)
+                if points is None:
+                    points = vehicle_points[vehicle] = array("d")
+                    vehicle_trips[vehicle] = []
+                if not (points and points[-3] == seconds and vehicle_trips[vehicle][-1] == trip_id):
+                    points.extend((seconds, latitude, longitude))
+                    vehicle_trips[vehicle].append(trip_id)
             if service_date_for_departure(calendar_day, schedule["departure_time_sec"]) != wanted_date:
                 continue
-            seconds = (moment - _EPOCH).total_seconds()
+            if vehicle and seconds >= last_records.get(trip_id, (float("-inf"), ""))[0]:
+                last_records[trip_id] = (seconds, vehicle)
             track = tracks.get(trip_id)
             if track is None:
                 track = tracks[trip_id] = array("d")
             elif track[-3] == seconds:
                 continue
             track.extend((seconds, latitude, longitude))
+
+    ordered: dict[str, list[int]] = {}  # véhicule → indices de ses relevés, dans l'ordre chronologique
+    for trip_id, (last_seconds, vehicle) in last_records.items():
+        points, trips = vehicle_points[vehicle], vehicle_trips[vehicle]
+        if vehicle not in ordered:
+            ordered[vehicle] = sorted(range(len(trips)), key=lambda index: points[3 * index])
+        route = schedules[trip_id].get("route_id")
+        relay = array("d")
+        for index in ordered[vehicle]:
+            seconds = points[3 * index]
+            if seconds <= last_seconds or trips[index] == trip_id:
+                continue
+            if seconds > last_seconds + RELAY_WINDOW.total_seconds():
+                break
+            if schedules[trips[index]].get("route_id") != route:
+                break
+            relay.extend(points[3 * index:3 * index + 3])
+        if relay:
+            tracks.relays[trip_id] = relay
     return tracks
 
 
@@ -272,24 +366,31 @@ def stop_coordinates(gtfs: dict) -> dict[str, Point]:
 def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: date) -> tuple[dict, dict]:
     """Départs et arrivées mesurés des courses d'une date de service.
 
+    `tracks` : résultat de `load_vehicle_tracks` (relais d'arrivée lus dans `tracks.relays`).
     Renvoie `(mesures, compteurs)` : `mesures[trip_id]` = résultat de `measured_endpoints`
     pour les courses qui ont au moins une extrémité mesurée ; `compteurs` donne le nombre
-    de départs et d'arrivées mesurés et écartés par les garde-fous (résumé du pipeline).
+    de départs et d'arrivées mesurés (dont `arrivees_relais`, datées par relais) et
+    écartés par les garde-fous (résumé du pipeline).
     """
     coordinates = stop_coordinates(gtfs)
     schedules = gtfs.get("trip_schedules", {})
+    relays = getattr(tracks, "relays", {})
     measured: dict[str, dict] = {}
-    counts = {"departs": 0, "arrivees": 0, "ecartes": 0}
+    counts = {"departs": 0, "arrivees": 0, "arrivees_relais": 0, "ecartes": 0}
     for trip_id, track in tracks.items():
         schedule = schedules.get(trip_id)
         if schedule is None or schedule.get("departure_time_sec") is None:
             continue
         calendar_day = gtfs_calendar_date_for_service_date(service_date.isoformat(), schedule["departure_time_sec"])
-        result = measured_endpoints(track_points(track), trip_stop_schedule(gtfs, schedule), coordinates, calendar_day)
+        relay = track_points(relays[trip_id]) if trip_id in relays else []
+        result = measured_endpoints(
+            track_points(track), trip_stop_schedule(gtfs, schedule), coordinates, calendar_day, relay,
+        )
         counts["ecartes"] += len(result["rejected"])
         if result["start_delay_sec"] is None and result["end_delay_sec"] is None:
             continue
         counts["departs"] += result["start_delay_sec"] is not None
         counts["arrivees"] += result["end_delay_sec"] is not None
+        counts["arrivees_relais"] += result["relayed"]
         measured[trip_id] = result
     return measured, counts

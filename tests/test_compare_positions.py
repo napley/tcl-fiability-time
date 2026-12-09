@@ -14,10 +14,13 @@ from scripts.aggregation.positions import (
     gps_departure,
     gps_passage,
     iter_vehicle_documents,
+    VehicleTracks,
     load_vehicle_tracks,
     measure_service_date,
     measured_endpoints,
+    relayed_arrival,
     track_points,
+    vehicle_activities,
     vehicle_positions,
 )
 from scripts.compare_positions import compare_trip, default_day
@@ -37,9 +40,9 @@ def along(km: float) -> tuple[float, float]:
 
 
 def activity(trip_ref: str, recorded: str, lat: float, lon: float, line: str = "115",
-             frame: str = "2026.12.04") -> dict:
+             frame: str = "2026.12.04", vehicle: str | None = None) -> dict:
     # Forme réelle d'une entrée du flux SIRI Lite Vehicle Monitoring (04/12/2026).
-    return {
+    entry = {
         "RecordedAtTime": recorded,
         "MonitoredVehicleJourney": {
             "LineRef": {"value": f"ActIV:Line::{line}:SYTRAL"},
@@ -51,6 +54,9 @@ def activity(trip_ref: str, recorded: str, lat: float, lon: float, line: str = "
             "VehicleStatus": "IN_PROGRESS",
         },
     }
+    if vehicle is not None:
+        entry["MonitoredVehicleJourney"]["VehicleRef"] = {"value": f"ActIV:Vehicle:Bus:{vehicle}:LOC"}
+    return entry
 
 
 def document(*activities) -> dict:
@@ -183,21 +189,31 @@ class MeasuredEndpointsTests(unittest.TestCase):
 
     def test_departure_and_arrival_are_measured(self):
         result = measured_endpoints(self.TRACK, self.STOPS, STOPS, DAY)
-        self.assertEqual(result, {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": []})
+        self.assertEqual(result, {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": [], "relayed": False})
 
     def test_undatable_endpoints_are_left_to_the_estimates(self):
         # Vu pour la première fois en route, et jamais arrivé dans les relevés.
         result = measured_endpoints([(at(3), along(0.5)), (at(4), along(1.0))], self.STOPS, STOPS, DAY)
-        self.assertEqual(result, {"start_delay_sec": None, "end_delay_sec": None, "rejected": []})
+        self.assertEqual(result, {"start_delay_sec": None, "end_delay_sec": None, "rejected": [], "relayed": False})
         # Arrêts sans coordonnées dans le GTFS : rien de mesuré, rien d'inventé.
         self.assertEqual(measured_endpoints(self.TRACK, self.STOPS, {}, DAY)["start_delay_sec"], None)
+
+    def test_arrival_accepts_up_to_five_minutes_between_records(self):
+        # Entrée dans le rayon entre 8:01 et 8:05 (bouchon possible) : datée à 8:03, ±2 min.
+        track = [(at(-1), along(0.1)), (at(0), along(0.1)), (at(1), along(1.5)), (at(5), along(2.0))]
+        self.assertEqual(measured_endpoints(track, self.STOPS, STOPS, DAY)["end_delay_sec"], -60)
+        # Le départ et la comparaison aux estimations (compare_positions) gardent 3 min.
+        self.assertIsNone(gps_arrival(track, STOPS["s3"]))
+        # Au-delà de 5 min, pas de mesure.
+        track[-1] = (at(6.5), along(2.0))
+        self.assertIsNone(measured_endpoints(track, self.STOPS, STOPS, DAY)["end_delay_sec"])
 
     def test_out_of_range_delays_are_rejected(self):
         # Mêmes positions 2 h plus tard : départ à +122,5 min (> +90), arrivée à +121,5 min (> +120).
         late = [(moment + timedelta(hours=2), point) for moment, point in self.TRACK]
         result = measured_endpoints(late, self.STOPS, STOPS, DAY)
         self.assertEqual(result, {"start_delay_sec": None, "end_delay_sec": None,
-                                  "rejected": ["depart", "arrivee"]})
+                                  "rejected": ["depart", "arrivee"], "relayed": False})
         # Départ 6 min avant l'heure (< −5 min) : écarté, l'arrivée reste mesurée.
         early = [(at(-8), along(0.1)), (at(-7), along(0.1)), (at(-6), along(0.5)),
                  (at(5), along(1.8)), (at(6), along(2.0))]
@@ -226,8 +242,8 @@ class MeasuredEndpointsTests(unittest.TestCase):
         measured, counts = measure_service_date(
             {"mesuree": flat(self.TRACK), "trop_tard": flat(late), "inconnue": flat(self.TRACK)}, gtfs, DAY)
 
-        self.assertEqual(measured, {"mesuree": {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": []}})
-        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "ecartes": 2})
+        self.assertEqual(measured, {"mesuree": {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": [], "relayed": False}})
+        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 0, "ecartes": 2})
 
     def test_departure_after_arrival_rejects_both(self):
         # Véhicule affiché sous cette course en finissant la précédente : il entre dans le
@@ -238,7 +254,111 @@ class MeasuredEndpointsTests(unittest.TestCase):
         track = [(at(0), along(0.0)), (at(1), along(0.2)), (at(2), along(0.6))]
         result = measured_endpoints(track, loop_stops, coordinates, DAY)
         self.assertEqual(result, {"start_delay_sec": None, "end_delay_sec": None,
-                                  "rejected": ["depart", "arrivee"]})
+                                  "rejected": ["depart", "arrivee"], "relayed": False})
+
+
+def flat(track):
+    epoch = datetime(1970, 1, 1)
+    return array("d", [v for moment, (lat, lon) in track for v in ((moment - epoch).total_seconds(), lat, lon)])
+
+
+class RelayedArrivalTests(unittest.TestCase):
+    """Arrivée datée sous la course suivante du même véhicule (constat du 08/12/2026 :
+    115 vers Musée des Confluences, la trace de la course s'arrête à 500 m du terminus
+    et le véhicule réapparaît au poteau sous la course retour)."""
+
+    # Course prévue de s1 (8:00) à s3 (8:04) ; s3 = along(2.0).
+    STOPS = MeasuredEndpointsTests.STOPS
+    # Départ à 8:02:30, puis la trace s'arrête à 500 m du terminus à 8:04.
+    TRACK = [(at(0), along(0.1)), (at(2), along(0.1)), (at(3), along(0.5)), (at(4), along(1.5))]
+
+    def test_arrival_is_dated_on_the_next_trip_of_the_same_vehicle(self):
+        relay = [(at(5), along(1.95)), (at(6), along(1.6))]  # au poteau à 8:05, puis départ du retour
+        result = measured_endpoints(self.TRACK, self.STOPS, STOPS, DAY, relay)
+        self.assertEqual(result, {"start_delay_sec": 150, "end_delay_sec": 30, "rejected": [], "relayed": True})
+        # Sans relais : arrivée laissée à l'estimation, comme avant.
+        self.assertIsNone(measured_endpoints(self.TRACK, self.STOPS, STOPS, DAY)["end_delay_sec"])
+
+    def test_relay_follows_the_five_minute_rule(self):
+        # 4 min entre le dernier relevé de la course et le premier au terminus (cas réel du
+        # 08/12) : arrivée datée au milieu, à 8:06, à ±2 min près.
+        result = measured_endpoints(self.TRACK, self.STOPS, STOPS, DAY, [(at(8), along(1.95))])
+        self.assertEqual((result["end_delay_sec"], result["relayed"]), (120, True))
+        # 6 min : trop imprécis, l'arrivée reste à l'estimation.
+        result = measured_endpoints(self.TRACK, self.STOPS, STOPS, DAY, [(at(10), along(1.95))])
+        self.assertEqual((result["end_delay_sec"], result["relayed"]), (None, False))
+        # Relevés du relais hors du rayon, puis entrée : datée entre les deux relevés du relais.
+        relay = [(at(6), along(1.7)), (at(7), along(1.9))]
+        self.assertEqual(relayed_arrival(self.TRACK, relay, STOPS["s3"]), at(6.5))
+
+    def test_relay_is_ignored_when_the_trip_reached_the_terminus(self):
+        # Course vue pour la première fois déjà au terminus : pas d'arrivée, et pas de relais.
+        track = [(at(4), along(1.95)), (at(5), along(1.9))]
+        self.assertIsNone(relayed_arrival(track, [(at(6), along(1.95))], STOPS["s3"]))
+        # Relevés du relais antérieurs à la fin de la course : ignorés.
+        self.assertIsNone(relayed_arrival(self.TRACK, [(at(3.5), along(1.95))], STOPS["s3"]))
+
+    def test_relayed_arrival_out_of_range_is_rejected(self):
+        relay = [(at(4.5) + timedelta(hours=2), along(1.95))]
+        late = [(moment + timedelta(hours=2), point) for moment, point in self.TRACK]
+        result = measured_endpoints(late[-1:], self.STOPS, STOPS, DAY, relay)
+        self.assertEqual(result, {"start_delay_sec": None, "end_delay_sec": None,
+                                  "rejected": ["arrivee"], "relayed": False})
+
+    def test_relays_are_read_from_the_same_vehicle_and_line(self):
+        gtfs = {"trip_schedules": {
+            "aller": {"departure_time_sec": 10 * 3600, "route_id": "115"},
+            "retour": {"departure_time_sec": 10 * 3600 + 120, "route_id": "115"},
+            "autre": {"departure_time_sec": 10 * 3600 + 240, "route_id": "C8"},
+            "voisin": {"departure_time_sec": 10 * 3600, "route_id": "115"},
+        }}
+        records = [  # (instant UTC, course, véhicule, longitude)
+            ("09:00", "aller", "2519", 4.80), ("09:01", "aller", "2519", 4.81),
+            ("09:02", "retour", "2519", 4.82), ("09:03", "retour", "2519", 4.83),
+            ("09:02", "voisin", "3308", 4.90),  # autre véhicule : jamais un relais de « aller »
+            ("09:04", "autre", "2519", 4.84),  # autre ligne : fin du relais
+            ("09:05", "retour", "2519", 4.85),
+        ]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            directory = Path(temp_dir)
+            for moment, trip, vehicle, lon in records:
+                name = f"20261204T{moment.replace(':', '')}00.000000Z.vm.json"
+                body = document(activity(trip, f"2026-12-04T{moment}:00Z", 45.7, lon, vehicle=vehicle))
+                path = directory / f"{name}.xz"
+                previous = json.loads(lzma.decompress(path.read_bytes())) if path.exists() else None
+                if previous:
+                    body["Siri"]["ServiceDelivery"]["VehicleMonitoringDelivery"][0]["VehicleActivity"] += (
+                        previous["Siri"]["ServiceDelivery"]["VehicleMonitoringDelivery"][0]["VehicleActivity"])
+                path.write_bytes(lzma.compress(json.dumps(body).encode()))
+            tracks = load_vehicle_tracks(directory, DAY, gtfs)
+
+        self.assertIsInstance(tracks, VehicleTracks)
+        self.assertEqual(sorted(tracks), ["aller", "autre", "retour", "voisin"])
+        self.assertEqual(track_points(tracks.relays["aller"]), [
+            (datetime(2026, 12, 4, 10, 2), (45.7, 4.82)), (datetime(2026, 12, 4, 10, 3), (45.7, 4.83)),
+        ])
+        self.assertEqual(sorted(tracks.relays), ["aller"])
+
+    def test_vehicle_ref_is_decoded(self):
+        [(_, trip, _, _, _, vehicle)] = list(vehicle_activities(document(
+            activity("aller", "2026-12-04T09:00:00Z", 45.7, 4.8, vehicle="2519"))))
+        self.assertEqual((trip, vehicle), ("aller", "ActIV:Vehicle:Bus:2519:LOC"))
+        [(*_, vehicle)] = list(vehicle_activities(document(activity("aller", "2026-12-04T09:00:00Z", 45.7, 4.8))))
+        self.assertEqual(vehicle, "")
+
+    def test_a_service_date_counts_relayed_arrivals(self):
+        gtfs = {
+            "trip_schedules": {"aller": {"trip_id": "aller", "departure_time_sec": 28800, "arrival_time_sec": 29040,
+                                         "first_stop_id": "s1", "last_stop_id": "s3"}},
+            "stops": {stop_id: {"stop_lat": lat, "stop_lon": lon} for stop_id, (lat, lon) in STOPS.items()},
+        }
+        tracks = VehicleTracks({"aller": flat(self.TRACK)})
+        tracks.relays["aller"] = flat([(at(5), along(1.95))])
+        measured, counts = measure_service_date(tracks, gtfs, DAY)
+        self.assertEqual(measured["aller"]["end_delay_sec"], 30)
+        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 1, "ecartes": 0})
+        # Un simple dict (sans relais) reste accepté.
+        self.assertEqual(measure_service_date({"aller": flat(self.TRACK)}, gtfs, DAY)[1]["arrivees_relais"], 0)
 
 
 if __name__ == "__main__":
