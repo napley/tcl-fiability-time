@@ -36,7 +36,9 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
 
 ### Étape 1 — Intégration continue GitHub
 
-- `.github/workflows/ci.yml` : sur `push` vers `main`, sur les tags `v*` et sur les pull requests ; `permissions: contents: read` ; machines hébergées par GitHub uniquement (`runs-on: ubuntu-latest`).
+**Fait le 09/12/2026** : `.github/workflows/ci.yml` (lancée à chaque push, toutes les branches, pour pouvoir l’essayer sans pull request) ; premier passage réussi sur `main` (Python 3.10 et 3.12 en 11 à 13 s, frontend en 45 s) ; échec vérifié avec un test volontairement faux sur une branche temporaire, supprimée ensuite. Reste de votre côté : règles du dépôt GitHub du principe 6.
+
+- `.github/workflows/ci.yml` : sur `push` (toutes les branches), sur les tags `v*` et sur les pull requests ; `permissions: contents: read` ; machines hébergées par GitHub uniquement (`runs-on: ubuntu-latest`).
 - Deux jobs :
   - **Python** : version de Python du serveur, `pip install -r requirements.txt`, puis `python -m unittest discover -v` (comme `make test`) ;
   - **Frontend** : Node de la version du `Dockerfile`, `npm ci`, `npm run lint`, `npm run typecheck`, `npm run build` dans `frontend/`. `make frontend-check` passe par Docker Compose et `compose-check` : vérifier s’il fonctionne tel quel sur un runner, sinon appeler `npm` directement.
