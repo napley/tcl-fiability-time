@@ -7,7 +7,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=@PROJECT_DIR@
-ExecStart=@PYTHON@ -u @PROJECT_DIR@/scripts/collect_vehicle_positions.py --interval 60 --output-dir @VEHICLES_DIR@
+ExecStart=@PYTHON@ -u @PROJECT_DIR@/scripts/collect_vehicle_positions.py --interval 30 --output-dir @VEHICLES_DIR@
 Restart=on-failure
 # Identifiants refusés (code 78) : inutile de relancer en boucle.
 RestartPreventExitStatus=78

@@ -130,6 +130,6 @@ Constatés sur le 08/12/2026, faits et documentés dans le README (« Calculs »
 
 ## 5. Points ouverts
 
-- Rythme des positions : 60 s donne ±30 s ; passer à 30 s doublerait la précision (et le volume, environ 10 Mo par jour en archive). Remonté en priorité le 09/12/2026 (ROADMAP, étape 10) : la datation des arrivées (jusqu’à 5 min entre relevés), les relais et la détection des demi-tours (2 min) en dépendent.
+- Rythme des positions : 60 s donne ±30 s ; passer à 30 s doublerait la précision (et le volume, environ 10 Mo par jour en archive). Passé à 30 s le 09/12/2026 (ROADMAP, étape 10) : la datation des arrivées (jusqu’à 5 min entre relevés), les relais et la détection des demi-tours (2 min) en dépendent.
 - Lignes partiellement suivies (une partie des véhicules seulement) : la source par course suffit-elle, ou faut-il l’indiquer au niveau du créneau ?
 - Courses supprimées (`VehicleStatus` = `CANCELLED`) : relèvent de la V3, point « Courses supprimées ».

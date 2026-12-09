@@ -63,7 +63,7 @@ flowchart LR
 
     subgraph HOTE["Serveur : services systemd (Python, .venv)"]
         COL["tcl-collect.service<br/>passages 120 s, alertes à chaque cycle"]
-        COLV["tcl-collect-vehicles.service<br/>positions 60 s (essai)"]
+        COLV["tcl-collect-vehicles.service<br/>positions 30 s (essai)"]
         AGR["tcl-aggregate.timer → .service<br/>09:00, agrégation et import"]
         BAK["tcl-db-backup.timer → .service<br/>09:30, sauvegarde"]
         DATA[("TCL_DATA_DIR<br/>captures, alertes, .error,<br/>archives .tar.xz, gtfs/, backups/")]
@@ -116,7 +116,7 @@ tcl-fiability-time/
 ├── postgres/init.sql                 # Schéma initial (migrations : scripts/import_to_db.py)
 ├── scripts/
 │   ├── collect_tcl_passages.py       # Collecte toutes les 2 min, marqueurs .error, archivage quotidien
-│   ├── collect_vehicle_positions.py  # Essai : positions des véhicules toutes les 60 s (hors TCL_DATA_DIR)
+│   ├── collect_vehicle_positions.py  # Essai : positions des véhicules toutes les 30 s (hors TCL_DATA_DIR)
 │   ├── aggregate_tcl_passages.py     # CLI de l'agrégation (export JSON, --daily-import, --catch-up, --sync-alerts)
 │   ├── aggregation/                  # Logique d'agrégation
 │   │   ├── sources.py                # Lecture chronologique des JSON et archives (.tar.xz, .tar.gz)
@@ -241,10 +241,10 @@ Points d’attention :
 
 ### Positions des véhicules (collecte d’essai)
 
-`scripts/collect_vehicle_positions.py` (service `tcl-collect-vehicles.service`, depuis le 04/12/2026) relève toutes les **60 s** (`--interval`) le flux SIRI Lite *Vehicle Monitoring* (`https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json`, mêmes identifiants), pour l’étape 2 de la V2 (voir ROADMAP) : mesurer la couverture du flux avant de s’en servir. Rien ne le lit encore dans le pipeline.
+`scripts/collect_vehicle_positions.py` (service `tcl-collect-vehicles.service`, depuis le 04/12/2026) relève toutes les **30 s** (`--interval` ; 60 s jusqu’au 09/12/2026) le flux SIRI Lite *Vehicle Monitoring* (`https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json`, mêmes identifiants), pour l’étape 2 de la V2 (voir ROADMAP) : mesurer la couverture du flux avant de s’en servir. Le pipeline s’en sert pour mesurer départs et arrivées (voir « Calculs »). Le flux se met à jour environ toutes les 30 s : à 60 s, une vague de positions sur deux était perdue ; 30 s divise par deux l’erreur de datation d’un passage (au plus la moitié de l’écart entre relevés) et rend plus sûrs les relais (écart de 5 min au plus) et la détection des demi-tours (2 min au plus). Ne descendez pas en dessous, pour ne pas charger l’API.
 
 - **Dossier à part, jamais dans `TCL_DATA_DIR`** : `TCL_VEHICLES_DIR`, par défaut à côté (`/srv/tcl/data` → `/srv/tcl/data-vehicles`, ou `data-vehicles/` à la racine du projet). Le pipeline et `make detect-gaps` parcourent tout `TCL_DATA_DIR`, archives comprises : ~600 Ko par minute les ralentiraient ; `install.sh` refuse un dossier placé dedans.
-- `YYYYMMDDTHHMMSS.ffffffZ.vm.json.xz` : réponse brute compressée dès l’écriture (~29 Ko au lieu de ~600 Ko ; 581 véhicules sur 128 lignes le 04/12/2026 à 11:41), soit ~42 Mo par jour ; `.error` pour un appel raté ; `YYYY-MM-DD.vm.tar.xz` : journée UTC terminée, **même format que les archives des passages** (JSON décompressés `.vm.json` et marqueurs, xz niveau 7 sur toute la journée), écrite en tâche de fond (environ 1 min) et vérifiée membre par membre avant suppression des fichiers. Mesuré le 08/12/2026 : 10,0 Mo pour la journée du 04/12 au lieu de 19,3 Mo en `.tar` d’instantanés compressés un par un (−44 % à −48 %), les instantanés successifs se ressemblant.
+- `YYYYMMDDTHHMMSS.ffffffZ.vm.json.xz` : réponse brute compressée dès l’écriture (~29 Ko au lieu de ~600 Ko ; 581 véhicules sur 128 lignes le 04/12/2026 à 11:41), soit ~42 Mo par jour à 60 s, ~84 Mo à 30 s ; `.error` pour un appel raté ; `YYYY-MM-DD.vm.tar.xz` : journée UTC terminée, **même format que les archives des passages** (JSON décompressés `.vm.json` et marqueurs, xz niveau 7 sur toute la journée), écrite en tâche de fond (environ 1 min) et vérifiée membre par membre avant suppression des fichiers. Mesuré le 08/12/2026 : 10,0 Mo pour la journée du 04/12 au lieu de 19,3 Mo en `.tar` d’instantanés compressés un par un (−44 % à −48 %), les instantanés successifs se ressemblant ; environ le double attendu à 30 s.
 - **Anciennes archives `.vm.tar`** (jusqu’au 08/12/2026) : `make recompress-vehicle-archives` les convertit en `.vm.tar.xz` (`--convert-archives` de `collect_vehicle_positions.py`, environ 1 min par journée ; `RECOMPRESS_ARGS="--dry-run"` pour lister), vérification par SHA-256 du contenu décompressé, puis suppression de l’original. Chaque archive est verrouillée pendant sa conversion : une seconde commande lancée en parallèle passe les archives en cours ou déjà converties.
 - Un échec n’affecte pas la collecte des passages (service distinct) ; identifiants refusés pendant 30 min : arrêt avec le code 78 (même règle que les passages).
 
@@ -492,7 +492,7 @@ Deux traitements systemd (Ubuntu Server) :
 | Unité | Rôle |
 |---|---|
 | `tcl-collect.service` | Collecte 24 h/24 ; relance après 10 s en cas d’échec, sauf identifiants refusés pendant 30 min (code 78) |
-| `tcl-collect-vehicles.service` | Collecte d’essai des positions des véhicules toutes les 60 s, dans `TCL_VEHICLES_DIR` (voir « Positions des véhicules ») ; mêmes règles de relance |
+| `tcl-collect-vehicles.service` | Collecte d’essai des positions des véhicules toutes les 30 s, dans `TCL_VEHICLES_DIR` (voir « Positions des véhicules ») ; mêmes règles de relance |
 | `tcl-aggregate.service` | `aggregate_tcl_passages.py --daily-import --catch-up --vehicles-dir …` (oneshot, `Nice=10`, E/S en priorité basse) |
 | `tcl-aggregate.timer` | Chaque jour à **09h00** (heure du serveur, à régler sur Europe/Paris), `Persistent=true` |
 | `tcl-shapes-archive.service` / `.timer` | `make shapes-archive` chaque jour à **07h30** (± 15 min, `Persistent=true`), vers `TCL_DATA_DIR/shapes/` |

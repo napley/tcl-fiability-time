@@ -67,8 +67,10 @@ VEHICLES_SUFFIX = ".vm.json.xz"
 VEHICLES_ARCHIVE_SUFFIX = ".vm.tar.xz"
 # Ancien format (jusqu'au 08/12/2026) : instantanés compressés un par un, sans recompression.
 LEGACY_VEHICLES_ARCHIVE_SUFFIX = ".vm.tar"
-DEFAULT_VEHICLES_INTERVAL = 60
-# Compression rapide à l'écriture (chaque minute) ; l'archive du jour recompresse tout.
+# 30 s depuis le 09/12/2026 (60 s avant) : le flux se met à jour environ toutes les 30 s ;
+# à 60 s, une vague de positions sur deux était perdue (ROADMAP, V2 étape 2).
+DEFAULT_VEHICLES_INTERVAL = 30
+# Compression rapide à l'écriture (à chaque relevé) ; l'archive du jour recompresse tout.
 VEHICLES_XZ_PRESET = 6
 
 
