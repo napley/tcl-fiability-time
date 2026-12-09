@@ -12,7 +12,9 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
 
 ## 1. Objectif et constat
 
-**Objectif** : mettre en production en poussant un tag (`git tag v2026.12.09 && git push --tags`), sans connexion SSH pour les cas courants, **sans qu’un service du projet tourne en root** et sans ouvrir le serveur à GitHub.
+**Objectif** : mettre en production en poussant un tag (`git tag v2026.12.09 && git push --tags`), **sans `sudo` ni connexion SSH**, y compris quand les unités systemd changent ; **aucun service du projet en root** ; serveur fermé à GitHub. Root n’intervient qu’une fois, à l’amorçage du serveur.
+
+**Moyen retenu (09/12/2026)** : des **unités systemd utilisateur** de `tcl` (`~/.config/systemd/user/`, `systemctl --user`, démarrage au boot grâce à `loginctl enable-linger tcl`) au lieu d’unités système dans `/etc/systemd/system`. `tcl` installe, recharge et redémarre lui-même ses unités, qui ne tournent jamais avec plus de droits que les siens : la mise à jour automatique peut tout appliquer, `deployment/` compris. Repli si les unités utilisateur posent problème (étape 2, point 1) : unités système **stables**, qui appellent un lanceur du dépôt lisant ses réglages (intervalles, dossiers) dans un fichier, avec `sudo` seulement quand une unité change.
 
 **Constat du 09/12/2026** :
 
@@ -24,8 +26,8 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
 ## 2. Principes de sécurité
 
 1. **Aucune exécution déclenchée depuis l’extérieur** : pas de runner GitHub Actions sur le serveur (déconseillé par GitHub pour un dépôt public : du code venu d’un fork peut s’y exécuter), pas de connexion SSH entrante depuis GitHub, aucun secret du serveur sur GitHub. Le serveur **vient chercher** les tags.
-2. **Un droit `sudo` sur un fichier modifiable vaut root** : si l’utilisateur qui met à jour le dépôt peut lancer `sudo deployment/install.sh`, il lui suffit de modifier `install.sh`. Aucune règle sudoers ni polkit ne doit désigner un script du dépôt ; seules des commandes système fixes (`systemctl restart <unité>`) sont autorisées.
-3. **Ce qui touche à root reste manuel** : une modification de `deployment/` (unités, `install.sh`) n’est jamais appliquée par la mise à jour automatique ; elle est signalée et attend `sudo make update` en SSH.
+2. **Un droit `sudo` sur un fichier modifiable vaut root** : si l’utilisateur qui met à jour le dépôt peut lancer `sudo deployment/install.sh`, il lui suffit de modifier `install.sh`. Aucune règle sudoers ni polkit ne désigne un script du dépôt ; avec les unités utilisateur, aucune n’est même nécessaire.
+3. **Ce qui touche à root reste manuel, et devient exceptionnel** : seul l’amorçage (`deployment/bootstrap.sh`, lancé une fois avec `sudo` : utilisateur, *linger*, dossiers, identifiants, migration depuis les unités système) touche à root. Il ne fait pas partie des mises à jour : une modification de `bootstrap.sh` est signalée par la mise à jour automatique et attend `sudo bash deployment/bootstrap.sh` en SSH.
 4. **Un tag n’est déployé que si la CI de son commit est passée** et s’il est sur `main`.
 5. **Docker équivaut à root** : un membre du groupe `docker` peut monter `/` dans un conteneur. L’utilisateur qui reconstruit le frontend ou lance `make db-backup` a donc, en pratique, les droits root via Docker. Ce compromis est accepté et documenté (voir les points ouverts).
 6. **La confiance repose sur le compte GitHub** : quiconque peut pousser un tag sur le dépôt déploie du code sous `tcl`. Double authentification obligatoire sur le compte, protection de `main` et des tags `v*` (règles du dépôt GitHub).
@@ -42,48 +44,58 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
 
 **Critères d’acceptation** : la CI passe sur `main` ; une erreur volontaire dans un test la fait échouer (essai sur une branche, puis supprimé) ; README (« Tests et vérifications ») mis à jour.
 
-### Étape 2 — Utilisateur système `tcl`
+### Étape 2 — Utilisateur `tcl` et unités utilisateur
 
-**Code (`install.sh`, unités, README)** :
+**1. Vérifier sur le serveur, avant de coder** (avec un utilisateur et une unité d’essai, supprimés ensuite) :
 
-- `install.sh` crée l’utilisateur et le groupe système `tcl` s’ils manquent (`useradd --system --user-group --no-create-home --shell /usr/sbin/nologin tcl`).
-- Toutes les unités : `User=tcl`, `Group=tcl`, `NoNewPrivileges=yes`, `PrivateTmp=yes`, `ProtectSystem=strict`, `ProtectHome=read-only`, `ReadWritePaths=` limité au dossier des données, au dossier des positions et aux dossiers du projet où le pipeline écrit (sortie de l’agrégation, dossiers temporaires). Vérifier chaque chemin écrit avant de fermer le reste.
-- `tcl-db-backup.service` : sous `tcl` avec `SupplementaryGroups=docker` (principe 5), puisqu’il appelle `make db-backup`, donc le Makefile du dépôt : le laisser en root ferait du Makefile un chemin vers root.
-- Données et dépôt en `tcl:tcl` ; identifiants en `root:tcl`, mode 640.
-- `make pipeline-background` : `systemd-run --property=User=tcl --property=Group=tcl …` avec les mêmes protections que `tcl-aggregate.service`.
-- Le compte d’exploitation rejoint le groupe `tcl` : lecture des données et des journaux, `make detect-gaps`, `gtfs-list`, `compare-positions` sans `sudo`. Les commandes qui écrivent dans le dépôt ou les données se lancent avec `sudo -u tcl make …` (README).
-- Tests : ce qui se vérifie hors serveur, par exemple que chaque unité de `deployment/` déclare `User=tcl` et les protections ci-dessus, et qu’aucune ne lance un script du dépôt en root.
+- `loginctl enable-linger` : l’unité d’essai démarre au boot sans session ouverte ;
+- protections systemd dans une unité utilisateur : `NoNewPrivileges=yes`, `PrivateTmp=yes`, `ProtectSystem=strict` avec `ReadWritePaths=`, `ProtectHome=read-only`. Elles reposent sur les espaces de noms utilisateur, qu’Ubuntu 24.04 restreint par AppArmor (`kernel.apparmor_restrict_unprivileged_userns`) : noter lesquelles fonctionnent. Sans elles, le service reste limité aux droits de `tcl`, ce qui est déjà bien mieux que root ;
+- `Nice=` et `IOSchedulingClass=idle` acceptés pour un utilisateur ;
+- lecture des journaux depuis le compte d’exploitation (`journalctl _UID=<uid de tcl>`, groupe `adm` ou `systemd-journal`) ;
+- `systemctl --user` lancé depuis une unité de `tcl` (cas de la mise à jour automatique) et depuis SSH (`sudo -u tcl XDG_RUNTIME_DIR=/run/user/<uid> systemctl --user …`, ou `machinectl shell tcl@`).
 
-**Migration sur le serveur** (à un moment calme, hors de 08:45–10:00 à cause de l’import de 9h) :
+Si un point bloque, appliquer le repli (section 1) et réviser ce plan avant de continuer.
+
+**2. Code** :
+
+- **`deployment/bootstrap.sh`** (root, une fois) : crée l’utilisateur système `tcl` avec un dossier personnel hors de `/home` (`useradd --system --user-group --create-home --home-dir /var/lib/tcl --shell /usr/sbin/nologin tcl`), active le *linger*, crée les dossiers des données et des positions en `tcl:tcl`, place les identifiants en `root:tcl` mode 640, ajoute `tcl` au groupe `docker` (principe 5), **désactive et supprime les anciennes unités système** `tcl-*`, puis lance `install.sh` sous `tcl`. Idempotent : relancé, il ne change que ce qui manque.
+- **`deployment/install.sh`** (sous `tcl`, sans `sudo`) : écrit les unités dans `~/.config/systemd/user/` (mêmes substitutions qu’aujourd’hui), `systemctl --user daemon-reload`, active et redémarre ce qui a changé. Il refuse de tourner en root.
+- **Unités** : celles d’aujourd’hui, en unités utilisateur, avec les protections validées au point 1 ; `WantedBy=default.target` ; plus de `After=docker.service` (impossible entre gestionnaire utilisateur et système) : la sauvegarde et l’import réessaient si PostgreSQL n’est pas prêt au boot (l’import le gère déjà ; vérifier la sauvegarde).
+- **Makefile** : `pipeline-background` devient `systemd-run --user …` (sans `sudo`) ; `status`, `logs` et les commandes du README passent à `systemctl --user` / `journalctl --user`, avec une aide pour les lancer depuis le compte d’exploitation.
+- **Dépôt** : propriété de `tcl` (la mise à jour automatique y écrit) ; le compte d’exploitation lit par le groupe `tcl` et agit avec `sudo -u tcl make …`.
+- **Tests** (hors serveur) : chaque unité de `deployment/` est une unité utilisateur sans `User=` (inutile) ni chemin vers root ; `install.sh` refuse root ; `bootstrap.sh` contient toutes les étapes root et `install.sh` aucune (`sudo` absent) ; substitutions des unités.
+
+**3. Migration sur le serveur** (à un moment calme, hors de 08:45–10:00 à cause de l’import de 9h) :
 
 1. Sauvegarde de la base (`make db-backup`) et noter `git rev-parse HEAD`.
-2. `sudo make update` : `install.sh` crée `tcl`, change le propriétaire des données (`chown -R`, sans copie, mais long sur des mois d’archives : prévoir plusieurs minutes), réinstalle les unités et redémarre les collecteurs (une capture peut manquer).
-3. Vérifier : `systemctl status tcl-collect tcl-collect-vehicles` (utilisateur `tcl`, actifs), une nouvelle capture dans chaque dossier, `sudo systemctl start tcl-aggregate.service` puis son journal, `make db-backup` sous `tcl`.
-4. **Retour arrière** : `git checkout <commit noté>` puis `sudo bash deployment/install.sh` réinstalle les unités en root ; les fichiers restent lisibles par root, rien d’autre à défaire.
+2. `git pull`, puis `sudo bash deployment/bootstrap.sh` : `chown -R` des données (sans copie, mais long sur des mois d’archives : prévoir plusieurs minutes), arrêt des unités système, démarrage des unités utilisateur (une capture peut manquer).
+3. Vérifier : `systemctl --user status` sous `tcl` (collecteurs actifs), nouvelle capture dans chaque dossier, `systemctl --user start tcl-aggregate.service` et son journal, sauvegarde, puis **redémarrage du serveur** pour vérifier que tout repart sans session ouverte.
+4. **Retour arrière** : `git checkout <commit noté>` puis `sudo bash deployment/install.sh` (ancienne version) réinstalle les unités système en root ; désactiver les unités utilisateur (`sudo -u tcl … systemctl --user disable --now 'tcl-*'`) ; les fichiers restent lisibles par root.
 
-**Critères d’acceptation** : plus aucun processus du projet en root (`ps -o user= -C python3`) ; collecte, agrégation de 9h, sauvegarde et recalcul en arrière-plan fonctionnent un jour complet ; README (installation, mise à jour, identifiants) à jour.
+**Critères d’acceptation** : plus aucun processus du projet en root (`ps -o user= -C python3`) ; collecte, agrégation de 9h, sauvegarde et recalcul en arrière-plan fonctionnent un jour complet et après un redémarrage du serveur ; `make pipeline-background` et la réinstallation des unités marchent sans `sudo` ; README (déploiement, mise à jour, identifiants, journaux) à jour.
 
 ### Étape 3 — Mise à jour automatique par tag
 
 **Préalable** : étapes 1 et 2 en production.
 
-- `deployment/update.sh` accepte une cible : `UPDATE_REF=v2026.12.09` fait `git fetch --tags` puis `git merge --ff-only <tag>` sur `main` (au lieu de `git pull`) ; sans `UPDATE_REF`, comportement actuel. Les modifications de `scripts/` ou `requirements.txt` ne redémarrent plus la collecte par `install.sh` mais par `systemctl restart tcl-collect tcl-collect-vehicles` ; seul `deployment/` demande `install.sh`.
+- `deployment/update.sh` accepte une cible : `UPDATE_REF=v2026.12.09` fait `git fetch --tags` puis `git merge --ff-only <tag>` sur `main` (au lieu de `git pull`) ; sans `UPDATE_REF`, comportement actuel. Tout se fait sous `tcl`, sans `sudo` : `scripts/` ou `requirements.txt` modifiés redémarrent la collecte (`systemctl --user restart tcl-collect tcl-collect-vehicles`), `deployment/` modifié relance `install.sh` (unités réécrites et rechargées).
 - `deployment/auto_update.sh`, lancé par `tcl-auto-update.timer` (toutes les 15 min) sous `tcl`, avec un verrou (`flock`) partagé avec `make update` :
   1. `git fetch --tags origin` ; tag le plus récent de la forme `vAAAA.MM.JJ[.n]` ; rien à faire s’il est déjà déployé ;
   2. tag sur `main` (`git merge-base --is-ancestor <tag> origin/main`), sinon refus ;
   3. CI réussie pour le commit du tag : API publique de GitHub (`/repos/<propriétaire>/<dépôt>/commits/<sha>/check-runs`, sans jeton, 60 requêtes par heure suffisent) ; propriétaire et dépôt déduits de `git remote get-url origin`, jamais écrits en dur ; CI en cours : nouvel essai au cycle suivant ; échec : refus ;
-  4. **modifications de `deployment/`** entre le commit déployé et le tag : refus, avec le message « mise à jour manuelle requise : sudo make update » dans le journal ;
+  4. **modification de `deployment/bootstrap.sh`** entre le commit déployé et le tag : refus, avec le message « amorçage requis : sudo bash deployment/bootstrap.sh » dans le journal ; les autres fichiers de `deployment/` sont appliqués ;
   5. attendre si `tcl-aggregate` ou `tcl-pipeline` tourne, et ne rien faire entre 08:45 et 10:00 ;
   6. `UPDATE_REF=<tag> deployment/update.sh` ; résultat (tag, commit, succès ou erreur) dans le journal et dans un petit fichier d’état lisible plus tard par la page d’état.
-- Redémarrage des collecteurs sans root : règle polkit (`/etc/polkit-1/rules.d/`, installée par `install.sh`) qui autorise `tcl` à `restart` uniquement les unités `tcl-collect.service` et `tcl-collect-vehicles.service` ; rien d’autre.
-- Tests : choix du tag (formes valides et invalides, ordre), refus d’un tag hors `main`, refus si `deployment/` change, refus si la CI a échoué, attente si la CI est en cours (réponse de l’API au format réel), créneau 08:45–10:00. Scripts en Bash testés depuis Python avec un dépôt Git temporaire et une API simulée, ou logique de décision écrite en Python (`scripts/auto_update.py`) pour la tester comme le reste.
+- `tcl-auto-update.timer` et son service sont des unités utilisateur de `tcl`, installées par `install.sh` comme les autres : aucune règle polkit ni sudoers.
+- Tests : choix du tag (formes valides et invalides, ordre), refus d’un tag hors `main`, refus si `bootstrap.sh` change, application d’une modification d’unité, refus si la CI a échoué, attente si la CI est en cours (réponse de l’API au format réel), créneau 08:45–10:00. Scripts en Bash testés depuis Python avec un dépôt Git temporaire et une API simulée, ou logique de décision écrite en Python (`scripts/auto_update.py`) pour la tester comme le reste.
 
-**Critères d’acceptation** : un tag poussé sur un commit dont la CI est passée est déployé en moins de 20 min ; un tag sur un commit en échec, hors de `main` ou qui modifie `deployment/` ne l’est pas et le journal dit pourquoi ; `sudo make update` reste possible à tout moment ; README (« Mise à jour ») décrit les deux chemins.
+**Critères d’acceptation** : un tag poussé sur un commit dont la CI est passée est déployé en moins de 20 min ; une modification d’unité (par exemple un intervalle de collecte) est appliquée sans `sudo` ; un tag sur un commit en échec, hors de `main` ou qui modifie `bootstrap.sh` ne l’est pas et le journal dit pourquoi ; `make update` sous `tcl` reste possible à tout moment ; README (« Mise à jour ») décrit les deux chemins.
 
 ## 4. Points ouverts
 
 - **Docker sans root** (Docker rootless ou Podman) pour supprimer le compromis du principe 5 ; à évaluer après l’étape 3 (volumes de PostgreSQL, ports, redémarrage au boot).
-- **Propriétaire du dépôt** : `tcl` (proposé, la mise à jour automatique doit y écrire) ou compte d’exploitation avec écriture par le groupe `tcl` ; à trancher à l’étape 2. Fichiers créés par les conteneurs dans `frontend/` (`node_modules`, `.next`) : vérifier leur propriétaire.
+- **Fichiers créés par les conteneurs** dans `frontend/` (`node_modules`, `.next`) : vérifier leur propriétaire une fois le dépôt à `tcl`.
 - **Prévenir d’un refus ou d’un échec** autrement que par le journal (courriel, notification) : à décider ; la page d’état en lecture seule (ROADMAP, étape 11) pourra afficher le fichier d’état.
 - **Format des tags** : `vAAAA.MM.JJ` (date, `.n` pour un second déploiement le même jour) proposé ; tags non signés (pas de signature GPG ou SSH dans ce dépôt), d’où le principe 6.
+- **Unités utilisateur refusées par le serveur** (étape 2, point 1) : repli sur des unités système stables, `sudo` seulement quand une unité change.
 - **Redémarrer la collecte automatiquement** fait perdre une capture à chaque mise à jour de `scripts/` ; acceptable avec la collecte à 30 s, sinon limiter ces redémarrages à un créneau (la nuit).
