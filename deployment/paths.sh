@@ -46,3 +46,18 @@ for path in "$PROJECT_DIR" "$DATA_DIR" "$VEHICLES_DIR"; do
         /home/*|/root/*|/run/user/*) PROTECT_HOME=read-only ;;
     esac
 done
+
+# Premier dossier parent existant de $2 que l'utilisateur $1 ne peut pas traverser
+# (droit x) ; rien si tous le sont. Les dossiers absents sont ignorés : ils seront
+# créés par root (755). TCL_RUNUSER : pour les tests seulement.
+untraversable_parent() {
+    local user="$1" parent
+    parent="$(dirname "$2")"
+    while [ "$parent" != "/" ]; do
+        if [ -d "$parent" ] && ! "${TCL_RUNUSER:-runuser}" -u "$user" -- test -x "$parent"; then
+            printf '%s' "$parent"
+            return 0
+        fi
+        parent="$(dirname "$parent")"
+    done
+}

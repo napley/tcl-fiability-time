@@ -96,8 +96,12 @@ def read_request(path: Path) -> list[str]:
     return validate(content.get("arguments", []))
 
 
-def command(arguments: list[str]) -> list[str]:
-    return [sys.executable, "-u", str(AGGREGATE_SCRIPT), "--daily-import", *arguments]
+def command(arguments: list[str], environment: dict[str, str] | None = None) -> list[str]:
+    """Commande du recalcul ; fichiers temporaires dans CACHE_DIRECTORY (CacheDirectory= de
+    tcl-pipeline.service) : le dossier data/ du projet peut manquer et reste en lecture seule."""
+    environment = os.environ if environment is None else environment
+    output = ["--output-dir", environment["CACHE_DIRECTORY"]] if environment.get("CACHE_DIRECTORY") else []
+    return [sys.executable, "-u", str(AGGREGATE_SCRIPT), "--daily-import", *output, *arguments]
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -40,17 +40,13 @@ if ! id "$TCL_USER" &>/dev/null; then
     echo "Utilisateur $TCL_USER créé."
 fi
 for target in "$PROJECT_DIR" "$DATA_DIR" "$VEHICLES_DIR"; do
-    parent="$(dirname "$target")"
-    while [ "$parent" != "/" ]; do
-        if ! runuser -u "$TCL_USER" -- test -x "$parent"; then
-            echo "❌ $TCL_USER ne peut pas traverser $parent (droits $(stat -c '%A %U:%G' "$parent"))." >&2
-            echo "   Déplacez le dossier hors de ce chemin (par exemple sous /srv/tcl) ou donnez le droit" >&2
-            echo "   de traversée : sudo setfacl -m u:$TCL_USER:x $parent" >&2
-            problems=1
-            break
-        fi
-        parent="$(dirname "$parent")"
-    done
+    blocked="$(untraversable_parent "$TCL_USER" "$target")"
+    if [ -n "$blocked" ]; then
+        echo "❌ $TCL_USER ne peut pas traverser $blocked (droits $(stat -c '%A %U:%G' "$blocked"))." >&2
+        echo "   Déplacez le dossier hors de ce chemin (par exemple sous /srv/tcl) ou donnez le droit" >&2
+        echo "   de traversée : sudo setfacl -m u:$TCL_USER:x $blocked" >&2
+        problems=1
+    fi
 done
 for unit in tcl-aggregate.service tcl-pipeline.service; do
     if systemctl is-active --quiet "$unit"; then
@@ -69,10 +65,13 @@ fi
 # --- Dossiers et propriétaires
 echo ""
 echo "--- Propriétaires (peut prendre plusieurs minutes sur des mois d'archives) ---"
-# Collecte arrêtée pendant le changement : un fichier écrit entre-temps par l'ancienne
-# unité (root) resterait à root. install.sh la relance sous tcl.
-systemctl stop tcl-collect.service tcl-collect-vehicles.service 2>/dev/null || true
-trap 'echo "❌ Amorçage interrompu : relance de la collecte." >&2; systemctl start tcl-collect.service tcl-collect-vehicles.service || true' ERR
+# Collecte et timers arrêtés pendant le changement : un fichier écrit entre-temps par une
+# ancienne unité (root : collecte, tracés à 07:30, agrégation à 09:00, sauvegarde à
+# 09:30) resterait à root. install.sh relance tout sous tcl.
+TIMERS=(tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer)
+systemctl stop "${TIMERS[@]}" tcl-shapes-archive.service tcl-db-backup.service \
+    tcl-collect.service tcl-collect-vehicles.service 2>/dev/null || true
+trap 'echo "❌ Amorçage interrompu : relance de la collecte et des timers." >&2; systemctl start tcl-collect.service tcl-collect-vehicles.service "${TIMERS[@]}" || true' ERR
 install -d -m 2770 -o "$TCL_USER" -g "$TCL_USER" "$STATE_DIR"
 mkdir -p "$DATA_DIR" "$VEHICLES_DIR"
 for target in "$DATA_DIR" "$VEHICLES_DIR" "$PROJECT_DIR"; do
@@ -83,10 +82,13 @@ for target in "$DATA_DIR" "$VEHICLES_DIR" "$PROJECT_DIR"; do
 done
 [ ! -f "$PROJECT_ENV" ] || chmod 640 "$PROJECT_ENV"
 
-# --- Compte d'exploitation dans le groupe tcl (journaux, données, règle polkit)
+# --- Compte d'exploitation : groupe tcl (données, identifiants, règle polkit) et
+# systemd-journal (journaux des services, qui écrivent dans le journal système).
 if [ -n "$ADMIN" ] && [ "$ADMIN" != root ]; then
-    usermod -aG "$TCL_USER" "$ADMIN"
-    echo "$ADMIN ajouté au groupe $TCL_USER (effectif à la prochaine connexion)."
+    groups="$TCL_USER"
+    getent group systemd-journal >/dev/null && groups="$groups,systemd-journal"
+    usermod -aG "$groups" "$ADMIN"
+    echo "$ADMIN ajouté aux groupes $groups (effectif à la prochaine connexion)."
 fi
 
 # --- Unités, règle polkit et identifiants

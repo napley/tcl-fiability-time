@@ -76,15 +76,32 @@ class UnitTests(unittest.TestCase):
                 self.assertEqual(groups, ["docker"] if name in DOCKER_SERVICES else [])
 
     def test_writable_paths_are_the_data_directories(self):
-        allowed = {"@DATA_DIR@", "@VEHICLES_DIR@", "@STATE_DIR@", "-@PROJECT_DIR@/data"}
         for name in SERVICES:
             with self.subTest(name):
                 paths = {
                     path for value in unit_settings(name).get("ReadWritePaths", []) for path in value.split()
                 }
-                expected = allowed | ({"@PROJECT_DIR@"} if name == "tcl-update.service" else set())
-                self.assertLessEqual(paths, expected)
-                self.assertTrue({"@DATA_DIR@", "@VEHICLES_DIR@", "@STATE_DIR@"} <= paths)
+                expected = {"@DATA_DIR@", "@VEHICLES_DIR@"}
+                if name == "tcl-update.service":
+                    expected |= {"@PROJECT_DIR@", "@STATE_DIR@"}
+                self.assertEqual(paths, expected)
+
+    def test_docker_home_is_writable_only_by_the_update(self):
+        # @STATE_DIR@ est le HOME des services qui ont Docker : un service exposé à Internet
+        # qui pourrait y écrire y déposerait un plugin Docker exécuté avec le groupe docker.
+        for name in SERVICES:
+            with self.subTest(name):
+                settings = unit_settings(name)
+                self.assertIn('"HOME=@STATE_DIR@"', settings["Environment"][0])
+                writable = " ".join(settings.get("ReadWritePaths", []))
+                self.assertEqual("@STATE_DIR@" in writable, name == "tcl-update.service")
+
+    def test_aggregation_temporary_files_go_to_a_cache_directory(self):
+        for name in ("tcl-aggregate.service", "tcl-pipeline.service"):
+            with self.subTest(name):
+                self.assertEqual(unit_settings(name).get("CacheDirectory"), [name.removesuffix(".service")])
+        content = (DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
+        self.assertIn('--output-dir "${CACHE_DIRECTORY:-$PROJECT_DIR/data}"', content)
 
     def test_timers_start_existing_services(self):
         for name in TIMERS:
@@ -153,6 +170,19 @@ class ScriptTests(unittest.TestCase):
         result = self.run_launcher("inconnu", {"TCL_DATA_DIR": "/srv/tcl/data", "TCL_VEHICLES_DIR": "/srv/tcl/data-vehicles"})
         self.assertEqual(result.returncode, 2)
 
+    def test_install_creates_missing_data_directories_and_restarts_only_changed_collectors(self):
+        content = (DEPLOYMENT / "install.sh").read_text(encoding="utf-8")
+        self.assertRegex(content, r'for directory in "\$DATA_DIR" "\$VEHICLES_DIR"; do\n\s+if \[ ! -d "\$directory" \]')
+        self.assertNotRegex(content, r"(?m)^systemctl restart tcl-collect")
+        self.assertIn('if [[ " ${changed[*]:-} " == *" $unit "* ]]; then', content)
+
+    def test_bootstrap_stops_timers_before_changing_owners(self):
+        content = (DEPLOYMENT / "bootstrap.sh").read_text(encoding="utf-8")
+        stop = content.index('systemctl stop "${TIMERS[@]}"')
+        self.assertLess(stop, content.index('chown -R'))
+        for timer in ("tcl-aggregate.timer", "tcl-db-backup.timer", "tcl-shapes-archive.timer"):
+            self.assertIn(timer, content[:stop])
+
     def test_launcher_keeps_the_collection_intervals(self):
         content = (DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
         self.assertIn("collect_tcl_passages.py --interval 120", content)
@@ -200,6 +230,26 @@ class PathsTests(unittest.TestCase):
         self.assertEqual(result["data"], "/srv/tcl/data")
         self.assertEqual(result["vehicles"], "/srv/tcl/data-vehicles")
         self.assertEqual(result["protect_home"], "read-only")
+
+    def untraversable(self, target: str, blocked: str) -> str:
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory) / "runuser"
+            # Faux runuser : « test -x » échoue seulement pour le dossier bloqué.
+            fake.write_text(f'#!/bin/sh\n[ "$6" = "{blocked}" ] && exit 1\nexit 0\n')
+            fake.chmod(0o755)
+            script = f'PROJECT_DIR=/srv/tcl/app; source "{DEPLOYMENT / "paths.sh"}"; untraversable_parent tcl "{target}"'
+            env = {"PATH": os.environ["PATH"], "TCL_SYSTEMD_DIR": directory, "TCL_RUNUSER": str(fake)}
+            return subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=True).stdout
+
+    def test_untraversable_parent_ignores_missing_directories(self):
+        with tempfile.TemporaryDirectory() as root:
+            existing = Path(root) / "maison"
+            existing.mkdir()
+            # Dossier existant non traversable : signalé.
+            self.assertEqual(self.untraversable(f"{existing}/depot/data", str(existing)), str(existing))
+            # Dossiers absents (première installation) : ignorés, pas de faux refus.
+            self.assertEqual(self.untraversable(f"{root}/absent/encore/data", f"{root}/absent"), "")
+            self.assertEqual(self.untraversable(f"{existing}/depot", "/ailleurs"), "")
 
     def test_vehicles_inside_data_are_refused(self):
         result = self.paths("/srv/tcl/app", TCL_DATA_DIR="/srv/tcl/data", TCL_VEHICLES_DIR="/srv/tcl/data/positions")

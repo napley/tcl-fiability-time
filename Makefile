@@ -76,11 +76,17 @@ install:
 TCL_STATE_DIR ?= /var/lib/tcl
 TCL_UNITS_INSTALLED = $(shell grep -qs 'deployment/run.sh' /etc/systemd/system/tcl-collect.service && echo oui)
 
+# Journal du passage filtré par l'heure de départ : une unité oneshot terminée peut être
+# déchargée, son InvocationID n'est alors plus lisible. La demande FORCE n'est déposée que
+# si aucune mise à jour ne tourne, et retirée si le démarrage échoue.
 update:
 ifeq ($(TCL_UNITS_INSTALLED),oui)
+	@if systemctl is-active --quiet tcl-update.service; then \
+	  echo "Une mise à jour tourne déjà (journalctl -u tcl-update -f)."; exit 1; fi
 	@if [ -n "$(FORCE)" ]; then touch "$(TCL_STATE_DIR)/update-force"; fi
-	@systemctl start tcl-update.service; status=$$?; \
-	  journalctl --no-pager -o cat _SYSTEMD_INVOCATION_ID=$$(systemctl show -p InvocationID --value tcl-update.service); \
+	@since=$$(date +%s); systemctl start tcl-update.service; status=$$?; \
+	  if [ $$status -ne 0 ]; then rm -f "$(TCL_STATE_DIR)/update-force"; fi; \
+	  journalctl --no-pager -o cat -u tcl-update.service --since "@$$since"; \
 	  exit $$status
 else
 	@$(MAKE) --no-print-directory update-here

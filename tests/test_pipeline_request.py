@@ -69,11 +69,18 @@ class RequestFileTests(unittest.TestCase):
             path = Path(directory) / "pipeline-request.json"
             write_request(path, ["--service-date", "2026-12-08"])
             with patch.object(pipeline_request.os, "execv") as execv, \
-                    patch.object(pipeline_request.os, "chdir"), redirect_stdout(io.StringIO()):
+                    patch.object(pipeline_request.os, "chdir"), \
+                    patch.dict(pipeline_request.os.environ, {}, clear=False), redirect_stdout(io.StringIO()):
+                pipeline_request.os.environ.pop("CACHE_DIRECTORY", None)
                 main(["run", str(path)])
             executable, command = execv.call_args.args
             self.assertEqual(command[0], executable)
             self.assertEqual(command[2:], [str(pipeline_request.AGGREGATE_SCRIPT), "--daily-import", "--service-date", "2026-12-08"])
+
+    def test_temporary_files_go_to_the_unit_cache_directory(self):
+        command = pipeline_request.command(["--service-date", "2026-12-08"], {"CACHE_DIRECTORY": "/var/cache/tcl-pipeline"})
+        self.assertEqual(command[3:], ["--daily-import", "--output-dir", "/var/cache/tcl-pipeline", "--service-date", "2026-12-08"])
+        self.assertNotIn("--output-dir", pipeline_request.command([], {}))
 
     def test_cli_reports_refusals(self):
         with tempfile.TemporaryDirectory() as directory:

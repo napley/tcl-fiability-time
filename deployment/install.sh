@@ -57,6 +57,14 @@ else
     chmod 640 "$CREDENTIALS_FILE"
 fi
 install -d -m 2770 -o "$TCL_USER" -g "$TCL_USER" "$STATE_DIR"
+# Dossiers des données : une unité dont un ReadWritePaths= manque ne démarre pas (226/NAMESPACE).
+# Créés s'ils manquent ; un dossier existant n'est pas touché.
+for directory in "$DATA_DIR" "$VEHICLES_DIR"; do
+    if [ ! -d "$directory" ]; then
+        install -d -m 755 -o "$TCL_USER" -g "$TCL_USER" "$directory"
+        echo "Dossier créé : $directory"
+    fi
+done
 
 # --- .env du projet : bascule 24 h/24 et dossier des données (lus par make)
 if [ ! -f "$PROJECT_ENV" ]; then
@@ -113,8 +121,17 @@ systemctl daemon-reload
 systemctl enable tcl-collect.service tcl-collect-vehicles.service \
     tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer
 systemctl start tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer
-# Collecte relancée (une capture peut manquer) : nouvelles unités ou première installation.
-systemctl restart tcl-collect.service tcl-collect-vehicles.service
+# Collecte : relancée seulement si son unité a changé (une capture peut manquer), sinon
+# démarrée si elle était arrêtée (amorçage).
+collectors=(tcl-collect.service tcl-collect-vehicles.service)
+for unit in "${collectors[@]}"; do
+    if [[ " ${changed[*]:-} " == *" $unit "* ]]; then
+        echo "Relance de $unit (unité modifiée)"
+        systemctl restart "$unit"
+    else
+        systemctl start "$unit"
+    fi
+done
 
 echo ""
 echo "=== État ==="

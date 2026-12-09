@@ -4,10 +4,10 @@ Ordre de priorité (une variable déjà définie n'est jamais écrasée) :
 1. l'environnement du processus ;
 2. le `.env` à la racine du projet ;
 3. `/etc/tcl-collect/credentials`, écrit par deployment/install.sh pour les
-   services systemd (lisible par root seulement : ignoré sans droits).
+   services systemd (`root:tcl`, 640 : lisible par le groupe tcl ; ignoré sans droits).
 
-Ainsi `make pipeline`, `make gtfs-refresh` ou `make collect`, lancés avec
-`sudo` sur le serveur, utilisent les mêmes identifiants que les services.
+Ainsi `make pipeline`, `make gtfs-refresh` ou `make collect`, lancés sur le serveur
+par un membre du groupe tcl, utilisent les mêmes identifiants que les services.
 """
 
 import os

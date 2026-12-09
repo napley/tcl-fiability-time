@@ -37,7 +37,9 @@ case "$service" in
         ;;
     aggregate)
         # Chaque date de service close non encore importée (rattrapage inclus).
+        # Fichiers temporaires dans CACHE_DIRECTORY (CacheDirectory= de l'unité).
         exec "$PYTHON" -u scripts/aggregate_tcl_passages.py --daily-import --catch-up \
+            --output-dir "${CACHE_DIRECTORY:-$PROJECT_DIR/data}" \
             --input-dir "$TCL_DATA_DIR" --gtfs-dir "$TCL_DATA_DIR/gtfs" \
             --state-file "$TCL_DATA_DIR/daily_pipeline_state.json" \
             --vehicles-dir "$TCL_VEHICLES_DIR"
