@@ -91,7 +91,7 @@ main() {
     fi
 
     if grep -qs 'deployment/run.sh' /etc/systemd/system/tcl-collect.service; then
-        if touches '^deployment/(.*\.(service|timer)|tcl\.rules|install\.sh|bootstrap\.sh|paths\.sh)$'; then
+        if touches '^deployment/(.*\.(service|timer)|tcl\.rules|install\.sh|paths\.sh)$'; then
             echo "⚠️  Unités systemd ou règle polkit modifiées : relisez le changement, puis lancez"
             echo "   sudo make install-units   (non appliqué automatiquement : demande root)"
         fi
@@ -102,9 +102,9 @@ main() {
             echo "→ Services systemd : code de collecte inchangé, pas de redémarrage"
         fi
     elif [ -f /etc/systemd/system/tcl-collect.service ]; then
-        # Anciennes unités, en root (avant deployment/bootstrap.sh).
+        # Anciennes unités, en root (avant la migration vers l'utilisateur tcl).
         if touches '^(scripts/|deployment/|requirements\.txt$)'; then
-            echo "⚠️  Anciennes unités en root : migrez avec sudo bash deployment/bootstrap.sh"
+            echo "⚠️  Anciennes unités en root : migration vers l'utilisateur tcl à faire"
             echo "   (doc/plan-deploiement.md, étape 2). En attendant, collecte redémarrée (sudo)."
             sudo systemctl restart tcl-collect.service tcl-collect-vehicles.service
         else

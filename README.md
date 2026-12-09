@@ -156,8 +156,8 @@ tcl-fiability-time/
 │       │                             # collectionGaps.ts, db.ts
 │       └── types.ts
 ├── deployment/                       # Unités tcl-*.{service,timer} (sous l'utilisateur tcl), run.sh
-│                                     # (lanceur et réglages), tcl.rules (polkit), bootstrap.sh,
-│                                     # install.sh, paths.sh, uninstall.sh, update.sh (make update),
+│                                     # (lanceur et réglages), tcl.rules (polkit), install.sh,
+│                                     # paths.sh, uninstall.sh, update.sh (make update),
 │                                     # db_backup.sh (make db-backup)
 ├── tests/                            # unittest (données au format réel)
 └── data/                             # Données locales, ignorées par Git
@@ -507,15 +507,7 @@ Les services tournent sous l’**utilisateur système `tcl`** (jamais en root), 
 
 **Sans `sudo` au quotidien** : la règle polkit `deployment/tcl.rules` (installée dans `/etc/polkit-1/rules.d/50-tcl.rules`) permet aux membres du groupe `tcl` (l’utilisateur des services et le compte d’exploitation) de **démarrer, arrêter et relancer les seules unités `tcl-*`** ; ni `enable`, ni modification d’unités. Les unités lancent du code du dépôt, modifiable par `tcl`, mais sous `tcl`, jamais en root.
 
-**Première installation, ou migration depuis les anciennes unités en root** (à un moment calme, hors de 08:45–10:00 ; procédure et retour arrière : `doc/plan-deploiement.md`, étape 2) :
-
-```bash
-sudo apt install polkitd          # si absent (vérifié par bootstrap.sh)
-sudo bash deployment/bootstrap.sh # TCL_DATA_DIR=/chemin, TCL_VEHICLES_DIR=/chemin pour choisir les dossiers
-sudo -u tcl make install          # .venv avec psycopg, si absent
-```
-
-`bootstrap.sh` (root, idempotent) vérifie d’abord, sans rien modifier : polkit présent, groupe `docker` présent, aucun calcul en cours, et que `tcl` peut **traverser** les dossiers parents existants du dépôt et des données (les dossiers absents seront créés) (un dossier personnel en `750` l’en empêche : déplacer le dépôt, par exemple sous `/srv/tcl`, ou `setfacl -m u:tcl:x <dossier>`). Puis il crée l’utilisateur système `tcl` (sans shell, dossier `/var/lib/tcl`), arrête la collecte **et les timers** (sinon une ancienne unité en root, par exemple l’archive des tracés de 07:30, créerait des fichiers à root pendant le changement), confie données, positions et dépôt à `tcl:tcl` (lisibles par le groupe ; `chown -R`, plusieurs minutes sur des mois d’archives), ajoute le compte d’exploitation aux groupes `tcl` et `systemd-journal` (journaux ; effectif à la connexion suivante) et lance `install.sh`, qui relance tout. En cas d’échec en route, collecte et timers sont relancés.
+**Première installation, ou migration depuis les anciennes unités en root** : commandes manuelles, une seule fois, dans [`doc/plan-deploiement.md`](doc/plan-deploiement.md), étape 2, « Migration sur le serveur ». En résumé : vérifications (dépôt en HTTPS, polkit, groupes `docker` et `systemd-journal`, droits des dossiers parents avec `namei -m`), sauvegarde, arrêt de la collecte **et des timers**, déplacement éventuel du dépôt (**même nom de dossier**, sinon Docker Compose crée une base vide), création de l’utilisateur système `tcl` (sans shell, dossier `/var/lib/tcl`), `chown -R tcl:tcl` du dépôt, des données et des positions, identifiants en `root:tcl` 640, compte d’exploitation dans les groupes `tcl` et `systemd-journal`, puis `sudo make install-units`. Retour arrière décrit au même endroit.
 
 `install.sh` (root : `sudo make install-units`) :
 
@@ -544,9 +536,9 @@ Sur le serveur, `make update` démarre **`tcl-update.service`** (sans `sudo`, r�
 | `docker-compose.yml`, `frontend/next.config.mjs` | `up -d` puis redémarrage du frontend |
 | autres fichiers du frontend (`.tsx`, `.css`…) | `FRONTEND_MODE=development` : rien, Next.js (dossier monté) les recharge à chaud ; `production` : redémarrage du frontend, qui refait le build (site indisponible environ une minute) |
 | `scripts/`, `deployment/run.sh`, `requirements.txt` | **collecte redémarrée** sans `sudo` (une capture peut manquer) |
-| unités (`deployment/*.service`, `*.timer`), `tcl.rules`, `install.sh`, `bootstrap.sh`, `paths.sh` | **non appliqué** : message « relisez le changement, puis `sudo make install-units` » (seule étape qui demande root ; elle exécute du code du dépôt en root, d’où la relecture) |
+| unités (`deployment/*.service`, `*.timer`), `tcl.rules`, `install.sh`, `paths.sh` | **non appliqué** : message « relisez le changement, puis `sudo make install-units` » (seule étape qui demande root ; elle exécute du code du dépôt en root, d’où la relecture) |
 
-`FORCE=1 make update` refait tout (refusé si une mise à jour tourne déjà). Sans nouveau commit, seul `up -d` est lancé (redémarre les conteneurs arrêtés, recrée ceux dont la configuration ou le `.env` a changé). L’agrégation quotidienne prend le nouveau code à son prochain passage et les migrations s’appliquent au premier import ; un recalcul en cours (`tcl-pipeline`) garde l’ancien code jusqu’à sa fin. Avec les anciennes unités en root (avant `bootstrap.sh`), `update.sh` relance la collecte avec `sudo` et rappelle la migration.
+`FORCE=1 make update` refait tout (refusé si une mise à jour tourne déjà). Sans nouveau commit, seul `up -d` est lancé (redémarre les conteneurs arrêtés, recrée ceux dont la configuration ou le `.env` a changé). L’agrégation quotidienne prend le nouveau code à son prochain passage et les migrations s’appliquent au premier import ; un recalcul en cours (`tcl-pipeline`) garde l’ancien code jusqu’à sa fin. Avec les anciennes unités en root (avant la migration), `update.sh` relance la collecte avec `sudo` et rappelle la migration.
 
 ```bash
 journalctl -u tcl-collect.service -f           # logs de la collecte

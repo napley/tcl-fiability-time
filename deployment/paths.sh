@@ -1,4 +1,4 @@
-# Chemins de l'installation, partagés par bootstrap.sh et install.sh (fichier sourcé).
+# Chemins de l'installation, lus par install.sh (fichier sourcé).
 # Entrée : PROJECT_DIR. Sortie : DATA_DIR, VEHICLES_DIR, STATE_DIR, PROTECT_HOME,
 # SYSTEMD_DIR, CONFIG_DIR, CREDENTIALS_FILE, POLKIT_RULE, PROJECT_ENV, TCL_USER.
 #
@@ -47,17 +47,3 @@ for path in "$PROJECT_DIR" "$DATA_DIR" "$VEHICLES_DIR"; do
     esac
 done
 
-# Premier dossier parent existant de $2 que l'utilisateur $1 ne peut pas traverser
-# (droit x) ; rien si tous le sont. Les dossiers absents sont ignorés : ils seront
-# créés par root (755). TCL_RUNUSER : pour les tests seulement.
-untraversable_parent() {
-    local user="$1" parent
-    parent="$(dirname "$2")"
-    while [ "$parent" != "/" ]; do
-        if [ -d "$parent" ] && ! "${TCL_RUNUSER:-runuser}" -u "$user" -- test -x "$parent"; then
-            printf '%s' "$parent"
-            return 0
-        fi
-        parent="$(dirname "$parent")"
-    done
-}

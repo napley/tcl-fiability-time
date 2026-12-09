@@ -12,7 +12,7 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
 
 ## 1. Objectif et constat
 
-**Objectif** : mettre en production en poussant un tag (`git tag v2026.12.09 && git push --tags`), sans connexion SSH pour les cas courants ; **aucun service du projet en root** ; serveur fermé à GitHub. `sudo` ne sert plus qu’à l’amorçage et aux modifications d’unités systemd, rares.
+**Objectif** : mettre en production en poussant un tag (`git tag v2026.12.09 && git push --tags`), sans connexion SSH pour les cas courants ; **aucun service du projet en root** ; serveur fermé à GitHub. `sudo` ne sert plus qu’à la migration (une fois) et aux modifications d’unités systemd, rares.
 
 **Moyen retenu (09/12/2026, après l’essai sur le serveur)** : **unités système stables, qui tournent sous l’utilisateur `tcl`**. Les unités utilisateur (`systemctl --user`), envisagées d’abord, sont écartées : sur le serveur, les protections du système de fichiers y sont ignorées sans erreur (étape 2, point 1), et tous les services y hériteraient des groupes de `tcl`, dont `docker` (équivalent root, principe 5), sans pouvoir les retirer. Avec des unités système, c’est le gestionnaire système qui applique les protections et les groupes, unité par unité.
 
@@ -30,7 +30,7 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
 
 1. **Aucune exécution déclenchée depuis l’extérieur** : pas de runner GitHub Actions sur le serveur (déconseillé par GitHub pour un dépôt public : du code venu d’un fork peut s’y exécuter), pas de connexion SSH entrante depuis GitHub, aucun secret du serveur sur GitHub. Le serveur **vient chercher** les tags.
 2. **Un droit `sudo` sur un fichier modifiable vaut root** : si l’utilisateur qui met à jour le dépôt peut lancer `sudo deployment/install.sh`, il lui suffit de modifier `install.sh`. Aucune règle sudoers ni polkit ne désigne un script du dépôt. La règle polkit autorise seulement à **démarrer des unités définies par root** : le code qu’elles lancent est dans le dépôt, modifiable par `tcl`, mais il tourne sous `tcl`, jamais en root.
-3. **Ce qui touche à root reste manuel, et devient rare** : amorçage (`deployment/bootstrap.sh`) et modification des unités ou de la règle polkit (`deployment/*.service`, `*.timer`, `install.sh`, règle polkit) se font avec `sudo make install-units` en SSH ; la mise à jour automatique les signale et ne les applique pas.
+3. **Ce qui touche à root reste manuel, et devient rare** : migration (commandes manuelles, une fois : étape 2, « Migration sur le serveur ») et modification des unités ou de la règle polkit (`deployment/*.service`, `*.timer`, `install.sh`, règle polkit) se font avec `sudo make install-units` en SSH ; la mise à jour automatique les signale et ne les applique pas.
 4. **Un tag n’est déployé que si la CI de son commit est passée** et s’il est sur `main`.
 5. **Docker équivaut à root** : un membre du groupe `docker` peut monter `/` dans un conteneur. `tcl` n’est donc **pas** dans le groupe `docker` : seules la sauvegarde et la mise à jour automatique le reçoivent, unité par unité (`SupplementaryGroups=docker`) ; les collecteurs, qui lisent des données venues d’Internet, et l’agrégation n’y ont pas accès. Compromis restant, documenté : la mise à jour automatique a, en pratique, les droits root via Docker (voir les points ouverts).
 6. **La confiance repose sur le compte GitHub** : quiconque peut pousser un tag sur le dépôt déploie du code sous `tcl`. Double authentification obligatoire sur le compte, protection de `main` et des tags `v*` (règles du dépôt GitHub).
@@ -57,10 +57,10 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
 - Le même essai sur un poste en Ubuntu 22.04 (restriction absente) donnait des protections actives avec `PrivateUsers=yes` : le comportement dépend du système, d’où l’essai sur le serveur lui-même.
 - À vérifier pendant la migration, dans des unités **système** : les protections ci-dessous (elles sont appliquées par le gestionnaire système, sans espace de noms utilisateur) et la règle polkit.
 
-**2. Code** — **écrit le 09/12/2026** sur la branche `deploiement-tcl`, en attente de relecture et de migration : `deployment/{bootstrap,install,paths,run,update,uninstall}.sh`, unités, `tcl.rules`, `scripts/pipeline_request.py`, cibles `update`, `update-here`, `install-units`, `pipeline-background` ; `tcl-update.service` ajouté pour que `make update` tourne aussi sous `tcl`, avec Docker, sans `sudo` ; tests `tests/test_deployment.py` et `tests/test_pipeline_request.py`.
+**2. Code** — **écrit le 09/12/2026** sur la branche `deploiement-tcl`, en attente de relecture et de migration : `deployment/{install,paths,run,update,uninstall}.sh`, unités, `tcl.rules`, `scripts/pipeline_request.py`, cibles `update`, `update-here`, `install-units`, `pipeline-background` ; `tcl-update.service` ajouté pour que `make update` tourne aussi sous `tcl`, avec Docker, sans `sudo` ; tests `tests/test_deployment.py` et `tests/test_pipeline_request.py`.
 
-- **`deployment/bootstrap.sh`** (root, une fois, idempotent) : crée l’utilisateur système `tcl` (`useradd --system --user-group --no-create-home --shell /usr/sbin/nologin tcl`), change le propriétaire des données, des positions et du dépôt en `tcl:tcl`, place les identifiants en `root:tcl` 640, ajoute le compte d’exploitation au groupe `tcl`, puis lance `install.sh`.
-- **`deployment/install.sh`** (root, `sudo make install-units`) : installe les unités et la règle polkit (`/etc/polkit-1/rules.d/`), `daemon-reload`, active et redémarre ce qui a changé. Ne change plus le propriétaire des fichiers (rôle de `bootstrap.sh`).
+- **Création de `tcl` et propriétaires** : commandes manuelles, une seule fois (point 3 ci-dessous) ; un script `bootstrap.sh`, écrit d’abord, a été retiré le 09/12/2026 : ces opérations ne resservent pas, et les lancer à la main permet de voir chaque résultat.
+- **`deployment/install.sh`** (root, `sudo make install-units`) : installe les unités et la règle polkit (`/etc/polkit-1/rules.d/`), `daemon-reload`, crée les dossiers des données s’ils manquent, active les unités et ne relance la collecte que si son unité a changé. Ne change pas le propriétaire des fichiers existants (migration manuelle).
 - **Unités** : `User=tcl`, `Group=tcl`, `NoNewPrivileges=yes`, `PrivateTmp=yes`, `ProtectSystem=strict`, `ProtectHome=yes` (ou `read-only` si le dépôt est sous `/home`), `ReadWritePaths=` limité aux dossiers des données et des positions ; fichiers temporaires de l’agrégation et du recalcul dans `CacheDirectory=` ; le dépôt et le dossier d’état (`HOME` des services avec Docker) en écriture pour `tcl-update` seulement (relecture indépendante du 09/12/2026 : un collecteur qui pouvait écrire dans ce `HOME` aurait pu y déposer un faux plugin Docker exécuté par la sauvegarde) ; `ExecStart=@PROJECT_DIR@/deployment/run.sh <service>` ; `SupplementaryGroups=docker` pour la sauvegarde seulement (et la mise à jour automatique, étape 3).
 - **`deployment/run.sh`** : lanceur appelé par les unités, avec les réglages d’aujourd’hui (intervalles 120 s et 30 s, options de l’agrégation, dossiers passés par l’environnement de l’unité) ; refuse de tourner en root.
 - **`tcl-pipeline.service`** permanent (remplace `systemd-run`) : lit les arguments de recalcul dans un fichier du dossier d’état écrit par `tcl` (`make pipeline-background AGGREGATE_ARGS=…` l’écrit puis `systemctl start tcl-pipeline`, sans `sudo`) ; arguments validés par le script (dates, options connues), jamais passés à un shell.
@@ -68,12 +68,98 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
 - **Makefile et README** : commandes sans `sudo` pour démarrer, arrêter, relancer et lire les journaux ; `sudo -u tcl make …` pour ce qui écrit dans les données ou le dépôt.
 - **Tests** (hors serveur) : chaque unité déclare `User=tcl` et les protections, appelle `run.sh` et non un interpréteur avec des réglages ; seule la sauvegarde a `SupplementaryGroups=docker` ; la règle polkit ne nomme que des unités `tcl-*` existantes et des actions permises ; `run.sh` refuse root ; validation des arguments de `tcl-pipeline`.
 
-**3. Migration sur le serveur** (à un moment calme, hors de 08:45–10:00 à cause de l’import de 9h) :
+**3. Migration sur le serveur** : commandes manuelles, une seule fois. Remplacer `<depot>`, `<donnees>` et `<positions>` par les chemins du serveur.
 
-1. Sauvegarde de la base (`make db-backup`) et noter `git rev-parse HEAD`.
-2. `git pull`, puis `sudo bash deployment/bootstrap.sh` : `chown -R` des données (sans copie, mais long sur des mois d’archives : prévoir plusieurs minutes), unités réinstallées, collecteurs redémarrés (une capture peut manquer).
-3. Vérifier : `systemctl status tcl-collect tcl-collect-vehicles` (utilisateur `tcl`, actifs) ; une nouvelle capture dans chaque dossier ; **protections effectives** (une unité d’essai ou `systemd-analyze security tcl-collect`) ; `systemctl start tcl-aggregate.service` **sans `sudo`** (règle polkit) et son journal ; sauvegarde ; `make pipeline-background` sans `sudo` ; puis redémarrage du serveur.
-4. **Retour arrière** : `git checkout <commit noté>` puis `sudo bash deployment/install.sh` (ancienne version) réinstalle les unités en root ; supprimer la règle polkit ; les fichiers restent lisibles par root.
+**⚠️ Nom du dossier du dépôt** : Docker Compose nomme ses volumes d’après le nom du dossier du projet, dont celui de la base PostgreSQL. Un dépôt déplacé doit **garder le même nom de dossier** (`tcl-fiability-time`), sinon Compose crée une base neuve et vide (l’ancienne reste intacte, mais invisible).
+
+*A. Vérifications (lecture seule, à tout moment)*
+
+```bash
+cd <depot>
+git remote -v                     # doit afficher https://… (tcl n'a pas de clé SSH) ; sinon git remote set-url origin <adresse HTTPS du dépôt>
+command -v pkaction || echo "polkit absent"     # si absent : sudo apt install polkitd
+getent group docker systemd-journal              # les deux doivent exister
+systemctl cat tcl-collect.service tcl-collect-vehicles.service | grep -o -- '--output-dir [^ ]*'   # → <donnees>, <positions>
+namei -m <depot> <donnees> <positions>           # droits de chaque dossier parent
+```
+
+`namei` : un dossier parent dont la dernière lettre est `x` (`drwxr-xr-x`) est traversable par `tcl` ; un `-` (`drwxr-x---`, cas fréquent d’un dossier personnel) oblige à **déplacer** ce qui est dessous (B3).
+
+*B. Migration* — à un moment calme : **ni entre 07:15 et 07:50** (archive des tracés), **ni entre 08:45 et 10:00** (import, puis sauvegarde).
+
+1. Sauvegarde et repère :
+   ```bash
+   cd <depot> && make db-backup
+   git rev-parse HEAD > ~/tcl-avant-migration.txt
+   ```
+2. Arrêt de la collecte **et des timers** (sinon une ancienne unité en root créerait des fichiers à root pendant le changement de propriétaire) :
+   ```bash
+   sudo systemctl stop tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer tcl-collect.service tcl-collect-vehicles.service
+   systemctl is-active tcl-aggregate.service tcl-pipeline.service    # « inactive » pour les deux
+   ```
+3. Déplacement, **seulement si `namei` a montré un dossier bloquant** (même nom de dossier) :
+   ```bash
+   sudo mkdir -p /srv/tcl && sudo mv <depot> /srv/tcl/      # → /srv/tcl/tcl-fiability-time
+   cd /srv/tcl/tcl-fiability-time && docker compose up -d
+   docker volume ls | grep postgres                          # même volume qu'avant ; le site garde ses données
+   ```
+   Données sous un dossier bloquant : les déplacer de même et corriger `TCL_DATA_DIR` dans le `.env`.
+4. Nouveau code (branche fusionnée dans `main`) : `git pull`.
+5. Utilisateur `tcl` (sans shell, dossier d’état `/var/lib/tcl`) :
+   ```bash
+   sudo useradd --system --user-group --home-dir /var/lib/tcl --no-create-home --shell /usr/sbin/nologin tcl
+   sudo install -d -m 2770 -o tcl -g tcl /var/lib/tcl
+   ```
+6. Propriétaires (étape longue : plusieurs minutes sur des mois d’archives) :
+   ```bash
+   sudo chown -R tcl:tcl <depot> <donnees> <positions>
+   sudo chmod -R g+rX <depot> <donnees> <positions>
+   sudo chmod 640 <depot>/.env
+   sudo chown root:tcl /etc/tcl-collect /etc/tcl-collect/credentials
+   sudo chmod 750 /etc/tcl-collect && sudo chmod 640 /etc/tcl-collect/credentials
+   ```
+7. Compte d’exploitation dans les groupes (règle polkit, données, journaux), puis **se déconnecter et se reconnecter** :
+   ```bash
+   sudo usermod -aG tcl,systemd-journal $USER
+   ```
+8. Accès de `tcl` :
+   ```bash
+   sudo -u tcl test -r <depot>/deployment/run.sh && echo "dépôt OK"
+   sudo -u tcl test -w <donnees> && sudo -u tcl test -w <positions> && echo "données OK"
+   ```
+9. Environnement Python, **seulement si le dépôt a été déplacé** (un `.venv` déplacé est cassé) :
+   ```bash
+   cd <depot> && sudo -u tcl python3 -m venv --clear .venv && sudo -u tcl .venv/bin/pip install -r requirements.txt
+   ```
+10. Unités et règle polkit ; collecte et timers repartent sous `tcl` : `cd <depot> && sudo make install-units`.
+
+*C. Vérifications* (dans l’ordre ; s’arrêter au premier problème)
+
+```bash
+systemctl show -p User tcl-collect.service tcl-collect-vehicles.service   # User=tcl
+systemctl status tcl-collect.service tcl-collect-vehicles.service --no-pager
+ls -lt <donnees> | head -3              # capture de moins de 2 min, propriétaire tcl
+ls -lt <positions> | head -3            # positions de moins de 30 s, propriétaire tcl
+systemd-analyze security tcl-collect.service | tail -1    # protections effectives (note d'exposition)
+systemctl start tcl-aggregate.service   # sans sudo : règle polkit
+journalctl -u tcl-aggregate.service -n 30 --no-pager
+systemctl start tcl-db-backup.service   # Docker sous tcl, HOME en lecture seule
+journalctl -u tcl-db-backup.service -n 20 --no-pager
+make pipeline-background AGGREGATE_ARGS="--service-date <hier>"
+make update                             # « Déjà à jour »
+sudo reboot                             # puis les deux premières lignes de nouveau
+```
+
+*D. Retour arrière*
+
+```bash
+cd <depot>
+sudo -u tcl git checkout $(cat ~/tcl-avant-migration.txt)
+sudo bash deployment/install.sh         # ancienne version : unités en root
+sudo rm -f /etc/polkit-1/rules.d/50-tcl.rules
+```
+
+Les fichiers appartenant à `tcl` restent utilisables par les anciennes unités en root : rien d’autre à défaire.
 
 **Critères d’acceptation** : plus aucun processus du projet en root (`ps -o user= -C python3`) ; collecteurs sans accès à Docker (`id` dans l’unité) ; collecte, agrégation de 9h, sauvegarde et recalcul fonctionnent un jour complet et après un redémarrage ; démarrage, arrêt, journaux et `pipeline-background` sans `sudo` ; README (déploiement, mise à jour, identifiants, journaux) à jour.
 
@@ -86,11 +172,11 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
   1. `git fetch --tags origin` ; tag le plus récent de la forme `vAAAA.MM.JJ[.n]` ; rien à faire s’il est déjà déployé ;
   2. tag sur `main` (`git merge-base --is-ancestor <tag> origin/main`), sinon refus ;
   3. CI réussie pour le commit du tag : API publique de GitHub (`/repos/<propriétaire>/<dépôt>/commits/<sha>/check-runs`, sans jeton, 60 requêtes par heure suffisent) ; propriétaire et dépôt déduits de `git remote get-url origin`, jamais écrits en dur ; CI en cours : nouvel essai au cycle suivant ; échec : refus ;
-  4. **modification d’une unité, de la règle polkit, d’`install.sh` ou de `bootstrap.sh`** entre le commit déployé et le tag : refus, avec le message « mise à jour manuelle requise : sudo make install-units » dans le journal ; `run.sh` et le reste du dépôt sont appliqués ;
+  4. **modification d’une unité, de la règle polkit ou d’`install.sh`** entre le commit déployé et le tag : refus, avec le message « mise à jour manuelle requise : sudo make install-units » dans le journal ; `run.sh` et le reste du dépôt sont appliqués ;
   5. attendre si `tcl-aggregate` ou `tcl-pipeline` tourne, et ne rien faire entre 08:45 et 10:00 ;
   6. `UPDATE_REF=<tag> deployment/update.sh` ; résultat (tag, commit, succès ou erreur) dans le journal et dans un petit fichier d’état lisible plus tard par la page d’état.
 - `tcl-auto-update.timer` et son service sont des unités système stables comme les autres, sous `tcl`, avec `SupplementaryGroups=docker` (reconstruction du frontend, migrations) ; installés par `install.sh`.
-- Tests : choix du tag (formes valides et invalides, ordre), refus d’un tag hors `main`, refus si une unité, la règle polkit, `install.sh` ou `bootstrap.sh` change, application d’une modification de `run.sh`, refus si la CI a échoué, attente si la CI est en cours (réponse de l’API au format réel), créneau 08:45–10:00. Scripts en Bash testés depuis Python avec un dépôt Git temporaire et une API simulée, ou logique de décision écrite en Python (`scripts/auto_update.py`) pour la tester comme le reste.
+- Tests : choix du tag (formes valides et invalides, ordre), refus d’un tag hors `main`, refus si une unité, la règle polkit ou `install.sh` change, application d’une modification de `run.sh`, refus si la CI a échoué, attente si la CI est en cours (réponse de l’API au format réel), créneau 08:45–10:00. Scripts en Bash testés depuis Python avec un dépôt Git temporaire et une API simulée, ou logique de décision écrite en Python (`scripts/auto_update.py`) pour la tester comme le reste.
 
 **Critères d’acceptation** : un tag poussé sur un commit dont la CI est passée est déployé en moins de 20 min ; un changement de réglage (par exemple un intervalle de collecte, dans `run.sh`) est appliqué sans `sudo` ; un tag sur un commit en échec, hors de `main` ou qui modifie une unité ne l’est pas et le journal dit pourquoi ; `make update` sous `tcl` reste possible à tout moment ; README (« Mise à jour ») décrit les deux chemins.
 

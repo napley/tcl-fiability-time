@@ -132,7 +132,7 @@ class ScriptTests(unittest.TestCase):
                 subprocess.run(["bash", "-n", str(path)], check=True)
 
     def test_root_scripts_do_not_call_sudo_and_update_never_installs_units(self):
-        for name in ("install.sh", "bootstrap.sh", "uninstall.sh", "run.sh"):
+        for name in ("install.sh", "uninstall.sh", "run.sh"):
             with self.subTest(name):
                 content = (DEPLOYMENT / name).read_text(encoding="utf-8")
                 content = re.sub(r"<<EOF\n.*?\nEOF", "", content, flags=re.DOTALL)  # messages
@@ -175,13 +175,6 @@ class ScriptTests(unittest.TestCase):
         self.assertRegex(content, r'for directory in "\$DATA_DIR" "\$VEHICLES_DIR"; do\n\s+if \[ ! -d "\$directory" \]')
         self.assertNotRegex(content, r"(?m)^systemctl restart tcl-collect")
         self.assertIn('if [[ " ${changed[*]:-} " == *" $unit "* ]]; then', content)
-
-    def test_bootstrap_stops_timers_before_changing_owners(self):
-        content = (DEPLOYMENT / "bootstrap.sh").read_text(encoding="utf-8")
-        stop = content.index('systemctl stop "${TIMERS[@]}"')
-        self.assertLess(stop, content.index('chown -R'))
-        for timer in ("tcl-aggregate.timer", "tcl-db-backup.timer", "tcl-shapes-archive.timer"):
-            self.assertIn(timer, content[:stop])
 
     def test_launcher_keeps_the_collection_intervals(self):
         content = (DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
@@ -230,26 +223,6 @@ class PathsTests(unittest.TestCase):
         self.assertEqual(result["data"], "/srv/tcl/data")
         self.assertEqual(result["vehicles"], "/srv/tcl/data-vehicles")
         self.assertEqual(result["protect_home"], "read-only")
-
-    def untraversable(self, target: str, blocked: str) -> str:
-        with tempfile.TemporaryDirectory() as directory:
-            fake = Path(directory) / "runuser"
-            # Faux runuser : « test -x » échoue seulement pour le dossier bloqué.
-            fake.write_text(f'#!/bin/sh\n[ "$6" = "{blocked}" ] && exit 1\nexit 0\n')
-            fake.chmod(0o755)
-            script = f'PROJECT_DIR=/srv/tcl/app; source "{DEPLOYMENT / "paths.sh"}"; untraversable_parent tcl "{target}"'
-            env = {"PATH": os.environ["PATH"], "TCL_SYSTEMD_DIR": directory, "TCL_RUNUSER": str(fake)}
-            return subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=True).stdout
-
-    def test_untraversable_parent_ignores_missing_directories(self):
-        with tempfile.TemporaryDirectory() as root:
-            existing = Path(root) / "maison"
-            existing.mkdir()
-            # Dossier existant non traversable : signalé.
-            self.assertEqual(self.untraversable(f"{existing}/depot/data", str(existing)), str(existing))
-            # Dossiers absents (première installation) : ignorés, pas de faux refus.
-            self.assertEqual(self.untraversable(f"{root}/absent/encore/data", f"{root}/absent"), "")
-            self.assertEqual(self.untraversable(f"{existing}/depot", "/ailleurs"), "")
 
     def test_vehicles_inside_data_are_refused(self):
         result = self.paths("/srv/tcl/app", TCL_DATA_DIR="/srv/tcl/data", TCL_VEHICLES_DIR="/srv/tcl/data/positions")

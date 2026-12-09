@@ -95,7 +95,7 @@ endif
 update-here: compose-check
 	COMPOSE="$(COMPOSE)" FORCE="$(FORCE)" bash deployment/update.sh
 
-# Unités systemd et règle polkit (root) : après deployment/bootstrap.sh, puis à chaque
+# Unités systemd et règle polkit (root) : après la création de tcl (doc/plan-deploiement.md), puis à chaque
 # modification des unités signalée par make update.
 install-units:
 	bash deployment/install.sh

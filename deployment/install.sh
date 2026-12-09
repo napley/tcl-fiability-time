@@ -1,7 +1,8 @@
 #!/bin/bash
 # Installation des unités systemd et de la règle polkit du projet (root).
-# Lancement : sudo make install-units (ou sudo bash deployment/install.sh), après
-# deployment/bootstrap.sh, qui crée l'utilisateur tcl et lui confie les données.
+# Lancement : sudo make install-units (ou sudo bash deployment/install.sh), après la
+# création de l'utilisateur tcl et le changement de propriétaire des données (commandes
+# manuelles, une fois : doc/plan-deploiement.md, étape 2, « Migration sur le serveur »).
 #
 # Les services tournent sous tcl, avec les protections de systemd ; les unités appellent
 # deployment/run.sh, qui porte les réglages (intervalles, options) : seule une
@@ -21,7 +22,7 @@ UNITS=(tcl-collect.service tcl-collect-vehicles.service tcl-aggregate.service tc
 
 [ "$(id -u)" -eq 0 ] || { echo "À lancer en root : sudo make install-units" >&2; exit 1; }
 if ! id "$TCL_USER" &>/dev/null; then
-    echo "L'utilisateur $TCL_USER n'existe pas : lancez d'abord sudo bash deployment/bootstrap.sh" >&2
+    echo "L'utilisateur $TCL_USER n'existe pas : créez-le d'abord (doc/plan-deploiement.md, étape 2, « Migration sur le serveur »)" >&2
     exit 1
 fi
 
@@ -122,7 +123,7 @@ systemctl enable tcl-collect.service tcl-collect-vehicles.service \
     tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer
 systemctl start tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer
 # Collecte : relancée seulement si son unité a changé (une capture peut manquer), sinon
-# démarrée si elle était arrêtée (amorçage).
+# démarrée si elle était arrêtée (migration).
 collectors=(tcl-collect.service tcl-collect-vehicles.service)
 for unit in "${collectors[@]}"; do
     if [[ " ${changed[*]:-} " == *" $unit "* ]]; then
