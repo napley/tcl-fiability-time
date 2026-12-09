@@ -119,8 +119,17 @@ Même définition dans `postgres/init.sql`, migration dans `pending_schema_migra
 
 **Acceptation** : sur une journée recalculée, la médiane de l’écart au départ des lignes mesurées n’est plus nulle et la part de courses « suivies » de la 115 et de la C13 augmente ; aucune ligne hors du flux des véhicules ne change (comparaison avant / après par requête SQL).
 
+## 4 bis. Compléments du 09/12/2026
+
+Constatés sur le 08/12/2026, faits et documentés dans le README (« Calculs ») :
+
+- **Arrivée par relais** : le flux des véhicules passe parfois à la course suivante avant que le véhicule atteigne le rayon du terminus. Si la trace d’une course n’y entre jamais, l’arrivée se date sur les relevés du même véhicule (`VehicleRef`) sous une autre course de la même ligne, dans les 30 min (`relayed_arrival`).
+- **Écart de 5 min** entre relevés pour dater une arrivée (`MAX_ARRIVAL_GAP`), 3 min pour le départ et `compare_positions` : erreur au plus de la moitié de l’écart (simulation : P90 120 s entre 4 et 5 min).
+- **Trajet modifié** : demi-tour avant le terminus et départ en cours de route (`detect_turns` : même véhicule, même ligne, sens inverse, au plus 2 min et 300 m entre les relevés, à plus de 500 m des terminus). Départ et arrivée mesurés aux arrêts desservis, sans reprendre l’estimation d’un arrêt non desservi ; colonnes `route_modified`, `served_start_offset_sec` ; la course compte dans les statistiques, sa durée est celle de la partie desservie ; marque ↺ dans le frontend.
+- Bilan du 08/12/2026 : arrivées mesurées 5 588 → 6 369 sur 8 297 courses suivies, 128 départs mesurés en plus, 288 trajets modifiés, aucun départ perdu. À valider sur une journée normale (ROADMAP, étape 10).
+
 ## 5. Points ouverts
 
-- Rythme des positions : 60 s donne ±30 s ; passer à 30 s doublerait la précision (et le volume, environ 10 Mo par jour en archive).
+- Rythme des positions : 60 s donne ±30 s ; passer à 30 s doublerait la précision (et le volume, environ 10 Mo par jour en archive). Remonté en priorité le 09/12/2026 (ROADMAP, étape 10) : la datation des arrivées (jusqu’à 5 min entre relevés), les relais et la détection des demi-tours (2 min) en dépendent.
 - Lignes partiellement suivies (une partie des véhicules seulement) : la source par course suffit-elle, ou faut-il l’indiquer au niveau du créneau ?
 - Courses supprimées (`VehicleStatus` = `CANCELLED`) : relèvent de la V3, point « Courses supprimées ».
