@@ -120,6 +120,37 @@ export function journeyDataStatus(journey: TripJourney): string {
   return JOURNEY_DATA_LABELS[journeyDataKind(journey)];
 }
 
+/**
+ * Côtés modifiés d'un trajet (README, « Calculs ») : départ en cours de route (premier arrêt
+ * desservi après le premier arrêt prévu), fin avant le terminus (dernier arrêt desservi,
+ * mesuré ou non, avant le terminus ; une estimation près du terminus n'en est pas une).
+ */
+export function routeModification(journey: TripJourney): { start: boolean; end: boolean } {
+  if (!journey.route_modified) return { start: false, end: false };
+  return {
+    start: journey.served_start_offset_sec > 0,
+    end: journey.end_delay_stop_id !== null
+      && journey.end_delay_stop_id !== journey.end_stop_id
+      && journey.end_delay_source !== 'estimation',
+  };
+}
+
+/** « Trajet modifié : parti 9 min après le premier arrêt prévu · terminé 8 min avant le terminus ». */
+export function routeModificationNote(journey: TripJourney): string | null {
+  const { start, end } = routeModification(journey);
+  if (!start && !end) return null;
+  const parts = [];
+  if (start) {
+    parts.push(`parti en cours de route, ${Math.round(journey.served_start_offset_sec / 60)} min après le premier arrêt prévu`);
+  }
+  if (end) {
+    parts.push(journey.end_delay_lead_sec !== null
+      ? `terminé ${Math.round(journey.end_delay_lead_sec / 60)} min avant le terminus prévu`
+      : 'terminé avant le terminus prévu');
+  }
+  return `Trajet modifié : ${parts.join(' · ')}. Heures, écarts et durée portent sur la partie desservie.`;
+}
+
 /** Où le retard a été estimé : au terminus même ou à un arrêt voisin (voir README, « Calculs »). */
 export function measurementPlace(
   measuredAt: string | null,

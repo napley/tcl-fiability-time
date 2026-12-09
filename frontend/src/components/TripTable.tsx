@@ -12,6 +12,7 @@ import {
   measuredDeltas,
   sortJourneys,
   type JourneyDataKind,
+  routeModificationNote,
 } from '@/lib/journeys';
 import type { HourlyStat, TripJourney } from '@/types';
 import { DirectionSummary } from './SlotSummary';
@@ -28,6 +29,11 @@ export function TripStateIcon({ kind }: { kind: JourneyDataKind }) {
 }
 
 /** Écart mesuré par la position GPS du véhicule (V2), plutôt qu'estimé par le flux. */
+/** Trajet modifié : demi-tour avant le terminus ou départ en cours de route (README, « Calculs »). */
+export function RouteModifiedMark() {
+  return <span className="trip-route-modified" aria-label="Trajet modifié">↺</span>;
+}
+
 export function MeasuredMark() {
   return (
     <>
@@ -52,6 +58,10 @@ export function TripStateLegend() {
             </li>
           ))}
           <li><MeasuredMark /> Écart mesuré par la position GPS du véhicule</li>
+          <li>
+            <RouteModifiedMark /> Trajet modifié : demi-tour avant le terminus ou départ en cours de route
+            (constaté par GPS) ; heures, écarts et durée portent sur la partie desservie
+          </li>
         </ul>
       </details>
       <p className="trips-panel-note">
@@ -161,8 +171,12 @@ export default function TripTable({ journeys, stats = [] }: TripTableProps) {
                         {measured.duration ? <MeasuredMark /> : null}
                       </span>
                     </td>
-                    <td className="trip-table-state" title={JOURNEY_DATA_LABELS[kind]}>
+                    <td
+                      className="trip-table-state"
+                      title={[JOURNEY_DATA_LABELS[kind], routeModificationNote(journey)].filter(Boolean).join(' — ')}
+                    >
                       <TripStateIcon kind={kind} />
+                      {journey.route_modified ? <RouteModifiedMark /> : null}
                     </td>
                   </tr>
                   {isOpen ? (

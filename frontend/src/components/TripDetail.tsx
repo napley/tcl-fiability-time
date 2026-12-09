@@ -6,6 +6,8 @@ import {
   journeyDataStatus,
   measuredDeltas,
   measurementPlace,
+  routeModification,
+  routeModificationNote,
 } from '@/lib/journeys';
 import type { TripJourney } from '@/types';
 import { MeasuredMark } from './TripTable';
@@ -22,6 +24,8 @@ export default function TripDetail({ journey }: { journey: TripJourney }) {
     || journey.duration_delta_sec !== null
     || journey.end_delay_sec !== null;
   const measured = measuredDeltas(journey);
+  const modified = routeModification(journey);
+  const modificationNote = routeModificationNote(journey);
   return (
     <div className="hour-tooltip-journey">
       <div className="hour-tooltip-journey-heading">
@@ -42,6 +46,9 @@ export default function TripDetail({ journey }: { journey: TripJourney }) {
           impossible : sans doute l’identifiant d’une autre course du même véhicule. Course
           exclue des couleurs et des pourcentages.
         </span>
+      ) : null}
+      {modificationNote ? (
+        <span className="hour-tooltip-route-modified-note">{modificationNote}</span>
       ) : null}
       <div className="hour-tooltip-journey-times" role="table" aria-label="Horaires prévus et estimés">
         <div className="hour-tooltip-time-header" role="row">
@@ -70,12 +77,12 @@ export default function TripDetail({ journey }: { journey: TripJourney }) {
         <span className="hour-tooltip-measurement-places">
           {[
             measured.departure
-              ? 'Départ mesuré par GPS au premier arrêt'
+              ? (modified.start ? 'Départ mesuré par GPS au premier arrêt desservi' : 'Départ mesuré par GPS au premier arrêt')
               : measurementPlace(journey.start_delay_stop_id, journey.start_stop_id,
                 'Départ estimé au premier arrêt', 'Départ estimé à un arrêt proche du départ'),
             measured.arrival
-              ? 'arrivée mesurée par GPS au terminus'
-              : measurementPlace(journey.end_delay_stop_id, journey.end_stop_id,
+              ? (modified.end ? 'arrivée mesurée par GPS au dernier arrêt desservi' : 'arrivée mesurée par GPS au terminus')
+              : modified.end ? null : measurementPlace(journey.end_delay_stop_id, journey.end_stop_id,
                 'arrivée estimée au terminus', journey.end_delay_lead_sec !== null
                   ? `arrivée estimée ${Math.round(journey.end_delay_lead_sec / 60)} min avant le terminus`
                   : 'arrivée estimée peu avant le terminus'),
@@ -84,7 +91,7 @@ export default function TripDetail({ journey }: { journey: TripJourney }) {
       ) : null}
       <div className="hour-tooltip-journey-metrics">
         <div className="hour-tooltip-metric">
-          <span>Durée prévue</span>
+          <span>{modified.start || modified.end ? 'Durée prévue (partie desservie)' : 'Durée prévue'}</span>
           <strong>{formatDuration(journey.scheduled_duration_sec)}</strong>
         </div>
         {hasEstimate ? (

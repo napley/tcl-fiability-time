@@ -36,20 +36,21 @@ export async function GET(request: Request) {
       `SELECT
          direction_id,
          departure_time_sec,
-         departure_time_sec AS scheduled_departure_time_sec,
+         -- Trajet modifié : heures prévues et réelles aux arrêts desservis.
+         departure_time_sec + served_start_offset_sec AS scheduled_departure_time_sec,
          CASE
            WHEN departure_time_sec IS NOT NULL AND start_delay_sec IS NOT NULL
-           THEN departure_time_sec + start_delay_sec
+           THEN departure_time_sec + served_start_offset_sec + start_delay_sec
          END AS effective_departure_time_sec,
          CASE
            WHEN departure_time_sec IS NOT NULL AND scheduled_duration_sec IS NOT NULL
-           THEN departure_time_sec + scheduled_duration_sec
+           THEN departure_time_sec + served_start_offset_sec + scheduled_duration_sec
          END AS scheduled_arrival_time_sec,
          CASE
            WHEN departure_time_sec IS NOT NULL
              AND scheduled_duration_sec IS NOT NULL
              AND end_delay_sec IS NOT NULL
-           THEN departure_time_sec + scheduled_duration_sec + end_delay_sec
+           THEN departure_time_sec + served_start_offset_sec + scheduled_duration_sec + end_delay_sec
          END AS effective_arrival_time_sec,
          trip_id,
          vehicle_label,
@@ -66,7 +67,9 @@ export async function GET(request: Request) {
          is_suspect,
          is_observed,
          start_delay_source,
-         end_delay_source
+         end_delay_source,
+         route_modified,
+         served_start_offset_sec
        FROM trip_journeys
        WHERE line_id = $1
          AND service_date = $2::date

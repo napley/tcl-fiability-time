@@ -90,6 +90,50 @@ class MeasuredJourneyTests(unittest.TestCase):
         # Sans aucune position : mêmes valeurs qu'en V1, et pas de mesure pour les autres courses.
         self.assertEqual(journeys()["mesuree"]["start_delay_source"], "estimation")
 
+    def test_a_route_cut_short_is_measured_at_the_last_served_stop(self):
+        # Demi-tour 8 min avant le terminus : arrivée mesurée au dernier arrêt desservi, durée
+        # prévue de la partie desservie (22 min) ; l'estimation au terminus (+4 min) annonçait
+        # un passage qui n'a pas eu lieu, gardée à côté seulement.
+        measured = {(DAY, "mixte"): {
+            "start_delay_sec": 120, "end_delay_sec": 300, "rejected": [], "relayed": False,
+            "served_start_stop_id": None, "served_end_stop_id": "avant", "served_start_offset_sec": 0,
+            "served_end_lead_sec": 480, "served_duration_sec": 1320,
+        }}
+        journey = journeys(measured)["mixte"]
+        self.assertTrue(journey["route_modified"])
+        self.assertEqual((journey["end_delay_sec"], journey["end_delay_source"]), (300, "mesure"))
+        self.assertEqual((journey["end_delay_stop_id"], journey["end_delay_lead_sec"]), ("avant", 480))
+        self.assertEqual(journey["end_delay_estimate_sec"], 240)
+        self.assertEqual((journey["scheduled_duration_sec"], journey["served_start_offset_sec"]), (1320, 0))
+        self.assertEqual((journey["effective_duration_sec"], journey["duration_delta_sec"]), (1500, 180))
+        # Arrivée non datable au dernier arrêt desservi : ni mesure, ni estimation fictive.
+        measured[(DAY, "mixte")]["end_delay_sec"] = None
+        journey = journeys(measured)["mixte"]
+        self.assertEqual((journey["end_delay_sec"], journey["end_delay_source"], journey["end_delay_lead_sec"]),
+                         (None, None, None))
+        self.assertEqual(journey["end_delay_stop_id"], "avant")
+        self.assertIsNone(journey["duration_delta_sec"])
+
+    def test_a_route_started_on_the_way_is_measured_at_the_first_served_stop(self):
+        # Départ 9 min après le premier arrêt prévu : l'estimation du premier arrêt prévu
+        # (passage qui n'a pas eu lieu) n'est pas reprise, même sans mesure.
+        measured = {(DAY, "estimee"): {
+            "start_delay_sec": None, "end_delay_sec": None, "rejected": [], "relayed": False,
+            "served_start_stop_id": "milieu", "served_end_stop_id": None, "served_start_offset_sec": 540,
+            "served_end_lead_sec": 0, "served_duration_sec": 1260,
+        }}
+        journey = journeys(measured)["estimee"]
+        self.assertTrue(journey["route_modified"])
+        self.assertEqual((journey["start_delay_sec"], journey["start_delay_source"]), (None, None))
+        self.assertEqual((journey["start_delay_stop_id"], journey["served_start_offset_sec"]), ("milieu", 540))
+        self.assertEqual(journey["start_delay_estimate_sec"], 0)
+        # Arrivée inchangée : l'estimation au terminus reste valable.
+        self.assertEqual((journey["end_delay_sec"], journey["end_delay_source"]), (60, "estimation"))
+        self.assertEqual(journey["scheduled_duration_sec"], 1260)
+        # Trajet complet : drapeau à faux, décalage nul.
+        self.assertEqual((journeys()["estimee"]["route_modified"], journeys()["estimee"]["served_start_offset_sec"]),
+                         (False, 0))
+
     def test_a_trip_seen_only_by_gps_becomes_observed(self):
         self.assertFalse(journeys()["gps_seule"]["is_observed"])
         journey = journeys(MEASURED)["gps_seule"]

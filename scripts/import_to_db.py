@@ -148,6 +148,14 @@ TRIP_JOURNEY_DELAY_SOURCE_MIGRATION = """
     ADD COLUMN IF NOT EXISTS start_delay_estimate_sec INTEGER,
     ADD COLUMN IF NOT EXISTS end_delay_estimate_sec INTEGER
 """
+# Trajet modifié (demi-tour avant le terminus ou départ en cours de route) : la fiche
+# décrit la partie desservie (README, section Calculs).
+TRIP_JOURNEY_ROUTE_MODIFIED_MIGRATION = """
+    ALTER TABLE trip_journeys
+    ADD COLUMN IF NOT EXISTS route_modified BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS served_start_offset_sec INTEGER NOT NULL DEFAULT 0
+        CHECK (served_start_offset_sec >= 0)
+"""
 # Texte détaillé de l'alerte (champ `message` de l'API), affiché dans le frontend.
 SERVICE_ALERT_MESSAGE_MIGRATION = """
     ALTER TABLE service_alerts
@@ -271,6 +279,8 @@ def pending_schema_migrations(state_rows) -> list[str]:
         "trip_journeys.start_delay_estimate_sec", "trip_journeys.end_delay_estimate_sec",
     } <= columns:
         pending.append(TRIP_JOURNEY_DELAY_SOURCE_MIGRATION)
+    if not {"trip_journeys.route_modified", "trip_journeys.served_start_offset_sec"} <= columns:
+        pending.append(TRIP_JOURNEY_ROUTE_MODIFIED_MIGRATION)
     if TRIP_JOURNEY_INDEX_NAME not in indexes:
         pending.append(TRIP_JOURNEY_INDEX)
     if not has_table("collection_gaps"):
@@ -312,9 +322,10 @@ TRIP_JOURNEY_UPSERT = """
         start_stop_id, end_stop_id, scheduled_duration_sec, effective_duration_sec,
         duration_delta_sec, start_delay_sec, end_delay_sec, is_observed, departure_time_sec,
         start_delay_stop_id, end_delay_stop_id, end_delay_lead_sec, is_suspect,
-        start_delay_source, end_delay_source, start_delay_estimate_sec, end_delay_estimate_sec
+        start_delay_source, end_delay_source, start_delay_estimate_sec, end_delay_estimate_sec,
+        route_modified, served_start_offset_sec
     ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-              %s, %s, %s, %s)
+              %s, %s, %s, %s, %s, %s)
     ON CONFLICT (service_date, line_id, direction_id, hour_slot, trip_id) DO UPDATE SET
         vehicle_label = EXCLUDED.vehicle_label,
         start_stop_id = EXCLUDED.start_stop_id,
@@ -333,7 +344,9 @@ TRIP_JOURNEY_UPSERT = """
         start_delay_source = EXCLUDED.start_delay_source,
         end_delay_source = EXCLUDED.end_delay_source,
         start_delay_estimate_sec = EXCLUDED.start_delay_estimate_sec,
-        end_delay_estimate_sec = EXCLUDED.end_delay_estimate_sec
+        end_delay_estimate_sec = EXCLUDED.end_delay_estimate_sec,
+        route_modified = EXCLUDED.route_modified,
+        served_start_offset_sec = EXCLUDED.served_start_offset_sec
 """
 
 
@@ -571,6 +584,12 @@ def _validate_trip_journeys(records):
         is_suspect = record.get("is_suspect", False)
         if not isinstance(is_suspect, bool):
             raise ValueError(f"{location}.is_suspect must be a boolean")
+        route_modified = record.get("route_modified", False)
+        if not isinstance(route_modified, bool):
+            raise ValueError(f"{location}.route_modified must be a boolean")
+        served_start_offset_sec = _optional_integer(record, "served_start_offset_sec", location, 0) or 0
+        if served_start_offset_sec and not route_modified:
+            raise ValueError(f"{location}.served_start_offset_sec requires a modified route")
         departure_time_sec = _optional_integer(record, "departure_time_sec", location, 0)
         end_delay_lead_sec = _optional_integer(record, "end_delay_lead_sec", location, 0)
         sources = []
@@ -618,6 +637,8 @@ def _validate_trip_journeys(records):
             is_suspect,
             *sources,
             *delay_estimates,
+            route_modified,
+            served_start_offset_sec,
         ))
 
     return normalized

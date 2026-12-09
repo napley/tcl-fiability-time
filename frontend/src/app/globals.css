@@ -1937,6 +1937,21 @@ h1 {
   background: #cbd5e1;
 }
 
+.trip-route-modified {
+  margin-left: 3px;
+  color: #7c3aed;
+  font-weight: 700;
+  font-size: 0.8em;
+  vertical-align: middle;
+}
+
+.hour-tooltip-route-modified-note {
+  display: block;
+  margin: 4px 0;
+  color: #5b21b6;
+  font-size: 0.85em;
+}
+
 .trip-state.is-suspect {
   width: auto;
   height: auto;

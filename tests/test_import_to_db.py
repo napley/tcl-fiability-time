@@ -40,6 +40,8 @@ COMPLETE_SCHEMA_STATE = [
     ("column", "trip_journeys.end_delay_source"),
     ("column", "trip_journeys.start_delay_estimate_sec"),
     ("column", "trip_journeys.end_delay_estimate_sec"),
+    ("column", "trip_journeys.route_modified"),
+    ("column", "trip_journeys.served_start_offset_sec"),
     ("column", "collection_gaps.gap_start_at"),
     ("column", "collection_gaps.cause"),
     ("column", "service_alerts.alert_id"),
@@ -358,8 +360,8 @@ class ImportValidationTests(unittest.TestCase):
         journey = document["trip_journeys"][0]
         journey["end_delay_lead_sec"] = 16 * 60
         _, _, journeys = validate_data(document)
-        self.assertEqual(journeys[0][-6], 16 * 60)
-        self.assertIs(journeys[0][-5], False)  # is_suspect par défaut
+        self.assertEqual(journeys[0][-8], 16 * 60)
+        self.assertIs(journeys[0][-7], False)  # is_suspect par défaut
 
         journey["end_delay_sec"] = None
         journey["effective_duration_sec"] = None
@@ -371,10 +373,27 @@ class ImportValidationTests(unittest.TestCase):
     def test_suspect_flag_must_be_boolean(self):
         document = sample_document()
         document["trip_journeys"][0]["is_suspect"] = True
-        self.assertIs(validate_data(document)[2][0][-5], True)
+        self.assertIs(validate_data(document)[2][0][-7], True)
 
         document["trip_journeys"][0]["is_suspect"] = "oui"
         with self.assertRaisesRegex(ValueError, "is_suspect must be a boolean"):
+            validate_data(document)
+
+    def test_route_modification_is_stored(self):
+        # Fiche sans le champ (calcul antérieur) : trajet complet.
+        self.assertEqual(validate_data(sample_document())[2][0][-2:], (False, 0))
+        document = sample_document()
+        document["trip_journeys"][0].update(route_modified=True, served_start_offset_sec=12 * 60)
+        self.assertEqual(validate_data(document)[2][0][-2:], (True, 12 * 60))
+
+        document["trip_journeys"][0]["route_modified"] = "oui"
+        with self.assertRaisesRegex(ValueError, "route_modified must be a boolean"):
+            validate_data(document)
+        document["trip_journeys"][0]["route_modified"] = False
+        with self.assertRaisesRegex(ValueError, "served_start_offset_sec requires a modified route"):
+            validate_data(document)
+        document["trip_journeys"][0].update(route_modified=True, served_start_offset_sec=-60)
+        with self.assertRaisesRegex(ValueError, "served_start_offset_sec"):
             validate_data(document)
 
     def test_delay_sources_and_estimates_are_stored(self):
@@ -383,10 +402,10 @@ class ImportValidationTests(unittest.TestCase):
         journey = document["trip_journeys"][0]
         journey.update(start_delay_source="mesure", end_delay_source="estimation",
                        start_delay_estimate_sec=0, end_delay_estimate_sec=journey["end_delay_sec"])
-        self.assertEqual(validate_data(document)[2][0][-4:],
+        self.assertEqual(validate_data(document)[2][0][-6:-2],
                          ("mesure", "estimation", 0, journey["end_delay_sec"]))
         # Fiche sans source (export ou calcul antérieur à la V2) : colonnes nulles.
-        self.assertEqual(validate_data(sample_document())[2][0][-4:], (None, None, None, None))
+        self.assertEqual(validate_data(sample_document())[2][0][-6:-2], (None, None, None, None))
 
         journey["start_delay_source"] = "gps"
         with self.assertRaisesRegex(ValueError, "start_delay_source must be"):

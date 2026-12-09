@@ -78,6 +78,13 @@ export interface TripJourney {
   /** V2 : retard mesuré par la position GPS du véhicule ou estimé par le flux (null : aucun, ou fiche antérieure). */
   start_delay_source: DelaySource | null;
   end_delay_source: DelaySource | null;
+  /**
+   * Trajet modifié (demi-tour avant le terminus, ou départ en cours de route), constaté par
+   * la position du véhicule : les heures, écarts et durée portent sur la partie desservie.
+   */
+  route_modified: boolean;
+  /** Décalage prévu du premier arrêt desservi après le départ de la course (0 : départ normal). */
+  served_start_offset_sec: number;
 }
 
 export type DelaySource = 'mesure' | 'estimation';

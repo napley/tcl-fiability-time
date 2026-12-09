@@ -15,6 +15,7 @@ from scripts.aggregation.positions import (
     gps_passage,
     iter_vehicle_documents,
     VehicleTracks,
+    detect_turns,
     load_vehicle_tracks,
     measure_service_date,
     measured_endpoints,
@@ -243,7 +244,7 @@ class MeasuredEndpointsTests(unittest.TestCase):
             {"mesuree": flat(self.TRACK), "trop_tard": flat(late), "inconnue": flat(self.TRACK)}, gtfs, DAY)
 
         self.assertEqual(measured, {"mesuree": {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": [], "relayed": False}})
-        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 0, "ecartes": 2})
+        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 0, "trajets_modifies": 0, "ecartes": 2})
 
     def test_departure_after_arrival_rejects_both(self):
         # Véhicule affiché sous cette course en finissant la précédente : il entre dans le
@@ -356,9 +357,86 @@ class RelayedArrivalTests(unittest.TestCase):
         tracks.relays["aller"] = flat([(at(5), along(1.95))])
         measured, counts = measure_service_date(tracks, gtfs, DAY)
         self.assertEqual(measured["aller"]["end_delay_sec"], 30)
-        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 1, "ecartes": 0})
+        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 1, "trajets_modifies": 0, "ecartes": 0})
         # Un simple dict (sans relais) reste accepté.
         self.assertEqual(measure_service_date({"aller": flat(self.TRACK)}, gtfs, DAY)[1]["arrivees_relais"], 0)
+
+
+class RouteModificationTests(unittest.TestCase):
+    """Trajet modifié (constat du 08/12/2026, bus 2522 de la 115 et 2012 de la C13) : le
+    véhicule fait demi-tour avant le terminus et repart sous la course retour en route."""
+
+    # Aller s1 → s4 (8:00 → 8:06) et retour s4 → s1 (8:01 → 8:07), 2 min entre arrêts.
+    GTFS = {
+        "trip_schedules": {
+            "aller": {"trip_id": "aller", "route_id": "115", "direction_id": "0",
+                      "departure_time_sec": 28800, "arrival_time_sec": 29160,
+                      "first_stop_id": "s1", "last_stop_id": "s4"},
+            "retour": {"trip_id": "retour", "route_id": "115", "direction_id": "1",
+                       "departure_time_sec": 28860, "arrival_time_sec": 29220,
+                       "first_stop_id": "s4", "last_stop_id": "s1"},
+            "suivante": {"trip_id": "suivante", "route_id": "115", "direction_id": "0",
+                         "departure_time_sec": 28860, "arrival_time_sec": 29220,
+                         "first_stop_id": "s1", "last_stop_id": "s4"},
+        },
+        "trip_stop_times": {
+            "aller": (("s1", "s2", "s3", "s4"), [28800, 28920, 29040, 29160], [28800, 28920, 29040, 29160]),
+            "retour": (("s4", "s3", "s2", "s1"), [28860, 28980, 29100, 29220], [28860, 28980, 29100, 29220]),
+            "suivante": (("s1", "s2", "s3", "s4"), [28860, 28980, 29100, 29220], [28860, 28980, 29100, 29220]),
+        },
+        "stops": {stop_id: {"stop_lat": lat, "stop_lon": lon} for stop_id, (lat, lon) in STOPS.items()},
+    }
+
+    def turns(self, *records):
+        return list(detect_turns(
+            [(at(minute).timestamp(), trip, point) for minute, trip, point in records],
+            self.GTFS["trip_schedules"], self.GTFS, STOPS,
+        ))
+
+    def test_a_turn_is_a_switch_to_the_opposite_direction_on_the_spot(self):
+        # Demi-tour à s2, 2 km avant le terminus s4 : relevés à 1 min et 50 m d'écart.
+        self.assertEqual(self.turns((4, "aller", along(1.0)), (5, "retour", along(1.05))),
+                         [("aller", "retour", along(1.0), along(1.05))])
+        # Même sens : erreur d'étiquette (tramways T2 du 08/12), pas un demi-tour.
+        self.assertEqual(self.turns((4, "aller", along(1.0)), (5, "suivante", along(1.05))), [])
+        # Passage au terminus entre deux relevés : 400 m avant, 300 m après.
+        self.assertEqual(self.turns((4, "aller", along(2.6)), (5, "retour", along(2.7))), [])
+        # Relevés trop espacés, ou véhicule qui a roulé entre les deux.
+        self.assertEqual(self.turns((4, "aller", along(1.0)), (7, "retour", along(1.0))), [])
+        self.assertEqual(self.turns((4, "aller", along(1.0)), (5, "retour", along(0.6))), [])
+
+    def test_modified_trips_are_measured_at_the_served_stops(self):
+        records = [  # (minute, course, position) du bus 2522
+            (0, "aller", along(0.0)), (1, "aller", along(0.0)), (2, "aller", along(0.5)),
+            (3, "aller", along(0.95)), (4, "aller", along(1.0)),
+            (5, "retour", along(1.0)), (6, "retour", along(0.6)), (7, "retour", along(0.05)),
+        ]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            directory = Path(temp_dir)
+            for minute, trip, (lat, lon) in records:
+                moment = at(minute) - timedelta(hours=1)  # heure de Paris = UTC + 1
+                name = f"{moment:%Y%m%dT%H%M%S}.000000Z.vm.json.xz"
+                body = document(activity(trip, f"{moment:%Y-%m-%dT%H:%M:%S}Z", lat, lon, vehicle="2522"))
+                (directory / name).write_bytes(lzma.compress(json.dumps(body).encode()))
+            tracks = load_vehicle_tracks(directory, DAY, self.GTFS)
+        self.assertEqual(tracks.turns, {"aller": {"end": along(1.0)}, "retour": {"start": along(1.0)}})
+
+        measured, counts = measure_service_date(tracks, self.GTFS, DAY)
+        # Aller : parti à 8:01:30 (+90 s), arrivé à s2 à 8:02:30 pour 8:02 (+30 s) ; il restait
+        # 4 min jusqu'au terminus prévu.
+        self.assertEqual(measured["aller"], {
+            "start_delay_sec": 90, "end_delay_sec": 30, "rejected": [], "relayed": False,
+            "served_start_stop_id": None, "served_end_stop_id": "s2",
+            "served_start_offset_sec": 0, "served_end_lead_sec": 240, "served_duration_sec": 120,
+        })
+        # Retour : parti de s2 (prévu 8:05, 4 min après le départ de s4) à 8:05:30, arrivé à s1
+        # à 8:06:30 pour 8:07.
+        self.assertEqual(measured["retour"], {
+            "start_delay_sec": 30, "end_delay_sec": -30, "rejected": [], "relayed": False,
+            "served_start_stop_id": "s2", "served_end_stop_id": None,
+            "served_start_offset_sec": 240, "served_end_lead_sec": 0, "served_duration_sec": 120,
+        })
+        self.assertEqual(counts["trajets_modifies"], 2)
 
 
 if __name__ == "__main__":

@@ -263,14 +263,51 @@ _EPOCH = datetime(1970, 1, 1)
 # Relais (`relayed_arrival`) : relevés du véhicule gardés après la fin de la trace d'une course.
 RELAY_WINDOW = timedelta(minutes=30)
 
+# Trajet modifié (constat du 08/12/2026, `detect_turns`) : le véhicule passe à une course de
+# la même ligne en sens inverse sans aller au terminus. Les deux relevés qui encadrent le
+# changement sont à moins de TURN_MAX_GAP d'intervalle et TURN_MAX_SHIFT_M l'un de l'autre
+# (il a tourné sur place), à plus de TURN_MIN_DISTANCE_M du terminus de la course quittée et
+# du premier arrêt de la suivante : au-delà, un passage au terminus entre deux relevés (une
+# minute) est exclu. Changement dans le même sens : erreur d'étiquette, pas un trajet modifié.
+TURN_MAX_GAP = timedelta(minutes=2)
+TURN_MAX_SHIFT_M = 300
+TURN_MIN_DISTANCE_M = 500
+
 
 class VehicleTracks(dict):
     """Positions par course GTFS (`dict`), avec `relays[course]` : relevés du même véhicule
-    publiés ensuite sous une autre course de la même ligne (`relayed_arrival`)."""
+    publiés ensuite sous une autre course de la même ligne (`relayed_arrival`), et
+    `turns[course]` : `{"end": point}` (course quittée avant son terminus) et/ou
+    `{"start": point}` (course commencée en route), point = (lat, lon) du retournement."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.relays: dict[str, array] = {}
+        self.turns: dict[str, dict[str, Point]] = {}
+
+
+def detect_turns(
+    records: list[tuple[float, str, Point]], schedules: dict, gtfs: dict, coordinates: dict[str, Point],
+) -> Iterator[tuple[str, str, Point, Point]]:
+    """Retournements d'un véhicule : (course quittée, course suivante, dernier point, premier point).
+
+    `records` : relevés du véhicule (t en secondes, course, position), dans l'ordre chronologique.
+    """
+    for (t0, left, p0), (t1, right, p1) in zip(records, records[1:]):
+        if left == right or t1 - t0 > TURN_MAX_GAP.total_seconds():
+            continue
+        a, b = schedules[left], schedules[right]
+        if a.get("route_id") != b.get("route_id") or a.get("direction_id") == b.get("direction_id"):
+            continue
+        terminus = coordinates.get(trip_stop_schedule(gtfs, a)[0][-1])
+        start = coordinates.get(trip_stop_schedule(gtfs, b)[0][0])
+        if (
+            terminus and start
+            and distance_m(p0, p1) <= TURN_MAX_SHIFT_M
+            and distance_m(terminus, p0) > TURN_MIN_DISTANCE_M
+            and distance_m(start, p1) > TURN_MIN_DISTANCE_M
+        ):
+            yield left, right, p0, p1
 
 
 def load_vehicle_tracks(directory: Path, service_date: date, gtfs: dict) -> VehicleTracks:
@@ -283,7 +320,8 @@ def load_vehicle_tracks(directory: Path, service_date: date, gtfs: dict) -> Vehi
 
     `relays[course]` : relevés du véhicule qui a publié le dernier relevé de la course,
     dans les `RELAY_WINDOW` suivantes, sous d'autres courses de la même ligne (`route_id`
-    du GTFS), jusqu'au premier relevé d'une autre ligne.
+    du GTFS), jusqu'au premier relevé d'une autre ligne. `turns` : trajets modifiés
+    (`detect_turns`) des courses de la date.
     """
     tracks = VehicleTracks()
     if not directory.is_dir():
@@ -325,11 +363,21 @@ def load_vehicle_tracks(directory: Path, service_date: date, gtfs: dict) -> Vehi
                 continue
             track.extend((seconds, latitude, longitude))
 
-    ordered: dict[str, list[int]] = {}  # véhicule → indices de ses relevés, dans l'ordre chronologique
+    ordered = {  # véhicule → indices de ses relevés, dans l'ordre chronologique
+        vehicle: sorted(range(len(trips)), key=lambda index, points=vehicle_points[vehicle]: points[3 * index])
+        for vehicle, trips in vehicle_trips.items()
+    }
+    coordinates = stop_coordinates(gtfs)
+    for vehicle, indices in ordered.items():
+        points, trips = vehicle_points[vehicle], vehicle_trips[vehicle]
+        records = [(points[3 * i], trips[i], (points[3 * i + 1], points[3 * i + 2])) for i in indices]
+        for left, right, p0, p1 in detect_turns(records, schedules, gtfs, coordinates):
+            if left in tracks:
+                tracks.turns.setdefault(left, {})["end"] = p0
+            if right in tracks:
+                tracks.turns.setdefault(right, {})["start"] = p1
     for trip_id, (last_seconds, vehicle) in last_records.items():
         points, trips = vehicle_points[vehicle], vehicle_trips[vehicle]
-        if vehicle not in ordered:
-            ordered[vehicle] = sorted(range(len(trips)), key=lambda index: points[3 * index])
         route = schedules[trip_id].get("route_id")
         relay = array("d")
         for index in ordered[vehicle]:
@@ -363,31 +411,74 @@ def stop_coordinates(gtfs: dict) -> dict[str, Point]:
     }
 
 
+def served_stops(
+    stops: tuple[tuple[str, ...], list[int], list[int]], coordinates: dict[str, Point], turn: dict[str, Point],
+) -> tuple[int, int]:
+    """Rangs du premier et du dernier arrêt desservis : les plus proches des points de
+    retournement (`turn`, voir `VehicleTracks.turns`), sinon le premier et le terminus.
+    Retournements incohérents (premier arrêt desservi après le dernier) : course entière."""
+    stop_ids = stops[0]
+    first, last = 0, len(stop_ids) - 1
+
+    def nearest(point: Point) -> int | None:
+        ranked = [(distance_m(coordinates[stop_id], point), index)
+                  for index, stop_id in enumerate(stop_ids) if stop_id in coordinates]
+        return min(ranked)[1] if ranked else None
+
+    if "start" in turn and (index := nearest(turn["start"])) is not None:
+        first = index
+    if "end" in turn and (index := nearest(turn["end"])) is not None:
+        last = index
+    return (first, last) if first < last else (0, len(stop_ids) - 1)
+
+
 def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: date) -> tuple[dict, dict]:
     """Départs et arrivées mesurés des courses d'une date de service.
 
-    `tracks` : résultat de `load_vehicle_tracks` (relais d'arrivée lus dans `tracks.relays`).
-    Renvoie `(mesures, compteurs)` : `mesures[trip_id]` = résultat de `measured_endpoints`
-    pour les courses qui ont au moins une extrémité mesurée ; `compteurs` donne le nombre
-    de départs et d'arrivées mesurés (dont `arrivees_relais`, datées par relais) et
-    écartés par les garde-fous (résumé du pipeline).
+    `tracks` : résultat de `load_vehicle_tracks` (relais d'arrivée lus dans `tracks.relays`,
+    trajets modifiés dans `tracks.turns`). Renvoie `(mesures, compteurs)` :
+    `mesures[trip_id]` = résultat de `measured_endpoints` pour les courses qui ont au moins
+    une extrémité mesurée ou un trajet modifié ; `compteurs` donne le nombre de départs et
+    d'arrivées mesurés (dont `arrivees_relais`, datées par relais), de trajets modifiés et
+    de mesures écartées par les garde-fous (résumé du pipeline).
+
+    Trajet modifié : départ et arrivée se mesurent aux arrêts réellement desservis, les plus
+    proches du point de retournement (`served_stops`) ; le résultat donne ces arrêts
+    (`served_start_stop_id`, `served_end_stop_id`, None du côté non modifié), le décalage
+    prévu du premier arrêt desservi (`served_start_offset_sec`), la durée prévue restante
+    après le dernier (`served_end_lead_sec`) et la durée prévue de la partie desservie
+    (`served_duration_sec`).
     """
     coordinates = stop_coordinates(gtfs)
     schedules = gtfs.get("trip_schedules", {})
     relays = getattr(tracks, "relays", {})
+    turns = getattr(tracks, "turns", {})
     measured: dict[str, dict] = {}
-    counts = {"departs": 0, "arrivees": 0, "arrivees_relais": 0, "ecartes": 0}
+    counts = {"departs": 0, "arrivees": 0, "arrivees_relais": 0, "trajets_modifies": 0, "ecartes": 0}
     for trip_id, track in tracks.items():
         schedule = schedules.get(trip_id)
         if schedule is None or schedule.get("departure_time_sec") is None:
             continue
         calendar_day = gtfs_calendar_date_for_service_date(service_date.isoformat(), schedule["departure_time_sec"])
-        relay = track_points(relays[trip_id]) if trip_id in relays else []
-        result = measured_endpoints(
-            track_points(track), trip_stop_schedule(gtfs, schedule), coordinates, calendar_day, relay,
-        )
+        stops = trip_stop_schedule(gtfs, schedule)
+        turn = turns.get(trip_id, {})
+        first, last = served_stops(stops, coordinates, turn)
+        modified = (first, last) != (0, len(stops[0]) - 1)
+        served = tuple(column[first:last + 1] for column in stops)
+        relay = track_points(relays[trip_id]) if trip_id in relays and "end" not in turn else []
+        result = measured_endpoints(track_points(track), served, coordinates, calendar_day, relay)
+        if modified:
+            stop_ids, arrivals, departures = stops
+            result.update(
+                served_start_stop_id=stop_ids[first] if first else None,
+                served_end_stop_id=stop_ids[last] if last < len(stop_ids) - 1 else None,
+                served_start_offset_sec=departures[first] - departures[0],
+                served_end_lead_sec=arrivals[-1] - arrivals[last],
+                served_duration_sec=arrivals[last] - departures[first],
+            )
+            counts["trajets_modifies"] += 1
         counts["ecartes"] += len(result["rejected"])
-        if result["start_delay_sec"] is None and result["end_delay_sec"] is None:
+        if result["start_delay_sec"] is None and result["end_delay_sec"] is None and not modified:
             continue
         counts["departs"] += result["start_delay_sec"] is not None
         counts["arrivees"] += result["end_delay_sec"] is not None

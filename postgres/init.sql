@@ -67,6 +67,11 @@ CREATE TABLE IF NOT EXISTS trip_journeys (
     end_delay_source TEXT CHECK (end_delay_source IN ('mesure', 'estimation')),
     start_delay_estimate_sec INTEGER,
     end_delay_estimate_sec INTEGER,
+    -- Trajet modifié (demi-tour avant le terminus ou départ en cours de route, mesuré par
+    -- la position du véhicule) : la fiche décrit la partie desservie ; décalage prévu de
+    -- son premier arrêt par rapport au départ de la course
+    route_modified BOOLEAN NOT NULL DEFAULT FALSE,
+    served_start_offset_sec INTEGER NOT NULL DEFAULT 0 CHECK (served_start_offset_sec >= 0),
     PRIMARY KEY (service_date, line_id, direction_id, hour_slot, trip_id),
     CHECK (effective_duration_sec IS NULL OR scheduled_duration_sec IS NOT NULL),
     CHECK (

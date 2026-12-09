@@ -53,6 +53,11 @@ export default function HomePage() {
               Les <strong>annonces incohérentes</strong> du flux (une course publiée sous l’identifiant
               d’une autre) sont affichées mais écartées des calculs.
             </li>
+            <li>
+              ↺ <strong>trajet modifié</strong> : d’après la position GPS du véhicule, la course a fait
+              demi-tour avant son terminus ou est partie en cours de route (régulation). Ses heures,
+              écarts et durée portent sur la partie desservie, et elle compte dans les statistiques.
+            </li>
           </ul>
         </details>
       </header>

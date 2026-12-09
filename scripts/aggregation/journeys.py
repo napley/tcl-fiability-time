@@ -249,6 +249,13 @@ def apply_measured_endpoints(journeys: Iterable[dict], measured: dict[tuple[str,
     du flux des passages devient observée si elle a une mesure. La règle des annonces
     incohérentes (`is_suspect`) ne porte que sur les estimations : la position d'un véhicule
     ne dépend pas de l'identifiant annoncé. Modifie les fiches en place.
+
+    Trajet modifié (`served_start_stop_id`, `served_end_stop_id` de la mesure) : la fiche
+    décrit la partie desservie. Le côté modifié prend la mesure à l'arrêt desservi ou rien
+    (l'estimation du premier arrêt ou du terminus prévus annonce un passage qui n'a pas eu
+    lieu, elle reste dans `*_delay_estimate_sec`) ; `scheduled_duration_sec` devient la durée
+    prévue de la partie desservie, `served_start_offset_sec` le décalage prévu de son premier
+    arrêt. `route_modified` marque la fiche.
     """
     measured = measured or {}
     for journey in journeys:
@@ -256,18 +263,30 @@ def apply_measured_endpoints(journeys: Iterable[dict], measured: dict[tuple[str,
         journey["end_delay_estimate_sec"] = journey["end_delay_sec"]
         journey["start_delay_source"] = "estimation" if journey["start_delay_sec"] is not None else None
         journey["end_delay_source"] = "estimation" if journey["end_delay_sec"] is not None else None
+        journey["route_modified"] = False
+        journey["served_start_offset_sec"] = 0
         measure = measured.get((journey["service_date"], journey["trip_id"]))
         if not measure:
             continue
-        if measure.get("start_delay_sec") is not None:
-            journey["start_delay_sec"] = measure["start_delay_sec"]
-            journey["start_delay_source"] = "mesure"
-            journey["start_delay_stop_id"] = journey["start_stop_id"]
-        if measure.get("end_delay_sec") is not None:
-            journey["end_delay_sec"] = measure["end_delay_sec"]
-            journey["end_delay_source"] = "mesure"
-            journey["end_delay_stop_id"] = journey["end_stop_id"]
-            journey["end_delay_lead_sec"] = 0
+        start_modified = measure.get("served_start_stop_id") is not None
+        end_modified = measure.get("served_end_stop_id") is not None
+        if start_modified or end_modified:
+            journey["route_modified"] = True
+            journey["served_start_offset_sec"] = measure["served_start_offset_sec"]
+            journey["scheduled_duration_sec"] = measure["served_duration_sec"]
+        if measure.get("start_delay_sec") is not None or start_modified:
+            measured_start = measure.get("start_delay_sec")
+            journey["start_delay_sec"] = measured_start
+            journey["start_delay_source"] = "mesure" if measured_start is not None else None
+            journey["start_delay_stop_id"] = measure.get("served_start_stop_id") or journey["start_stop_id"]
+        if measure.get("end_delay_sec") is not None or end_modified:
+            measured_end = measure.get("end_delay_sec")
+            journey["end_delay_sec"] = measured_end
+            journey["end_delay_source"] = "mesure" if measured_end is not None else None
+            journey["end_delay_stop_id"] = measure.get("served_end_stop_id") or journey["end_stop_id"]
+            journey["end_delay_lead_sec"] = (
+                (measure["served_end_lead_sec"] if end_modified else 0) if measured_end is not None else None
+            )
         journey["is_observed"] = True
         journey["is_suspect"] = any(
             journey[f"{side}_delay_source"] == "estimation"
