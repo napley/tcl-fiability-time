@@ -45,6 +45,33 @@ class LastCaptureBeforeTests(unittest.TestCase):
             )
             self.assertIsNone(last_capture_before(data_dir, datetime(2026, 11, 30)))
 
+    def test_does_not_open_the_archive_of_the_day_that_starts_at_the_bound(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_dir = Path(temporary_directory)
+            write_archive(data_dir / "2026-11-30.tar.xz", ["20261130T235800.000000Z"])
+            # Illisible : l'ouvrir ferait échouer la recherche.
+            (data_dir / "2026-12-01.tar.xz").write_bytes(b"pas une archive")
+
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    last_capture_before(data_dir, datetime(2026, 12, 1)),
+                    datetime(2026, 11, 30, 23, 58),
+                )
+
+    def test_still_reads_the_archive_of_the_bound_day_after_midnight(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_dir = Path(temporary_directory)
+            write_archive(
+                data_dir / "2026-12-01.tar.xz",
+                ["20261201T055800.000000Z", "20261201T070000.000000Z"],
+            )
+
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    last_capture_before(data_dir, datetime(2026, 12, 1, 6, 0)),
+                    datetime(2026, 12, 1, 5, 58),
+                )
+
 
 class GapAcrossReadingWindowTests(unittest.TestCase):
     def setUp(self):

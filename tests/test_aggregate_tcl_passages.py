@@ -264,12 +264,25 @@ class SnapshotIterationTests(unittest.TestCase):
 
         self.assertEqual([passages for *_, passages in snapshots], [[{"id": "capture"}]])
 
-    def test_capture_window_covers_the_day_before_and_two_days_after(self):
+    def test_capture_window_covers_the_day_before_and_the_day_after(self):
         self.assertEqual(
             capture_window_for_service_dates(date(2026, 11, 20), date(2026, 11, 21)),
-            (date(2026, 11, 19), date(2026, 11, 23)),
+            (date(2026, 11, 19), date(2026, 11, 22)),
         )
         self.assertEqual(capture_window_for_service_dates(None, None), (None, None))
+
+    def test_capture_window_reaches_the_close_of_the_last_course(self):
+        # Dernière course du GTFS TCL : 24:46 ; marge de fermeture par défaut 2 h 10.
+        # Hiver (UTC+1) et été (UTC+2) : la date se clôt avant la fin de D+1 (UTC).
+        for service_date in (date(2026, 12, 8), date(2026, 7, 8)):
+            _, capture_to = capture_window_for_service_dates(service_date, service_date)
+            close = service_date_close_time(
+                service_date.isoformat(), 24 * 3600 + 46 * 60, timedelta(hours=2, minutes=10)
+            )
+            self.assertLess(
+                close.astimezone(timezone.utc).replace(tzinfo=None),
+                datetime.combine(capture_to + timedelta(days=1), datetime.min.time()),
+            )
 
     def test_snapshot_documents_ignore_timestamped_alert_archives(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

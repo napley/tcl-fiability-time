@@ -85,18 +85,23 @@ def capture_window_for_service_dates(
     Une date de service D regroupe les courses parties le jour civil D (heure de
     Paris) ; les dernières finissent après minuit et la journée reste ouverte
     jusqu'à leur arrivée plus la marge de fermeture. On lit les captures de D−1 à
-    D+2 (dates UTC) pour couvrir les prévisions et la fermeture.
+    D+1 (dates UTC) : D commence à 22:00 ou 23:00 UTC la veille (prévisions jusqu'à
+    90 min avant), et sa dernière course (24:46 au plus tard dans le GTFS TCL) se
+    clôt vers 02:00 UTC le lendemain avec la marge de 2 h 10. Une date encore
+    ouverte à la fin de la lecture est importée quand même (voir le pipeline).
     """
     return (
         service_date_from - timedelta(days=1) if service_date_from else None,
-        service_date_to + timedelta(days=2) if service_date_to else None,
+        service_date_to + timedelta(days=1) if service_date_to else None,
     )
 
 def last_capture_before(data_dir: Path, before: datetime) -> datetime | None:
     """Dernière capture antérieure à `before` (UTC naïf), archives traitées comprises.
 
     Sert à détecter une coupure qui a commencé avant le début d'une lecture
-    partielle. Seules les archives des jours les plus proches sont ouvertes.
+    partielle. Seules les archives des jours les plus proches sont ouvertes, et
+    jamais celle d'un jour qui commence à `before` ou après (elle ne contient que
+    des captures de ce jour UTC).
     """
     latest = max(
         (
@@ -113,7 +118,7 @@ def last_capture_before(data_dir: Path, before: datetime) -> datetime | None:
             archive_day = date.fromisoformat(archive_path.name[:10])
         except ValueError:
             continue
-        if archive_day <= before.date():
+        if datetime.combine(archive_day, datetime.min.time()) < before:
             dated_archives.append((archive_day, archive_path))
     archive_days = dict((path, day) for day, path in dated_archives)
     candidates = [path for _, path in sorted(dated_archives, reverse=True)]
