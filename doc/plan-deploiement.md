@@ -85,6 +85,15 @@ namei -m <depot> <donnees> <positions>           # droits de chaque dossier pare
 
 `namei` : un dossier parent dont la dernière lettre est `x` (`drwxr-xr-x`) est traversable par `tcl` ; un `-` (`drwxr-x---`, cas fréquent d’un dossier personnel) oblige à **déplacer** ce qui est dessous (B3).
 
+Dossier parent fermé (`drwxrwx---`) qu’on ne veut pas déplacer (par exemple des mois d’archives) : donner à `tcl` le seul droit de traverser, **après B5** (création de `tcl`) et avant B6. Avec une ACL d’abord, en vérifiant qu’elle est respectée :
+
+```bash
+sudo setfacl -m u:tcl:x <parent>
+sudo -u tcl test -x <parent> && echo "traversée OK"
+```
+
+Sur un montage FUSE comme **mergerfs** (`findmnt -no FSTYPE -T <parent>` → `fuse.mergerfs`), avec `default_permissions`, l’ACL est ignorée (constaté le 09/12/2026 : essai avec `nobody`, puis retiré). Repli : `sudo setfacl -x u:tcl <parent>`, puis `sudo chmod o+x <parent>` (traverser sans lister ; les sous-dossiers ouverts aux autres, en `r-x`, deviennent atteignables par tous les comptes du serveur : les vérifier avec `ls -l <parent>`). Sur ce type de montage, vérifier aussi en C que les protections systemd (`ProtectSystem=strict` puis `ReadWritePaths=`) laissent démarrer les unités : un échec `226/NAMESPACE` dans `journalctl -u tcl-collect` désignerait ce cas.
+
 *B. Migration* — à un moment calme : **ni entre 07:15 et 07:50** (archive des tracés), **ni entre 08:45 et 10:00** (import, puis sauvegarde).
 
 1. Sauvegarde et repère :
