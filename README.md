@@ -155,9 +155,10 @@ tcl-fiability-time/
 │       ├── lib/                      # delays.ts (seuils, couleurs), journeys.ts (courses),
 │       │                             # collectionGaps.ts, db.ts
 │       └── types.ts
-├── deployment/                       # tcl-collect{,-vehicles}.service, tcl-aggregate.{service,timer},
-│                                     # tcl-db-backup.{service,timer}, install.sh, uninstall.sh,
-│                                     # update.sh (make update), db_backup.sh (make db-backup)
+├── deployment/                       # Unités tcl-*.{service,timer} (sous l'utilisateur tcl), run.sh
+│                                     # (lanceur et réglages), tcl.rules (polkit), bootstrap.sh,
+│                                     # install.sh, paths.sh, uninstall.sh, update.sh (make update),
+│                                     # db_backup.sh (make db-backup)
 ├── tests/                            # unittest (données au format réel)
 └── data/                             # Données locales, ignorées par Git
 
@@ -325,10 +326,10 @@ make pipeline                                                     # toutes les s
 make pipeline AGGREGATE_ARGS="--service-date 2026-12-02"          # une date de service
 make pipeline AGGREGATE_ARGS="--service-date-from 2026-12-01 --service-date-to 2026-12-07"
 make pipeline AGGREGATE_ARGS="--catch-up"                         # dates closes non encore importées
-make pipeline-background AGGREGATE_ARGS="--service-date-from 2026-12-04 --service-date-to 2026-12-08"  # même calcul, détaché (systemd-run)
+make pipeline-background AGGREGATE_ARGS="--service-date-from 2026-12-04 --service-date-to 2026-12-08"  # même calcul, détaché (tcl-pipeline)
 ```
 
-- **`make pipeline-background`** : lance le même calcul comme unité systemd temporaire `tcl-pipeline` (`systemd-run`, sudo), détachée de la session : un recalcul long survit à la fermeture de la connexion SSH. Mêmes réglages que `tcl-aggregate.service` (`Nice=10`, E/S en priorité basse, identifiants de `/etc/tcl-collect/credentials`) ; un second lancement est refusé tant que le premier tourne. Suivi : `journalctl -u tcl-pipeline -f` ; état : `systemctl status tcl-pipeline` ; arrêt : `sudo systemctl stop tcl-pipeline`. L’unité disparaît à la fin, son journal reste consultable.
+- **`make pipeline-background`** : lance le même calcul dans l’unité `tcl-pipeline`, détachée de la session : un recalcul long survit à la fermeture de la connexion SSH. Sur le serveur, **sans `sudo`** : la demande (arguments d’`AGGREGATE_ARGS`) est validée et écrite dans `/var/lib/tcl/pipeline-request.json` par `scripts/pipeline_request.py`, qui n’accepte que `--service-date`, `--service-date-from`, `--service-date-to`, `--line`, `--catch-up` et `--verbose` ; `tcl-pipeline.service` (sous `tcl`, mêmes réglages que `tcl-aggregate.service`) la relit, la valide de nouveau et lance `--daily-import` avec elle, sans shell. Un second lancement est refusé tant que le premier tourne. Suivi : `journalctl -u tcl-pipeline -f` ; état : `systemctl status tcl-pipeline` ; arrêt : `systemctl stop tcl-pipeline`. Sans les unités du serveur (poste de développement, anciennes unités), unité temporaire `systemd-run` avec `sudo`, comme avant.
 - **Les archives ne sont jamais déplacées ni modifiées** : elles restent là où la collecte les écrit (sous-dossiers compris, comme un ancien `processed_archives/`).
 - **Sans filtre** : toutes les sources sont lues et les lots encore ouverts sont importés en fin de lecture.
 - **Avec une date ou une plage** : seules ces dates sont importées et **remplacées entièrement** en base (sauf avec `--line`, qui ne remplace que la ligne). Seules les captures de la veille au lendemain (UTC) sont lues (jusqu’au surlendemain avant le 09/12/2026 : inutile, la dernière course se clôt vers 02:00 UTC le lendemain) ; les archives `AAAA-MM-JJ.tar.xz` (ou `.tar.gz`) hors fenêtre ne sont pas ouvertes.
@@ -487,7 +488,7 @@ Composants principaux : `Dashboard`, `LineSelector`, `EndDatePicker`, `HourlyGri
 
 ## Déploiement sur le serveur
 
-Deux traitements systemd (Ubuntu Server) :
+Les services tournent sous l’**utilisateur système `tcl`** (jamais en root), dans des unités systemd **stables** : elles ne portent que l’utilisateur, les protections, les dossiers et les horaires, et lancent `deployment/run.sh <service>`, qui porte les réglages (intervalles, options). Changer un intervalle de collecte ne touche donc aucune unité. Choix et essai sur le serveur (Ubuntu 26.04 : protections ignorées dans les unités *utilisateur*) : [`doc/plan-deploiement.md`](doc/plan-deploiement.md).
 
 | Unité | Rôle |
 |---|---|
@@ -495,23 +496,36 @@ Deux traitements systemd (Ubuntu Server) :
 | `tcl-collect-vehicles.service` | Collecte d’essai des positions des véhicules toutes les 30 s, dans `TCL_VEHICLES_DIR` (voir « Positions des véhicules ») ; mêmes règles de relance |
 | `tcl-aggregate.service` | `aggregate_tcl_passages.py --daily-import --catch-up --vehicles-dir …` (oneshot, `Nice=10`, E/S en priorité basse) |
 | `tcl-aggregate.timer` | Chaque jour à **09h00** (heure du serveur, à régler sur Europe/Paris), `Persistent=true` |
+| `tcl-pipeline.service` | Recalcul demandé par `make pipeline-background` (voir « Agrégation et import ») |
 | `tcl-shapes-archive.service` / `.timer` | `make shapes-archive` chaque jour à **07h30** (± 15 min, `Persistent=true`), vers `TCL_DATA_DIR/shapes/` |
 | `tcl-db-backup.service` / `.timer` | `make db-backup` chaque jour à **09h30** (`Persistent=true`), vers `TCL_DATA_DIR/backups/postgres/` |
+| `tcl-update.service` | `make update` (voir « Mise à jour ») |
 
 À 09h00, la veille est close (dernière arrivée GTFS + 2 h 10). Si le serveur était éteint, le timer se déclenche au démarrage et le rattrapage traite toutes les dates manquées.
 
+**Protections** de chaque unité : `User=tcl`, `NoNewPrivileges`, `PrivateTmp`, `PrivateDevices`, `ProtectSystem=strict` (écriture seulement dans les dossiers des données, des positions et `/var/lib/tcl` ; `data/` du projet pour l’agrégation ; le dépôt pour la mise à jour), `ProtectHome` (`read-only` si le dépôt ou les données sont sous `/home`), noyau et cgroups protégés. **Docker équivaut à root** : seules la sauvegarde et la mise à jour reçoivent le groupe `docker` (`SupplementaryGroups=docker`) ; les collecteurs, qui lisent des données venues d’Internet, et l’agrégation n’y ont pas accès.
+
+**Sans `sudo` au quotidien** : la règle polkit `deployment/tcl.rules` (installée dans `/etc/polkit-1/rules.d/50-tcl.rules`) permet aux membres du groupe `tcl` (l’utilisateur des services et le compte d’exploitation) de **démarrer, arrêter et relancer les seules unités `tcl-*`** ; ni `enable`, ni modification d’unités. Les unités lancent du code du dépôt, modifiable par `tcl`, mais sous `tcl`, jamais en root.
+
+**Première installation, ou migration depuis les anciennes unités en root** (à un moment calme, hors de 08:45–10:00 ; procédure et retour arrière : `doc/plan-deploiement.md`, étape 2) :
+
 ```bash
-make install                      # .venv avec psycopg, utilisé par les services
-sudo bash deployment/install.sh   # TCL_DATA_DIR=/chemin, TCL_VEHICLES_DIR=/chemin pour choisir les dossiers
+sudo apt install polkitd          # si absent (vérifié par bootstrap.sh)
+sudo bash deployment/bootstrap.sh # TCL_DATA_DIR=/chemin, TCL_VEHICLES_DIR=/chemin pour choisir les dossiers
+sudo -u tcl make install          # .venv avec psycopg, si absent
 ```
 
-`install.sh` :
+`bootstrap.sh` (root, idempotent) vérifie d’abord, sans rien modifier : polkit présent, groupe `docker` présent, aucun calcul en cours, et que `tcl` peut **traverser** les dossiers parents du dépôt et des données (un dossier personnel en `750` l’en empêche : déplacer le dépôt, par exemple sous `/srv/tcl`, ou `setfacl -m u:tcl:x <dossier>`). Puis il crée l’utilisateur système `tcl` (sans shell, dossier `/var/lib/tcl`), arrête la collecte, confie données, positions et dépôt à `tcl:tcl` (lisibles par le groupe ; `chown -R`, plusieurs minutes sur des mois d’archives), ajoute le compte d’exploitation au groupe `tcl` (effectif à la connexion suivante) et lance `install.sh`.
 
-- remplace les marqueurs `@PROJECT_DIR@`, `@DATA_DIR@`, `@VEHICLES_DIR@`, `@PYTHON@` des unités (dossier des positions : celui du service déjà installé, sinon `TCL_VEHICLES_DIR`, sinon `<TCL_DATA_DIR>-vehicles`) (Python de `.venv` s’il existe ; dossier des instantanés du service déjà installé, sinon `data/tcl-passages` ou `TCL_DATA_DIR`) ;
-- retire les anciens timers `tcl-collect-start`/`tcl-collect-stop` (collecte 04h30–01h00) ;
-- crée `/etc/tcl-collect/credentials` (`600`) pour `GRANDLYON_API_USERNAME`/`GRANDLYON_API_PASSWORD` ;
-- ajoute `COLLECTION_PAUSE_UNTIL=<date du jour>` au `.env` du projet s’il est absent ;
-- ajoute `TCL_DATA_DIR=<dossier des instantanés>` au `.env` s’il est absent (avertit s’il diffère), copie une fois `data/gtfs/` et `data/daily_pipeline_state.json` du projet dans ce dossier, et passe `--gtfs-dir` et `--state-file` correspondants au service d’agrégation.
+`install.sh` (root : `sudo make install-units`) :
+
+- remplace les marqueurs `@PROJECT_DIR@`, `@DATA_DIR@`, `@VEHICLES_DIR@`, `@STATE_DIR@`, `@PROTECT_HOME@` des unités (`deployment/paths.sh` : dossiers de `TCL_DATA_DIR`/`TCL_VEHICLES_DIR`, sinon ceux du service déjà installé, sinon `data/tcl-passages` et `<TCL_DATA_DIR>-vehicles`) et n’écrit que les unités modifiées ;
+- installe la règle polkit, retire les anciens timers `tcl-collect-start`/`tcl-collect-stop` (collecte 04h30–01h00) ;
+- crée `/etc/tcl-collect/credentials` (`root:tcl`, `640` : lu par systemd pour les services et par le groupe `tcl` pour les commandes `make`) pour `GRANDLYON_API_USERNAME`/`GRANDLYON_API_PASSWORD` ;
+- ajoute `COLLECTION_PAUSE_UNTIL=<date du jour>` et `TCL_DATA_DIR=<dossier des instantanés>` au `.env` du projet s’ils sont absents (avertit si `TCL_DATA_DIR` diffère), copie une fois `data/gtfs/` et `data/daily_pipeline_state.json` du projet dans ce dossier ;
+- active les collecteurs et les timers, et **relance la collecte** (une capture peut manquer).
+
+Sur le serveur, les commandes qui écrivent dans le dépôt ou les données se lancent sous `tcl` : `sudo -u tcl make …` (par exemple `make install`, `make gtfs-refresh`). Les commandes de lecture (`make detect-gaps`, `gtfs-list`, `compare-positions`, `diagnose`) et les journaux fonctionnent depuis le compte d’exploitation, membre du groupe `tcl`.
 
 ### Mise à jour
 
@@ -519,7 +533,7 @@ sudo bash deployment/install.sh   # TCL_DATA_DIR=/chemin, TCL_VEHICLES_DIR=/chem
 make update
 ```
 
-`deployment/update.sh` fait `git pull --ff-only` (refusé s’il y a des modifications locales ou un historique divergent), puis **seulement ce que les fichiers modifiés exigent** :
+Sur le serveur, `make update` démarre **`tcl-update.service`** (sans `sudo`, règle polkit), qui lance `deployment/update.sh` **sous `tcl`**, avec accès à Docker, puis affiche son journal. Ailleurs (poste de développement, anciennes unités), `make update-here` le lance directement. Le dépôt du serveur doit suivre `origin` en HTTPS (dépôt public : `tcl` n’a pas de clé SSH). `update.sh` fait `git pull --ff-only` (refusé s’il y a des modifications locales ou un historique divergent), puis **seulement ce que les fichiers modifiés exigent** :
 
 | Fichiers modifiés | Action |
 |---|---|
@@ -528,24 +542,26 @@ make update
 | `scripts/import_to_db.py`, `postgres/` | `make db-migrate` (migrations du schéma) **avant** le frontend, qui lit les nouvelles colonnes dès le rechargement |
 | `docker-compose.yml`, `frontend/next.config.mjs` | `up -d` puis redémarrage du frontend |
 | autres fichiers du frontend (`.tsx`, `.css`…) | `FRONTEND_MODE=development` : rien, Next.js (dossier monté) les recharge à chaud ; `production` : redémarrage du frontend, qui refait le build (site indisponible environ une minute) |
-| `scripts/`, `deployment/`, `requirements.txt` | `sudo bash deployment/install.sh` : unités réinstallées, **collecte redémarrée** (une capture peut manquer) |
+| `scripts/`, `deployment/run.sh`, `requirements.txt` | **collecte redémarrée** sans `sudo` (une capture peut manquer) |
+| unités (`deployment/*.service`, `*.timer`), `tcl.rules`, `install.sh`, `bootstrap.sh`, `paths.sh` | **non appliqué** : message « relisez le changement, puis `sudo make install-units` » (seule étape qui demande root ; elle exécute du code du dépôt en root, d’où la relecture) |
 
-`FORCE=1 make update` refait tout. Sans nouveau commit, seul `up -d` est lancé (redémarre les conteneurs arrêtés, recrée ceux dont la configuration ou le `.env` a changé). L’agrégation quotidienne prend le nouveau code à son prochain passage et les migrations s’appliquent au premier import ; un recalcul en cours (`systemd-run`) garde l’ancien code jusqu’à sa fin.
+`FORCE=1 make update` refait tout. Sans nouveau commit, seul `up -d` est lancé (redémarre les conteneurs arrêtés, recrée ceux dont la configuration ou le `.env` a changé). L’agrégation quotidienne prend le nouveau code à son prochain passage et les migrations s’appliquent au premier import ; un recalcul en cours (`tcl-pipeline`) garde l’ancien code jusqu’à sa fin. Avec les anciennes unités en root (avant `bootstrap.sh`), `update.sh` relance la collecte avec `sudo` et rappelle la migration.
 
 ```bash
-journalctl -u tcl-collect.service -f         # logs de la collecte
+journalctl -u tcl-collect.service -f           # logs de la collecte
 journalctl -u tcl-collect-vehicles.service -f  # logs des positions des véhicules
-journalctl -u tcl-aggregate.service          # logs de l'agrégation quotidienne
-sudo systemctl start tcl-aggregate.service   # lancer l'agrégation maintenant
-systemctl list-timers tcl-aggregate.timer    # prochaine exécution
-sudo bash deployment/uninstall.sh            # désinstaller (données et identifiants conservés)
+journalctl -u tcl-aggregate.service            # logs de l'agrégation quotidienne
+systemctl start tcl-aggregate.service          # lancer l'agrégation maintenant (sans sudo)
+systemctl list-timers 'tcl-*'                  # prochaines exécutions
+sudo make install-units                        # après une modification des unités
+sudo bash deployment/uninstall.sh              # désinstaller (données, identifiants et utilisateur tcl conservés)
 ```
 
 ## Configuration
 
 Fichier `.env` à la racine (modèle : `.env.example`, ignoré par Git — ne jamais commiter d’identifiants).
 
-Les scripts (`make pipeline`, `make collect`, `make gtfs-refresh`…) lisent dans l’ordre : l’environnement du processus, le `.env` du projet, puis `/etc/tcl-collect/credentials` (fichier des services, lisible avec `sudo` seulement) ; une valeur déjà trouvée n’est jamais écrasée. Sur le serveur, lancez-les avec `sudo` pour utiliser les identifiants des services sans les recopier dans le `.env` :
+Les scripts (`make pipeline`, `make collect`, `make gtfs-refresh`…) lisent dans l’ordre : l’environnement du processus, le `.env` du projet, puis `/etc/tcl-collect/credentials` (fichier des services, `root:tcl` en `640` : lisible par le groupe `tcl`) ; une valeur déjà trouvée n’est jamais écrasée. Sur le serveur, le compte d’exploitation, membre du groupe `tcl`, utilise ainsi les identifiants des services sans les recopier dans le `.env` :
 
 | Variable | Usage |
 |---|---|

@@ -57,7 +57,7 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
 - Le même essai sur un poste en Ubuntu 22.04 (restriction absente) donnait des protections actives avec `PrivateUsers=yes` : le comportement dépend du système, d’où l’essai sur le serveur lui-même.
 - À vérifier pendant la migration, dans des unités **système** : les protections ci-dessous (elles sont appliquées par le gestionnaire système, sans espace de noms utilisateur) et la règle polkit.
 
-**2. Code** :
+**2. Code** — **écrit le 09/12/2026** sur la branche `deploiement-tcl`, en attente de relecture et de migration : `deployment/{bootstrap,install,paths,run,update,uninstall}.sh`, unités, `tcl.rules`, `scripts/pipeline_request.py`, cibles `update`, `update-here`, `install-units`, `pipeline-background` ; `tcl-update.service` ajouté pour que `make update` tourne aussi sous `tcl`, avec Docker, sans `sudo` ; tests `tests/test_deployment.py` et `tests/test_pipeline_request.py`.
 
 - **`deployment/bootstrap.sh`** (root, une fois, idempotent) : crée l’utilisateur système `tcl` (`useradd --system --user-group --no-create-home --shell /usr/sbin/nologin tcl`), change le propriétaire des données, des positions et du dépôt en `tcl:tcl`, place les identifiants en `root:tcl` 640, ajoute le compte d’exploitation au groupe `tcl`, puis lance `install.sh`.
 - **`deployment/install.sh`** (root, `sudo make update`) : installe les unités et la règle polkit (`/etc/polkit-1/rules.d/`), `daemon-reload`, active et redémarre ce qui a changé. Ne change plus le propriétaire des fichiers (rôle de `bootstrap.sh`).

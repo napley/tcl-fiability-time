@@ -1,147 +1,138 @@
 #!/bin/bash
-# Installation de la collecte TCL (24 h/24) et de l'agrégation quotidienne sur Ubuntu Server.
-# À exécuter avec sudo sur le serveur cible.
+# Installation des unités systemd et de la règle polkit du projet (root).
+# Lancement : sudo make install-units (ou sudo bash deployment/install.sh), après
+# deployment/bootstrap.sh, qui crée l'utilisateur tcl et lui confie les données.
 #
-# Variables facultatives :
-#   TCL_DATA_DIR      dossier des instantanés collectés (défaut : valeur du service déjà
-#                     installé, sinon <projet>/data/tcl-passages)
-#   TCL_VEHICLES_DIR  positions des véhicules, hors de TCL_DATA_DIR (défaut : valeur du
-#                     service déjà installé, sinon <TCL_DATA_DIR>-vehicles)
+# Les services tournent sous tcl, avec les protections de systemd ; les unités appellent
+# deployment/run.sh, qui porte les réglages (intervalles, options) : seule une
+# modification des unités ou de la règle polkit demande de relancer ce script.
+#
+# Variables facultatives : TCL_DATA_DIR, TCL_VEHICLES_DIR (voir deployment/paths.sh).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
-SYSTEMD_DIR="/etc/systemd/system"
-CONFIG_DIR="/etc/tcl-collect"
-CREDENTIALS_FILE="$CONFIG_DIR/credentials"
-PROJECT_ENV="$PROJECT_DIR/.env"
+# shellcheck source=deployment/paths.sh
+source "$SCRIPT_DIR/paths.sh"
 
-echo "=== Installation de la collecte et de l'agrégation TCL ==="
-echo "Répertoire du projet : $PROJECT_DIR"
+UNITS=(tcl-collect.service tcl-collect-vehicles.service tcl-aggregate.service tcl-aggregate.timer
+       tcl-pipeline.service tcl-shapes-archive.service tcl-shapes-archive.timer
+       tcl-db-backup.service tcl-db-backup.timer tcl-update.service)
 
-# --- Python : environnement virtuel du projet s'il existe (psycopg y est installé)
-if [ -x "$PROJECT_DIR/.venv/bin/python" ]; then
-    PYTHON="$PROJECT_DIR/.venv/bin/python"
-elif command -v python3 &>/dev/null; then
-    PYTHON="$(command -v python3)"
-else
-    echo "Erreur : python3 n'est pas installé."
+[ "$(id -u)" -eq 0 ] || { echo "À lancer en root : sudo make install-units" >&2; exit 1; }
+if ! id "$TCL_USER" &>/dev/null; then
+    echo "L'utilisateur $TCL_USER n'existe pas : lancez d'abord sudo bash deployment/bootstrap.sh" >&2
     exit 1
 fi
-echo "Python : $PYTHON ($("$PYTHON" --version))"
-if ! "$PYTHON" -c "import psycopg" 2>/dev/null; then
-    echo "⚠️  psycopg absent pour $PYTHON : l'import PostgreSQL échouera."
-    echo "   Lancez 'make install' dans $PROJECT_DIR puis relancez ce script."
-fi
 
-# --- Dossier des données : conserver celui du service existant
-EXISTING_DATA_DIR=""
-if [ -f "$SYSTEMD_DIR/tcl-collect.service" ]; then
-    EXISTING_DATA_DIR="$(grep -oP -- '--output-dir \K\S+' "$SYSTEMD_DIR/tcl-collect.service" || true)"
-fi
-DATA_DIR="${TCL_DATA_DIR:-${EXISTING_DATA_DIR:-$PROJECT_DIR/data/tcl-passages}}"
+echo "=== Installation des unités TCL ==="
+echo "Projet : $PROJECT_DIR"
 echo "Instantanés : $DATA_DIR"
-sudo mkdir -p "$DATA_DIR"
-# Positions des véhicules : à côté de TCL_DATA_DIR, jamais dedans (le pipeline le parcourt).
-EXISTING_VEHICLES_DIR=""
-if [ -f "$SYSTEMD_DIR/tcl-collect-vehicles.service" ]; then
-    EXISTING_VEHICLES_DIR="$(grep -oP -- '--output-dir \K\S+' "$SYSTEMD_DIR/tcl-collect-vehicles.service" || true)"
-fi
-VEHICLES_DIR="${TCL_VEHICLES_DIR:-${EXISTING_VEHICLES_DIR:-${DATA_DIR%/}-vehicles}}"
-case "${VEHICLES_DIR%/}/" in
-    "${DATA_DIR%/}/"*) echo "❌ TCL_VEHICLES_DIR ($VEHICLES_DIR) ne doit pas être dans TCL_DATA_DIR." >&2; exit 1 ;;
-esac
 echo "Positions des véhicules : $VEHICLES_DIR"
-sudo mkdir -p "$VEHICLES_DIR"
+echo "ProtectHome : $PROTECT_HOME"
+if [ ! -x "$PROJECT_DIR/.venv/bin/python" ]; then
+    echo "⚠️  .venv absent : lancez « sudo -u $TCL_USER make install » (sinon python3 du système, sans psycopg)."
+elif ! "$PROJECT_DIR/.venv/bin/python" -c "import psycopg" 2>/dev/null; then
+    echo "⚠️  psycopg absent de .venv : l'import PostgreSQL échouera (sudo -u $TCL_USER make install)."
+fi
 
-# --- Ancienne collecte 04h30-01h00 : retirer les timers d'arrêt et de démarrage
-echo ""
-echo "--- Passage à la collecte 24 h/24 ---"
+# --- Ancienne collecte 04h30-01h00 : timers d'arrêt et de démarrage
 for unit in tcl-collect-start.timer tcl-collect-stop.timer; do
-    sudo systemctl disable --now "$unit" 2>/dev/null || true
+    systemctl disable --now "$unit" 2>/dev/null || true
 done
-sudo rm -f "$SYSTEMD_DIR/tcl-collect-start.timer" \
-           "$SYSTEMD_DIR/tcl-collect-stop.timer" \
-           "$SYSTEMD_DIR/tcl-collect-stop.service"
+rm -f "$SYSTEMD_DIR/tcl-collect-start.timer" "$SYSTEMD_DIR/tcl-collect-stop.timer" \
+      "$SYSTEMD_DIR/tcl-collect-stop.service"
 
-# --- Identifiants et réglages
-sudo mkdir -p "$CONFIG_DIR"
-sudo chmod 700 "$CONFIG_DIR"
+# --- Identifiants : lus par systemd (root) pour les services, et par le groupe tcl
+# pour les commandes make du compte d'exploitation.
+install -d -m 750 -o root -g "$TCL_USER" "$CONFIG_DIR"
 if [ ! -f "$CREDENTIALS_FILE" ]; then
-    sudo install -m 600 /dev/null "$CREDENTIALS_FILE"
+    install -m 640 -o root -g "$TCL_USER" /dev/null "$CREDENTIALS_FILE"
     echo "Fichier créé : $CREDENTIALS_FILE"
     echo "⚠️  Ajoutez-y vos identifiants (sudo nano $CREDENTIALS_FILE) :"
     echo "   GRANDLYON_API_USERNAME=votre_identifiant"
     echo "   GRANDLYON_API_PASSWORD=votre_mot_de_passe"
+else
+    chown root:"$TCL_USER" "$CREDENTIALS_FILE"
+    chmod 640 "$CREDENTIALS_FILE"
 fi
-# Date de bascule en 24 h/24, lue dans le .env par tous les lancements (systemd et make) :
-# avant cette date, la collecte s'arrêtait de 01:00 à 04:30 et ces trous ne sont pas des
-# coupures; après, tout trou de nuit est signalé.
+install -d -m 2770 -o "$TCL_USER" -g "$TCL_USER" "$STATE_DIR"
+
+# --- .env du projet : bascule 24 h/24 et dossier des données (lus par make)
 if [ ! -f "$PROJECT_ENV" ]; then
-    install -m 600 /dev/null "$PROJECT_ENV"
+    install -m 640 -o "$TCL_USER" -g "$TCL_USER" /dev/null "$PROJECT_ENV"
 fi
 if ! grep -q '^COLLECTION_PAUSE_UNTIL=' "$PROJECT_ENV"; then
     printf '\n# Fin de la pause de collecte 01:00-04:30 (collecte 24 h/24 ensuite)\nCOLLECTION_PAUSE_UNTIL=%s\n' \
         "$(date +%F)" >> "$PROJECT_ENV"
 fi
-echo "Bascule 24 h/24 : $(grep '^COLLECTION_PAUSE_UNTIL=' "$PROJECT_ENV") (dans $PROJECT_ENV)"
-
-# --- Dossier unique des données collectées : captures, alertes, archives, GTFS, état
-# Les commandes make le lisent dans le .env (TCL_DATA_DIR) ; les services le reçoivent
-# en argument. Le GTFS et l'état du rattrapage du projet y sont copiés une fois.
 if ! grep -q '^TCL_DATA_DIR=' "$PROJECT_ENV"; then
     printf '\n# Dossier unique des données collectées (captures, alertes, archives, GTFS)\nTCL_DATA_DIR=%s\n' \
         "$DATA_DIR" >> "$PROJECT_ENV"
 elif [ "$(grep '^TCL_DATA_DIR=' "$PROJECT_ENV" | tail -1 | cut -d= -f2-)" != "$DATA_DIR" ]; then
     echo "⚠️  TCL_DATA_DIR du .env diffère du dossier des services ($DATA_DIR) : corrigez le .env."
 fi
+# Première installation : GTFS et état du rattrapage du projet copiés une fois.
 if [ -d "$PROJECT_DIR/data/gtfs" ] && [ ! -e "$DATA_DIR/gtfs" ]; then
-    sudo cp -a "$PROJECT_DIR/data/gtfs" "$DATA_DIR/gtfs"
+    cp -a "$PROJECT_DIR/data/gtfs" "$DATA_DIR/gtfs"
+    chown -R "$TCL_USER:$TCL_USER" "$DATA_DIR/gtfs"
     echo "GTFS copié dans $DATA_DIR/gtfs ($PROJECT_DIR/data/gtfs peut être supprimé après vérification)."
 fi
 if [ -f "$PROJECT_DIR/data/daily_pipeline_state.json" ] && [ ! -e "$DATA_DIR/daily_pipeline_state.json" ]; then
-    sudo cp -a "$PROJECT_DIR/data/daily_pipeline_state.json" "$DATA_DIR/daily_pipeline_state.json"
+    install -m 660 -o "$TCL_USER" -g "$TCL_USER" "$PROJECT_DIR/data/daily_pipeline_state.json" "$DATA_DIR/daily_pipeline_state.json"
     echo "État du rattrapage copié dans $DATA_DIR."
 fi
 
-# --- Unités systemd
+# --- Unités et règle polkit
 echo ""
-echo "--- Installation des unités systemd ---"
-for unit in tcl-collect.service tcl-collect-vehicles.service tcl-aggregate.service \
-            tcl-aggregate.timer tcl-db-backup.service tcl-db-backup.timer \
-            tcl-shapes-archive.service tcl-shapes-archive.timer; do
-    sed -e "s|@PROJECT_DIR@|$PROJECT_DIR|g" \
-        -e "s|@DATA_DIR@|$DATA_DIR|g" \
-        -e "s|@VEHICLES_DIR@|$VEHICLES_DIR|g" \
-        -e "s|@PYTHON@|$PYTHON|g" \
-        "$SCRIPT_DIR/$unit" | sudo tee "$SYSTEMD_DIR/$unit" >/dev/null
+echo "--- Unités systemd ---"
+changed=()
+for unit in "${UNITS[@]}"; do
+    rendered="$(sed -e "s|@PROJECT_DIR@|$PROJECT_DIR|g" \
+                    -e "s|@DATA_DIR@|$DATA_DIR|g" \
+                    -e "s|@VEHICLES_DIR@|$VEHICLES_DIR|g" \
+                    -e "s|@STATE_DIR@|$STATE_DIR|g" \
+                    -e "s|@PROTECT_HOME@|$PROTECT_HOME|g" \
+                    "$SCRIPT_DIR/$unit")"
+    if [ ! -f "$SYSTEMD_DIR/$unit" ] || [ "$rendered" != "$(cat "$SYSTEMD_DIR/$unit")" ]; then
+        printf '%s\n' "$rendered" > "$SYSTEMD_DIR/$unit"
+        chmod 644 "$SYSTEMD_DIR/$unit"
+        changed+=("$unit")
+    fi
 done
-sudo systemctl daemon-reload
-sudo systemctl enable --now tcl-collect.service
-sudo systemctl restart tcl-collect.service
-sudo systemctl enable --now tcl-collect-vehicles.service
-sudo systemctl restart tcl-collect-vehicles.service
-sudo systemctl enable --now tcl-aggregate.timer
-sudo systemctl enable --now tcl-db-backup.timer
-sudo systemctl enable --now tcl-shapes-archive.timer
+echo "Unités modifiées : ${changed[*]:-aucune}"
+if command -v pkaction >/dev/null 2>&1 || [ -d /etc/polkit-1 ]; then
+    install -d -m 755 "$(dirname "$POLKIT_RULE")"
+    install -m 644 "$SCRIPT_DIR/tcl.rules" "$POLKIT_RULE"
+    echo "Règle polkit : $POLKIT_RULE"
+else
+    echo "⚠️  polkit absent : démarrer ou relancer une unité demandera sudo (sudo apt install polkitd)."
+fi
+systemctl daemon-reload
+
+systemctl enable tcl-collect.service tcl-collect-vehicles.service \
+    tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer
+systemctl start tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer
+# Collecte relancée (une capture peut manquer) : nouvelles unités ou première installation.
+systemctl restart tcl-collect.service tcl-collect-vehicles.service
 
 echo ""
 echo "=== État ==="
-sudo systemctl status tcl-collect.service tcl-collect-vehicles.service --no-pager || true
+systemctl --no-pager --lines=0 status tcl-collect.service tcl-collect-vehicles.service || true
 systemctl list-timers --no-pager tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer || true
 
 cat <<EOF
 
 === Installation terminée ===
 
-Commandes utiles :
-  journalctl -u tcl-collect.service -f        # Logs de la collecte
-  journalctl -u tcl-collect-vehicles.service -f  # Logs des positions des véhicules
-  journalctl -u tcl-aggregate.service         # Logs de l'agrégation quotidienne
-  journalctl -u tcl-shapes-archive.service    # Logs de l'archive des tracés
-  sudo systemctl start tcl-aggregate.service  # Lancer l'agrégation maintenant
-  systemctl list-timers tcl-aggregate.timer   # Prochaine agrégation
+Sans sudo (membres du groupe $TCL_USER, règle polkit) :
+  journalctl -u tcl-collect.service -f           # collecte des passages
+  journalctl -u tcl-collect-vehicles.service -f  # positions des véhicules
+  systemctl start tcl-aggregate.service          # agrégation maintenant
+  make pipeline-background AGGREGATE_ARGS=…      # recalcul détaché
+  make update                                    # mise à jour du projet
 
-Pour désinstaller :
-  sudo bash $SCRIPT_DIR/uninstall.sh
+Avec sudo (root) :
+  sudo make install-units                        # après une modification des unités
+  sudo bash $SCRIPT_DIR/uninstall.sh             # désinstaller
 EOF

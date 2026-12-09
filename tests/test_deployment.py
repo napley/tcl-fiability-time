@@ -1,0 +1,210 @@
+"""Unités systemd, lanceur, règle polkit et scripts d'installation (doc/plan-deploiement.md, étape 2).
+
+Vérifie hors serveur ce qui garantit qu'aucun service ne tourne en root, que seuls la
+sauvegarde et la mise à jour ont accès à Docker, et que la règle polkit ne permet que
+de démarrer, arrêter et relancer les unités du projet.
+"""
+
+import os
+import re
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEPLOYMENT = PROJECT_ROOT / "deployment"
+SERVICES = sorted(path.name for path in DEPLOYMENT.glob("*.service"))
+TIMERS = sorted(path.name for path in DEPLOYMENT.glob("*.timer"))
+DOCKER_SERVICES = {"tcl-db-backup.service", "tcl-update.service"}
+
+
+def unit_settings(name: str) -> dict[str, list[str]]:
+    """Réglages de la section [Service] (ou [Timer]) : clé → valeurs dans l'ordre."""
+    settings: dict[str, list[str]] = {}
+    section = None
+    for line in (DEPLOYMENT / name).read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("["):
+            section = line
+            continue
+        if section in ("[Service]", "[Timer]"):
+            key, _, value = line.partition("=")
+            settings.setdefault(key, []).append(value)
+    return settings
+
+
+def run_sh_services() -> set[str]:
+    content = (DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
+    return set(re.findall(r"^    ([a-z-]+)\)$", content, flags=re.MULTILINE))
+
+
+class UnitTests(unittest.TestCase):
+    def test_every_service_runs_as_tcl_with_protections(self):
+        self.assertIn("tcl-collect.service", SERVICES)
+        for name in SERVICES:
+            with self.subTest(name):
+                settings = unit_settings(name)
+                self.assertEqual(settings.get("User"), ["tcl"])
+                self.assertEqual(settings.get("Group"), ["tcl"])
+                for key, value in {
+                    "NoNewPrivileges": "yes",
+                    "PrivateTmp": "yes",
+                    "ProtectSystem": "strict",
+                    "ProtectHome": "@PROTECT_HOME@",
+                }.items():
+                    self.assertEqual(settings.get(key), [value], key)
+                self.assertEqual(settings.get("EnvironmentFile"), ["/etc/tcl-collect/credentials"])
+
+    def test_every_service_starts_through_the_launcher(self):
+        services = run_sh_services()
+        for name in SERVICES:
+            with self.subTest(name):
+                exec_start = unit_settings(name).get("ExecStart")
+                self.assertEqual(len(exec_start), 1)
+                match = re.fullmatch(r"/bin/bash @PROJECT_DIR@/deployment/run\.sh ([a-z-]+)", exec_start[0])
+                self.assertIsNotNone(match, exec_start[0])
+                self.assertIn(match.group(1), services)
+
+    def test_only_backup_and_update_have_docker(self):
+        for name in SERVICES:
+            with self.subTest(name):
+                groups = unit_settings(name).get("SupplementaryGroups", [])
+                self.assertEqual(groups, ["docker"] if name in DOCKER_SERVICES else [])
+
+    def test_writable_paths_are_the_data_directories(self):
+        allowed = {"@DATA_DIR@", "@VEHICLES_DIR@", "@STATE_DIR@", "-@PROJECT_DIR@/data"}
+        for name in SERVICES:
+            with self.subTest(name):
+                paths = {
+                    path for value in unit_settings(name).get("ReadWritePaths", []) for path in value.split()
+                }
+                expected = allowed | ({"@PROJECT_DIR@"} if name == "tcl-update.service" else set())
+                self.assertLessEqual(paths, expected)
+                self.assertTrue({"@DATA_DIR@", "@VEHICLES_DIR@", "@STATE_DIR@"} <= paths)
+
+    def test_timers_start_existing_services(self):
+        for name in TIMERS:
+            with self.subTest(name):
+                self.assertIn(unit_settings(name)["Unit"][0], SERVICES)
+
+    def test_install_sh_lists_every_unit(self):
+        content = (DEPLOYMENT / "install.sh").read_text(encoding="utf-8")
+        listed = re.search(r"^UNITS=\((.*?)\)", content, flags=re.MULTILINE | re.DOTALL).group(1).split()
+        self.assertEqual(sorted(listed), sorted(SERVICES + TIMERS))
+
+
+class PolkitRuleTests(unittest.TestCase):
+    def test_rule_allows_only_project_services_and_start_stop_restart(self):
+        content = (DEPLOYMENT / "tcl.rules").read_text(encoding="utf-8")
+        units = re.search(r"var units = \[(.*?)\];", content, flags=re.DOTALL).group(1)
+        verbs = re.search(r"var verbs = \[(.*?)\];", content, flags=re.DOTALL).group(1)
+        self.assertEqual(sorted(re.findall(r'"([^"]+)"', units)), SERVICES)
+        self.assertEqual(sorted(re.findall(r'"([^"]+)"', verbs)), ["restart", "start", "stop"])
+        self.assertIn('subject.isInGroup("tcl")', content)
+        self.assertIn('"org.freedesktop.systemd1.manage-units"', content)
+
+
+class ScriptTests(unittest.TestCase):
+    def test_shell_scripts_parse(self):
+        for path in sorted(DEPLOYMENT.glob("*.sh")):
+            with self.subTest(path.name):
+                subprocess.run(["bash", "-n", str(path)], check=True)
+
+    def test_root_scripts_do_not_call_sudo_and_update_never_installs_units(self):
+        for name in ("install.sh", "bootstrap.sh", "uninstall.sh", "run.sh"):
+            with self.subTest(name):
+                content = (DEPLOYMENT / name).read_text(encoding="utf-8")
+                content = re.sub(r"<<EOF\n.*?\nEOF", "", content, flags=re.DOTALL)  # messages
+                code = "\n".join(
+                    line for line in content.splitlines()
+                    if not line.lstrip().startswith("#") and "echo" not in line
+                )
+                # Un appel à sudo (en début de commande), pas SUDO_USER ni un message.
+                self.assertNotRegex(code, r"(?m)(^|[;&|(]|\$\()\s*sudo\s")
+        update = (DEPLOYMENT / "update.sh").read_text(encoding="utf-8")
+        self.assertNotIn("bash deployment/install.sh", update)
+
+    def run_launcher(self, service: str, environment: dict[str, str], fake_root: bool = False):
+        with tempfile.TemporaryDirectory() as directory:
+            fake_bin = Path(directory)
+            if fake_root:
+                fake_id = fake_bin / "id"
+                fake_id.write_text("#!/bin/sh\necho 0\n")
+                fake_id.chmod(fake_id.stat().st_mode | stat.S_IEXEC)
+            env = {"PATH": f"{fake_bin}:{os.environ['PATH']}", **environment}
+            return subprocess.run(
+                ["bash", str(DEPLOYMENT / "run.sh"), service],
+                env=env, capture_output=True, text=True, timeout=30,
+            )
+
+    def test_launcher_refuses_root(self):
+        result = self.run_launcher("collect", {"TCL_DATA_DIR": "/srv/tcl/data", "TCL_VEHICLES_DIR": "/srv/tcl/data-vehicles"}, fake_root=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("root", result.stderr)
+
+    def test_launcher_requires_the_unit_environment_and_a_known_service(self):
+        result = self.run_launcher("collect", {})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("TCL_DATA_DIR", result.stderr)
+        result = self.run_launcher("inconnu", {"TCL_DATA_DIR": "/srv/tcl/data", "TCL_VEHICLES_DIR": "/srv/tcl/data-vehicles"})
+        self.assertEqual(result.returncode, 2)
+
+    def test_launcher_keeps_the_collection_intervals(self):
+        content = (DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
+        self.assertIn("collect_tcl_passages.py --interval 120", content)
+        self.assertIn("collect_vehicle_positions.py --interval 30", content)
+
+
+class PathsTests(unittest.TestCase):
+    def paths(self, project: str, units: dict[str, str] | None = None, **environment: str) -> dict[str, str]:
+        with tempfile.TemporaryDirectory() as directory:
+            for name, content in (units or {}).items():
+                (Path(directory) / name).write_text(content)
+            script = (
+                f'PROJECT_DIR="{project}"; source "{DEPLOYMENT / "paths.sh"}"; '
+                'printf "%s\\n" "$DATA_DIR" "$VEHICLES_DIR" "$PROTECT_HOME"'
+            )
+            env = {"PATH": os.environ["PATH"], "TCL_SYSTEMD_DIR": directory, **environment}
+            result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+        if result.returncode:
+            return {"error": result.stderr}
+        data, vehicles, protect_home = result.stdout.splitlines()
+        return {"data": data, "vehicles": vehicles, "protect_home": protect_home}
+
+    def test_defaults_inside_the_project(self):
+        self.assertEqual(
+            self.paths("/srv/tcl/app"),
+            {"data": "/srv/tcl/app/data/tcl-passages", "vehicles": "/srv/tcl/app/data/tcl-passages-vehicles", "protect_home": "yes"},
+        )
+
+    def test_directories_of_old_and_new_installed_units(self):
+        old = {
+            "tcl-collect.service": "ExecStart=/usr/bin/python3 -u /srv/tcl/app/scripts/collect_tcl_passages.py --interval 120 --output-dir /srv/tcl/data\n",
+            "tcl-collect-vehicles.service": "ExecStart=/usr/bin/python3 -u x.py --interval 60 --output-dir /srv/tcl/positions\n",
+        }
+        self.assertEqual(self.paths("/srv/tcl/app", old)["data"], "/srv/tcl/data")
+        self.assertEqual(self.paths("/srv/tcl/app", old)["vehicles"], "/srv/tcl/positions")
+        new = {
+            "tcl-collect.service": 'Environment="TCL_DATA_DIR=/srv/tcl/data" "TCL_VEHICLES_DIR=/srv/tcl/positions" "TCL_STATE_DIR=/var/lib/tcl"\n',
+            "tcl-collect-vehicles.service": 'Environment="TCL_DATA_DIR=/srv/tcl/data" "TCL_VEHICLES_DIR=/srv/tcl/positions"\n',
+        }
+        self.assertEqual(self.paths("/srv/tcl/app", new)["data"], "/srv/tcl/data")
+        self.assertEqual(self.paths("/srv/tcl/app", new)["vehicles"], "/srv/tcl/positions")
+
+    def test_environment_wins_and_home_is_read_only_when_used(self):
+        result = self.paths("/home/exploitation/tcl", TCL_DATA_DIR="/srv/tcl/data/")
+        self.assertEqual(result["data"], "/srv/tcl/data")
+        self.assertEqual(result["vehicles"], "/srv/tcl/data-vehicles")
+        self.assertEqual(result["protect_home"], "read-only")
+
+    def test_vehicles_inside_data_are_refused(self):
+        result = self.paths("/srv/tcl/app", TCL_DATA_DIR="/srv/tcl/data", TCL_VEHICLES_DIR="/srv/tcl/data/positions")
+        self.assertIn("ne doit pas être dans TCL_DATA_DIR", result["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

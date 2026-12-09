@@ -1,0 +1,24 @@
+// Règle polkit du projet (installée par deployment/install.sh dans /etc/polkit-1/rules.d/).
+// Les membres du groupe tcl (l'utilisateur des services et le compte d'exploitation)
+// peuvent démarrer, arrêter et relancer les seules unités du projet, sans sudo. Ni
+// enable/disable, ni modification d'unités : celles-ci restent l'affaire de root
+// (sudo make install-units). Les unités lancent du code du dépôt, mais sous tcl.
+polkit.addRule(function (action, subject) {
+    if (action.id !== "org.freedesktop.systemd1.manage-units" || !subject.isInGroup("tcl")) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var units = [
+        "tcl-collect.service",
+        "tcl-collect-vehicles.service",
+        "tcl-aggregate.service",
+        "tcl-pipeline.service",
+        "tcl-shapes-archive.service",
+        "tcl-db-backup.service",
+        "tcl-update.service"
+    ];
+    var verbs = ["start", "stop", "restart"];
+    if (units.indexOf(action.lookup("unit")) >= 0 && verbs.indexOf(action.lookup("verb")) >= 0) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

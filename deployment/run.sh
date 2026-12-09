@@ -1,0 +1,69 @@
+#!/bin/bash
+# Lanceur des services systemd (ExecStart=/bin/bash @PROJECT_DIR@/deployment/run.sh <service>).
+#
+# Les unités restent stables (utilisateur, protections, dossiers, horaires) ; les réglages
+# qui changent (intervalles, options) sont ici, dans le dépôt : les modifier ne demande
+# ni sudo ni réinstallation des unités, la mise à jour redémarre la collecte.
+#
+# Environnement fourni par l'unité : TCL_DATA_DIR, TCL_VEHICLES_DIR, TCL_STATE_DIR.
+set -euo pipefail
+
+PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$PROJECT_DIR"
+
+if [ "$(id -u)" -eq 0 ]; then
+    echo "run.sh refuse de tourner en root : les services tournent sous l'utilisateur tcl." >&2
+    exit 1
+fi
+
+if [ -x "$PROJECT_DIR/.venv/bin/python" ]; then
+    PYTHON="$PROJECT_DIR/.venv/bin/python"
+else
+    PYTHON="$(command -v python3)"
+fi
+: "${TCL_DATA_DIR:?TCL_DATA_DIR manquant (fourni par l'unité systemd)}"
+: "${TCL_VEHICLES_DIR:?TCL_VEHICLES_DIR manquant (fourni par l'unité systemd)}"
+: "${TCL_STATE_DIR:=/var/lib/tcl}"
+
+service="${1:-}"
+case "$service" in
+    collect)
+        # Passages et alertes toutes les 2 min.
+        exec "$PYTHON" -u scripts/collect_tcl_passages.py --interval 120 --output-dir "$TCL_DATA_DIR"
+        ;;
+    collect-vehicles)
+        # Positions toutes les 30 s depuis le 09/12/2026 (60 s avant).
+        exec "$PYTHON" -u scripts/collect_vehicle_positions.py --interval 30 --output-dir "$TCL_VEHICLES_DIR"
+        ;;
+    aggregate)
+        # Chaque date de service close non encore importée (rattrapage inclus).
+        exec "$PYTHON" -u scripts/aggregate_tcl_passages.py --daily-import --catch-up \
+            --input-dir "$TCL_DATA_DIR" --gtfs-dir "$TCL_DATA_DIR/gtfs" \
+            --state-file "$TCL_DATA_DIR/daily_pipeline_state.json" \
+            --vehicles-dir "$TCL_VEHICLES_DIR"
+        ;;
+    pipeline)
+        # Recalcul demandé par make pipeline-background (arguments validés par le script).
+        exec "$PYTHON" -u scripts/pipeline_request.py run "$TCL_STATE_DIR/pipeline-request.json"
+        ;;
+    shapes-archive)
+        # Une copie par version : rien n'est écrit si les tracés n'ont pas changé.
+        exec "$PYTHON" -u scripts/shapes_archive.py --output-dir "$TCL_DATA_DIR/shapes"
+        ;;
+    db-backup)
+        exec make -C "$PROJECT_DIR" db-backup BACKUP_DIR="$TCL_DATA_DIR/backups/postgres"
+        ;;
+    update)
+        # make update : pull et redémarrages ; FORCE=1 déposé par le Makefile.
+        force=""
+        if [ -f "$TCL_STATE_DIR/update-force" ]; then
+            force=1
+            rm -f "$TCL_STATE_DIR/update-force"
+        fi
+        FORCE="$force" exec make -C "$PROJECT_DIR" update-here
+        ;;
+    *)
+        echo "Service inconnu : '$service' (collect, collect-vehicles, aggregate, pipeline, shapes-archive, db-backup, update)" >&2
+        exit 2
+        ;;
+esac

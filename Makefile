@@ -14,7 +14,7 @@ DIAGNOSE_ARGS ?=
 COMPARE_ARGS ?=
 DIAGNOSE_SHAPES_ARGS ?=
 
-.PHONY: help install update collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives gtfs-list gtfs-refresh gtfs-add diagnose compare-positions shapes-archive diagnose-shapes test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
+.PHONY: help install update update-here install-units collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives gtfs-list gtfs-refresh gtfs-add diagnose compare-positions shapes-archive diagnose-shapes test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
 
 help:
 	@printf '%s\n' \
@@ -22,12 +22,13 @@ help:
 	  '' \
 	  'Setup and data:' \
 	  '  install             Create .venv and install Python dependencies' \
-	  '  update              Pull main, then restart only what changed (FORCE=1 to redo everything)' \
+	  '  update              Pull main, then restart only what changed (FORCE=1 to redo everything; server: via tcl-update.service)' \
+	  '  install-units       Install systemd units and the polkit rule (root: sudo make install-units)' \
 	  '  collect             Collect live TCL snapshots (COLLECT_ARGS="...")' \
 	  '  aggregate           Aggregate JSON/.tar.gz (AGGREGATE_ARGS accepts --input-dir/--output-dir)' \
 	  '  import              Import the aggregate into PostgreSQL (IMPORT_ARGS="...")' \
 	  '  pipeline            Stream/import by service date (AGGREGATE_ARGS accepts --service-date or --service-date-from/--service-date-to)' \
-	  '  pipeline-background Same as pipeline, detached as the systemd unit tcl-pipeline (sudo; logs: journalctl -u tcl-pipeline -f)' \
+	  '  pipeline-background Same as pipeline, detached in the systemd unit tcl-pipeline (logs: journalctl -u tcl-pipeline -f)' \
 	  '  detect-gaps         Scan snapshot timestamps, including processed archives (DETECT_GAPS_ARGS="...")' \
 	  '  recompress-archives Convert legacy .tar.gz daily archives to .tar.xz (RECOMPRESS_ARGS="--dry-run")' \
 	  '  recompress-vehicle-archives Convert legacy .vm.tar vehicle archives to .vm.tar.xz (RECOMPRESS_ARGS="--dry-run")' \
@@ -69,9 +70,29 @@ install:
 	./.venv/bin/python -m pip install -r requirements.txt
 
 # Mise à jour : git pull puis seulement ce que les fichiers modifiés exigent
-# (voir deployment/update.sh) ; FORCE=1 pour tout refaire.
-update: compose-check
+# (voir deployment/update.sh) ; FORCE=1 pour tout refaire. Sur le serveur (unités sous
+# tcl), elle tourne dans tcl-update.service : sous tcl, avec accès à Docker, sans sudo
+# (règle polkit) ; le journal de ce passage est affiché à la fin.
+TCL_STATE_DIR ?= /var/lib/tcl
+TCL_UNITS_INSTALLED = $(shell grep -qs 'deployment/run.sh' /etc/systemd/system/tcl-collect.service && echo oui)
+
+update:
+ifeq ($(TCL_UNITS_INSTALLED),oui)
+	@if [ -n "$(FORCE)" ]; then touch "$(TCL_STATE_DIR)/update-force"; fi
+	@systemctl start tcl-update.service; status=$$?; \
+	  journalctl --no-pager -o cat _SYSTEMD_INVOCATION_ID=$$(systemctl show -p InvocationID --value tcl-update.service); \
+	  exit $$status
+else
+	@$(MAKE) --no-print-directory update-here
+endif
+
+update-here: compose-check
 	COMPOSE="$(COMPOSE)" FORCE="$(FORCE)" bash deployment/update.sh
+
+# Unités systemd et règle polkit (root) : après deployment/bootstrap.sh, puis à chaque
+# modification des unités signalée par make update.
+install-units:
+	bash deployment/install.sh
 
 collect:
 	$(PYTHON) scripts/collect_tcl_passages.py $(COLLECT_ARGS)
@@ -86,14 +107,24 @@ pipeline:
 	$(PYTHON) scripts/aggregate_tcl_passages.py --daily-import $(AGGREGATE_ARGS)
 
 # Recalcul détaché de la session (survit à la déconnexion SSH), mêmes réglages que
-# tcl-aggregate.service ; nom d'unité fixe : un second lancement est refusé tant que le
-# premier tourne. --collect : l'unité disparaît à la fin, même en échec (journal conservé).
+# tcl-aggregate.service ; un second lancement est refusé tant que le premier tourne.
+# Sur le serveur : demande écrite dans TCL_STATE_DIR (arguments validés par
+# scripts/pipeline_request.py), puis tcl-pipeline.service, sans sudo (règle polkit).
+# Ailleurs : unité temporaire systemd-run (sudo), comme avant.
 pipeline-background:
+ifeq ($(TCL_UNITS_INSTALLED),oui)
+	@if systemctl is-active --quiet tcl-pipeline.service; then \
+	  echo "Un recalcul tourne déjà (journalctl -u tcl-pipeline -f ; arrêt : systemctl stop tcl-pipeline)."; exit 1; fi
+	$(PYTHON) scripts/pipeline_request.py write "$(TCL_STATE_DIR)/pipeline-request.json" $(AGGREGATE_ARGS)
+	systemctl start --no-block tcl-pipeline.service
+	@echo "Journal : journalctl -u tcl-pipeline -f    État : systemctl status tcl-pipeline    Arrêt : systemctl stop tcl-pipeline"
+else
 	sudo systemd-run --unit=tcl-pipeline --collect --working-directory=$(CURDIR) \
 	  --property=Nice=10 --property=IOSchedulingClass=idle \
 	  --property=EnvironmentFile=-/etc/tcl-collect/credentials --setenv=PYTHONUNBUFFERED=1 \
 	  $(abspath $(PYTHON)) -u $(CURDIR)/scripts/aggregate_tcl_passages.py --daily-import $(AGGREGATE_ARGS)
 	@echo "Journal : journalctl -u tcl-pipeline -f    État : systemctl status tcl-pipeline    Arrêt : sudo systemctl stop tcl-pipeline"
+endif
 
 detect-gaps:
 	$(PYTHON) scripts/collection_gaps.py $(DETECT_GAPS_ARGS)

@@ -1,33 +1,32 @@
 #!/bin/bash
-# Désinstallation de la collecte et de l'agrégation TCL
-# À exécuter avec sudo
+# Désinstallation des unités et de la règle polkit du projet (root : sudo bash deployment/uninstall.sh).
+# Les données, les sauvegardes, les identifiants et l'utilisateur tcl sont conservés.
 set -euo pipefail
+
+[ "$(id -u)" -eq 0 ] || { echo "À lancer avec sudo." >&2; exit 1; }
 
 echo "=== Désinstallation de la collecte et de l'agrégation TCL ==="
 
+UNITS=(tcl-shapes-archive.timer tcl-shapes-archive.service tcl-db-backup.timer tcl-db-backup.service
+       tcl-aggregate.timer tcl-aggregate.service tcl-pipeline.service tcl-update.service
+       tcl-collect.service tcl-collect-vehicles.service
+       tcl-collect-start.timer tcl-collect-stop.timer tcl-collect-stop.service)
+
 echo "--- Arrêt des services et des timers ---"
-for unit in tcl-shapes-archive.timer tcl-shapes-archive.service tcl-db-backup.timer tcl-db-backup.service \
-            tcl-aggregate.timer tcl-aggregate.service tcl-collect.service tcl-collect-vehicles.service \
-            tcl-collect-start.timer tcl-collect-stop.timer; do
-    sudo systemctl disable --now "$unit" 2>/dev/null || true
+for unit in "${UNITS[@]}"; do
+    systemctl disable --now "$unit" 2>/dev/null || true
 done
 
-echo "--- Suppression des unités systemd ---"
-sudo rm -f /etc/systemd/system/tcl-collect.service \
-           /etc/systemd/system/tcl-collect-vehicles.service \
-           /etc/systemd/system/tcl-aggregate.service \
-           /etc/systemd/system/tcl-aggregate.timer \
-           /etc/systemd/system/tcl-db-backup.service \
-           /etc/systemd/system/tcl-db-backup.timer \
-           /etc/systemd/system/tcl-shapes-archive.service \
-           /etc/systemd/system/tcl-shapes-archive.timer \
-           /etc/systemd/system/tcl-collect-start.timer \
-           /etc/systemd/system/tcl-collect-stop.service \
-           /etc/systemd/system/tcl-collect-stop.timer
+echo "--- Suppression des unités systemd et de la règle polkit ---"
+for unit in "${UNITS[@]}"; do
+    rm -f "/etc/systemd/system/$unit"
+done
+rm -f /etc/polkit-1/rules.d/50-tcl.rules
 
 echo "--- Rechargement de systemd ---"
-sudo systemctl daemon-reload
+systemctl daemon-reload
 
 echo ""
 echo "=== Désinstallation terminée ==="
-echo "Les données collectées, les sauvegardes de la base et /etc/tcl-collect/credentials sont conservés."
+echo "Conservés : données collectées, sauvegardes de la base, /etc/tcl-collect/credentials,"
+echo "utilisateur tcl (sudo userdel tcl pour le retirer, après avoir rendu les fichiers à un autre propriétaire)."

@@ -5,13 +5,29 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+User=tcl
+Group=tcl
 WorkingDirectory=@PROJECT_DIR@
-# Traite chaque date de service close non encore importée (rattrapage inclus).
-ExecStart=@PYTHON@ -u @PROJECT_DIR@/scripts/aggregate_tcl_passages.py --daily-import --catch-up --input-dir @DATA_DIR@ --gtfs-dir @DATA_DIR@/gtfs --state-file @DATA_DIR@/daily_pipeline_state.json --vehicles-dir @VEHICLES_DIR@
+Environment="TCL_DATA_DIR=@DATA_DIR@" "TCL_VEHICLES_DIR=@VEHICLES_DIR@" "TCL_STATE_DIR=@STATE_DIR@" "HOME=@STATE_DIR@"
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/tcl-collect/credentials
 StandardOutput=journal
 StandardError=journal
-Environment=PYTHONUNBUFFERED=1
-EnvironmentFile=/etc/tcl-collect/credentials
+# Protections (appliquées par le gestionnaire système ; voir doc/plan-deploiement.md).
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=@PROTECT_HOME@
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=@DATA_DIR@ @VEHICLES_DIR@ @STATE_DIR@
+# Sortie temporaire de l'agrégation (dossier data/ du projet).
+ReadWritePaths=-@PROJECT_DIR@/data
+ExecStart=/bin/bash @PROJECT_DIR@/deployment/run.sh aggregate
 # Ne pas gêner la collecte pendant le calcul.
 Nice=10
 IOSchedulingClass=idle
