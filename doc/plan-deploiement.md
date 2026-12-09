@@ -36,7 +36,7 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
 
 ### Étape 1 — Intégration continue GitHub
 
-**Fait le 09/12/2026** : `.github/workflows/ci.yml` (lancée à chaque push, toutes les branches, pour pouvoir l’essayer sans pull request) ; premier passage réussi sur `main` (Python 3.10 et 3.12 en 11 à 13 s, frontend en 45 s) ; échec vérifié avec un test volontairement faux sur une branche temporaire, supprimée ensuite. Reste de votre côté : règles du dépôt GitHub du principe 6.
+**Fait le 09/12/2026** : `.github/workflows/ci.yml` (lancée à chaque push, toutes les branches, pour pouvoir l’essayer sans pull request) ; premier passage réussi sur `main` (Python 3.10 et 3.12 en 11 à 13 s, frontend en 45 s ; matrice passée ensuite à 3.10 et 3.14, version du serveur sous Ubuntu 26.04) ; échec vérifié avec un test volontairement faux sur une branche temporaire, supprimée ensuite. Reste de votre côté : règles du dépôt GitHub du principe 6.
 
 - `.github/workflows/ci.yml` : sur `push` (toutes les branches), sur les tags `v*` et sur les pull requests ; `permissions: contents: read` ; machines hébergées par GitHub uniquement (`runs-on: ubuntu-latest`).
 - Deux jobs :
@@ -51,7 +51,7 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
 **1. Vérifier sur le serveur, avant de coder** (avec un utilisateur et une unité d’essai, supprimés ensuite) :
 
 - `loginctl enable-linger` : l’unité d’essai démarre au boot sans session ouverte ;
-- protections systemd dans une unité utilisateur : `NoNewPrivileges=yes`, `PrivateTmp=yes`, `ProtectSystem=strict` avec `ReadWritePaths=`, `ProtectHome=read-only`. Elles reposent sur les espaces de noms utilisateur, qu’Ubuntu 24.04 restreint par AppArmor (`kernel.apparmor_restrict_unprivileged_userns`) : noter lesquelles fonctionnent. Sans elles, le service reste limité aux droits de `tcl`, ce qui est déjà bien mieux que root ;
+- protections systemd dans une unité utilisateur : `NoNewPrivileges=yes`, `PrivateTmp=yes`, `ProtectSystem=strict` avec `ReadWritePaths=`, `ProtectHome=read-only`. Elles reposent sur les espaces de noms utilisateur, qu’Ubuntu restreint par AppArmor depuis la 23.10 (serveur en 26.04) (`kernel.apparmor_restrict_unprivileged_userns`) : noter lesquelles fonctionnent. Sans elles, le service reste limité aux droits de `tcl`, ce qui est déjà bien mieux que root ;
 - `Nice=` et `IOSchedulingClass=idle` acceptés pour un utilisateur ;
 - lecture des journaux depuis le compte d’exploitation (`journalctl _UID=<uid de tcl>`, groupe `adm` ou `systemd-journal`) ;
 - `systemctl --user` lancé depuis une unité de `tcl` (cas de la mise à jour automatique) et depuis SSH (`sudo -u tcl XDG_RUNTIME_DIR=/run/user/<uid> systemctl --user …`, ou `machinectl shell tcl@`).

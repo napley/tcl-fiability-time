@@ -567,7 +567,7 @@ make frontend-check         # lint, typecheck et build du frontend
 make diagnose DIAGNOSE_ARGS="--date-from 2026-12-02 --lines T1,C3,TB11 --csv data/diagnostic.csv"
 ```
 
-**Intégration continue** (`.github/workflows/ci.yml`, depuis le 09/12/2026) : à chaque push (toutes les branches), à chaque tag `v*` et sur les pull requests, GitHub lance les tests Python (Python 3.10 et 3.12, comme `make test`) et la vérification du frontend (`npm run lint`, `typecheck` et `build` avec Node 26, comme `make frontend-check` mais sans Docker Compose). Machines hébergées par GitHub, aucun secret, aucun accès au serveur ; la mise à jour automatique du serveur ne déploiera qu’un tag dont ce workflow a réussi (`doc/plan-deploiement.md`, étape 3). Résultat dans l’onglet *Actions* du dépôt ou à côté de chaque commit.
+**Intégration continue** (`.github/workflows/ci.yml`, depuis le 09/12/2026) : à chaque push (toutes les branches), à chaque tag `v*` et sur les pull requests, GitHub lance les tests Python (Python 3.10, version minimale, et 3.14, celle du serveur, comme `make test`) et la vérification du frontend (`npm run lint`, `typecheck` et `build` avec Node 26, comme `make frontend-check` mais sans Docker Compose). Machines hébergées par GitHub, aucun secret, aucun accès au serveur ; la mise à jour automatique du serveur ne déploiera qu’un tag dont ce workflow a réussi (`doc/plan-deploiement.md`, étape 3). Résultat dans l’onglet *Actions* du dépôt ou à côté de chaque commit.
 
 `make diagnose` (`scripts/diagnose_journeys.py`) contrôle le flux et la mesure des retards sur des captures réelles :
 
