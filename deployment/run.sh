@@ -64,8 +64,22 @@ case "$service" in
         fi
         FORCE="$force" exec make -C "$PROJECT_DIR" update-here
         ;;
+    notify-failure)
+        # OnFailure= des unités : statut et fin du journal de l'unité en échec, par courriel
+        # à root (relais du serveur, ex. msmtp ; /etc/aliases donne l'adresse réelle).
+        unit="${TCL_FAILED_UNIT:?TCL_FAILED_UNIT manquant (instance de tcl-notify-failure@)}"
+        subject="[$(uname -n)] Échec de $unit"
+        {
+            printf 'To: root\nSubject: =?UTF-8?B?%s?=\n' "$(printf '%s' "$subject" | base64 -w0)"
+            printf 'MIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\n\n'
+            systemctl status --no-pager --lines=0 "$unit" || true
+            echo
+            journalctl -u "$unit" -n 40 --no-pager -o short-iso || true
+        } | "${SENDMAIL:-/usr/sbin/sendmail}" -t
+        echo "Alerte envoyée : $subject"
+        ;;
     *)
-        echo "Service inconnu : '$service' (collect, collect-vehicles, aggregate, pipeline, shapes-archive, db-backup, update)" >&2
+        echo "Service inconnu : '$service' (collect, collect-vehicles, aggregate, pipeline, shapes-archive, db-backup, update, notify-failure)" >&2
         exit 2
         ;;
 esac

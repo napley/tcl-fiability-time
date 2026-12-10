@@ -500,10 +500,24 @@ Les services tournent sous l’**utilisateur système `tcl`** (jamais en root), 
 | `tcl-shapes-archive.service` / `.timer` | `make shapes-archive` chaque jour à **07h30** (± 15 min, `Persistent=true`), vers `TCL_DATA_DIR/shapes/` |
 | `tcl-db-backup.service` / `.timer` | `make db-backup` chaque jour à **09h30** (`Persistent=true`), vers `TCL_DATA_DIR/backups/postgres/` |
 | `tcl-update.service` | `make update` (voir « Mise à jour ») |
+| `tcl-notify-failure@.service` | Alerte par courriel : déclenchée par `OnFailure=` de chaque service quand il échoue (voir « Alertes d’échec ») |
 
 À 09h00, la veille est close (dernière arrivée GTFS + 2 h 10). Si le serveur était éteint, le timer se déclenche au démarrage et le rattrapage traite toutes les dates manquées.
 
 **Protections** de chaque unité : `User=tcl`, `NoNewPrivileges`, `PrivateTmp`, `PrivateDevices`, `ProtectSystem=strict` (écriture seulement dans les dossiers des données et des positions ; fichiers temporaires de l’agrégation et du recalcul dans `/var/cache/tcl-aggregate` et `/var/cache/tcl-pipeline`, créés par systemd ; le dépôt et `/var/lib/tcl` pour la mise à jour seulement : `/var/lib/tcl` est le dossier personnel des deux services qui ont Docker, aucun service exposé à Internet ne peut y déposer un fichier), `ProtectHome` (`read-only` si le dépôt ou les données sont sous `/home`), noyau et cgroups protégés. **Docker équivaut à root** : seules la sauvegarde et la mise à jour reçoivent le groupe `docker` (`SupplementaryGroups=docker`) ; les collecteurs, qui lisent des données venues d’Internet, et l’agrégation n’y ont pas accès.
+
+**Alertes d’échec** : chaque service déclare `OnFailure=tcl-notify-failure@%n.service`. Quand il échoue (agrégation en erreur, collecte arrêtée après ses relances), systemd démarre cette unité, qui envoie à `root` un courriel avec le statut de l’unité et les 40 dernières lignes de son journal (`run.sh notify-failure`, par `/usr/sbin/sendmail -t`). Les échecs des timers n’envoient rien sans elle, contrairement à cron. Elle tourne sous `tcl`, avec les mêmes protections, sans écriture dans les données ni identifiants Grand Lyon, et reçoit pour elle seule les groupes `msmtp` (lecture du mot de passe du relais) et `systemd-journal`. Prérequis sur le serveur : un relais vers une vraie boîte, par exemple `msmtp-mta` :
+
+```bash
+sudo apt install msmtp-mta bsd-mailx
+sudo nano /etc/msmtprc         # serveur SMTP, compte, mot de passe d'application ; « syslog LOG_MAIL » pour le journal
+sudo nano /etc/aliases         # root: adresse réelle (et le compte d'exploitation)
+sudo groupadd -f msmtp && sudo chown root:msmtp /etc/msmtprc && sudo chmod 640 /etc/msmtprc
+sudo dpkg-statoverride --update --add root msmtp 2755 /usr/bin/msmtp   # envoi depuis les autres comptes (cron)
+echo test | mail -s "Test alerte" root
+```
+
+Sans relais ni groupe `msmtp`, `install.sh` prévient et seule l’alerte échoue. Essai après `sudo make install-units` : `sudo systemctl start tcl-notify-failure@tcl-aggregate.service.service` envoie le statut actuel de l’agrégation.
 
 **Sans `sudo` au quotidien** : la règle polkit `deployment/tcl.rules` (installée dans `/etc/polkit-1/rules.d/50-tcl.rules`) permet aux membres du groupe `tcl` (l’utilisateur des services et le compte d’exploitation) de **démarrer, arrêter et relancer les seules unités `tcl-*`** ; ni `enable`, ni modification d’unités. Les unités lancent du code du dépôt, modifiable par `tcl`, mais sous `tcl`, jamais en root.
 

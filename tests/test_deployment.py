@@ -5,6 +5,7 @@ sauvegarde et la mise à jour ont accès à Docker, et que la règle polkit ne p
 de démarrer, arrêter et relancer les unités du projet.
 """
 
+import base64
 import os
 import re
 import stat
@@ -18,9 +19,10 @@ DEPLOYMENT = PROJECT_ROOT / "deployment"
 SERVICES = sorted(path.name for path in DEPLOYMENT.glob("*.service"))
 TIMERS = sorted(path.name for path in DEPLOYMENT.glob("*.timer"))
 DOCKER_SERVICES = {"tcl-db-backup.service", "tcl-update.service"}
+NOTIFY_SERVICE = "tcl-notify-failure@.service"
 
 
-def unit_settings(name: str) -> dict[str, list[str]]:
+def unit_settings(name: str, sections=("[Service]", "[Timer]")) -> dict[str, list[str]]:
     """Réglages de la section [Service] (ou [Timer]) : clé → valeurs dans l'ordre."""
     settings: dict[str, list[str]] = {}
     section = None
@@ -31,7 +33,7 @@ def unit_settings(name: str) -> dict[str, list[str]]:
         if line.startswith("["):
             section = line
             continue
-        if section in ("[Service]", "[Timer]"):
+        if section in sections:
             key, _, value = line.partition("=")
             settings.setdefault(key, []).append(value)
     return settings
@@ -57,7 +59,11 @@ class UnitTests(unittest.TestCase):
                     "ProtectHome": "@PROTECT_HOME@",
                 }.items():
                     self.assertEqual(settings.get(key), [value], key)
-                self.assertEqual(settings.get("EnvironmentFile"), ["/etc/tcl-collect/credentials"])
+                # L'alerte n'a pas besoin des identifiants Grand Lyon.
+                self.assertEqual(
+                    settings.get("EnvironmentFile"),
+                    None if name == NOTIFY_SERVICE else ["/etc/tcl-collect/credentials"],
+                )
 
     def test_every_service_starts_through_the_launcher(self):
         services = run_sh_services()
@@ -73,7 +79,21 @@ class UnitTests(unittest.TestCase):
         for name in SERVICES:
             with self.subTest(name):
                 groups = unit_settings(name).get("SupplementaryGroups", [])
-                self.assertEqual(groups, ["docker"] if name in DOCKER_SERVICES else [])
+                if name in DOCKER_SERVICES:
+                    self.assertEqual(groups, ["docker"])
+                elif name == NOTIFY_SERVICE:
+                    # Mot de passe du relais et journaux : l'alerte seule, jamais les collecteurs.
+                    self.assertEqual(groups, ["msmtp systemd-journal"])
+                else:
+                    self.assertEqual(groups, [])
+
+    def test_every_service_but_the_alert_sends_an_alert_on_failure(self):
+        for name in SERVICES:
+            with self.subTest(name):
+                on_failure = unit_settings(name, sections=("[Unit]",)).get("OnFailure")
+                # L'alerte ne se déclenche pas elle-même (boucle si le relais est en panne).
+                expected = None if name == NOTIFY_SERVICE else ["tcl-notify-failure@%n.service"]
+                self.assertEqual(on_failure, expected)
 
     def test_writable_paths_are_the_data_directories(self):
         for name in SERVICES:
@@ -81,7 +101,7 @@ class UnitTests(unittest.TestCase):
                 paths = {
                     path for value in unit_settings(name).get("ReadWritePaths", []) for path in value.split()
                 }
-                expected = {"@DATA_DIR@", "@VEHICLES_DIR@"}
+                expected = set() if name == NOTIFY_SERVICE else {"@DATA_DIR@", "@VEHICLES_DIR@"}
                 if name == "tcl-update.service":
                     expected |= {"@PROJECT_DIR@", "@STATE_DIR@"}
                 self.assertEqual(paths, expected)
@@ -119,7 +139,11 @@ class PolkitRuleTests(unittest.TestCase):
         content = (DEPLOYMENT / "tcl.rules").read_text(encoding="utf-8")
         units = re.search(r"var units = \[(.*?)\];", content, flags=re.DOTALL).group(1)
         verbs = re.search(r"var verbs = \[(.*?)\];", content, flags=re.DOTALL).group(1)
-        self.assertEqual(sorted(re.findall(r'"([^"]+)"', units)), SERVICES)
+        # L'alerte est démarrée par systemd (OnFailure=), pas par le compte d'exploitation.
+        self.assertEqual(
+            sorted(re.findall(r'"([^"]+)"', units)),
+            [name for name in SERVICES if name != NOTIFY_SERVICE],
+        )
         self.assertEqual(sorted(re.findall(r'"([^"]+)"', verbs)), ["restart", "start", "stop"])
         self.assertIn('subject.isInGroup("tcl")', content)
         self.assertIn('"org.freedesktop.systemd1.manage-units"', content)
@@ -169,6 +193,39 @@ class ScriptTests(unittest.TestCase):
         self.assertIn("TCL_DATA_DIR", result.stderr)
         result = self.run_launcher("inconnu", {"TCL_DATA_DIR": "/srv/tcl/data", "TCL_VEHICLES_DIR": "/srv/tcl/data-vehicles"})
         self.assertEqual(result.returncode, 2)
+
+    def test_failure_alert_mails_status_and_journal_to_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fake_bin = Path(directory)
+            mail = fake_bin / "mail.txt"
+            fakes = {
+                "systemctl": "echo \"× $4 - Agrégation\"; exit 3",
+                "journalctl": "echo \"journal de $2 : ❌ Le pipeline journalier a échoué\"",
+                "sendmail": f'[ "$1" = "-t" ] || exit 64; cat > "{mail}"',
+            }
+            for name, body in fakes.items():
+                fake = fake_bin / name
+                fake.write_text(f"#!/bin/sh\n{body}\n")
+                fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+            result = subprocess.run(
+                ["bash", str(DEPLOYMENT / "run.sh"), "notify-failure"],
+                env={
+                    "PATH": f"{fake_bin}:{os.environ['PATH']}",
+                    "SENDMAIL": str(fake_bin / "sendmail"),
+                    "TCL_DATA_DIR": "/srv/tcl/data",
+                    "TCL_VEHICLES_DIR": "/srv/tcl/data-vehicles",
+                    "TCL_FAILED_UNIT": "tcl-aggregate.service",
+                },
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            content = mail.read_text(encoding="utf-8")
+        headers, _, body = content.partition("\n\n")
+        self.assertIn("To: root\n", headers)
+        subject = re.search(r"^Subject: =\?UTF-8\?B\?(.+)\?=$", headers, flags=re.MULTILINE).group(1)
+        self.assertRegex(base64.b64decode(subject).decode(), r"^\[.+\] Échec de tcl-aggregate\.service$")
+        self.assertIn("× tcl-aggregate.service - Agrégation", body)
+        self.assertIn("journal de tcl-aggregate.service : ❌ Le pipeline journalier a échoué", body)
 
     def test_install_creates_missing_data_directories_and_restarts_only_changed_collectors(self):
         content = (DEPLOYMENT / "install.sh").read_text(encoding="utf-8")

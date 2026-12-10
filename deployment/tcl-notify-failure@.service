@@ -1,0 +1,29 @@
+[Unit]
+Description=Alerte par courriel : échec de %i
+# Déclenchée par OnFailure= des autres unités, jamais à la main ni par un timer.
+
+[Service]
+Type=oneshot
+User=tcl
+Group=tcl
+WorkingDirectory=@PROJECT_DIR@
+Environment="TCL_DATA_DIR=@DATA_DIR@" "TCL_VEHICLES_DIR=@VEHICLES_DIR@" "TCL_STATE_DIR=@STATE_DIR@" "HOME=@STATE_DIR@"
+Environment=TCL_FAILED_UNIT=%i
+StandardOutput=journal
+StandardError=journal
+# Protections (appliquées par le gestionnaire système ; voir doc/plan-deploiement.md).
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=@PROTECT_HOME@
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# Ni écriture dans les données, ni identifiants Grand Lyon. msmtp : lecture de
+# /etc/msmtprc (root:msmtp 640 ; le setgid de msmtp est sans effet sous NoNewPrivileges) ;
+# systemd-journal : lecture du journal de l'unité en échec. Groupes de cette unité seule.
+SupplementaryGroups=msmtp systemd-journal
+ExecStart=/bin/bash @PROJECT_DIR@/deployment/run.sh notify-failure

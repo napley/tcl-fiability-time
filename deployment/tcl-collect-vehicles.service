@@ -3,6 +3,8 @@ Description=Collecte des positions des véhicules TCL (SIRI Lite Vehicle Monitor
 Documentation=https://data.grandlyon.com
 After=network-online.target
 Wants=network-online.target
+# Échec : courriel à root (statut et fin du journal), voir tcl-notify-failure@.service.
+OnFailure=tcl-notify-failure@%n.service
 
 [Service]
 Type=simple

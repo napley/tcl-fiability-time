@@ -18,7 +18,7 @@ source "$SCRIPT_DIR/paths.sh"
 
 UNITS=(tcl-collect.service tcl-collect-vehicles.service tcl-aggregate.service tcl-aggregate.timer
        tcl-pipeline.service tcl-shapes-archive.service tcl-shapes-archive.timer
-       tcl-db-backup.service tcl-db-backup.timer tcl-update.service)
+       tcl-db-backup.service tcl-db-backup.timer tcl-update.service tcl-notify-failure@.service)
 
 [ "$(id -u)" -eq 0 ] || { echo "À lancer en root : sudo make install-units" >&2; exit 1; }
 if ! id "$TCL_USER" &>/dev/null; then
@@ -35,6 +35,15 @@ if [ ! -x "$PROJECT_DIR/.venv/bin/python" ]; then
     echo "⚠️  .venv absent : lancez « sudo -u $TCL_USER make install » (sinon python3 du système, sans psycopg)."
 elif ! "$PROJECT_DIR/.venv/bin/python" -c "import psycopg" 2>/dev/null; then
     echo "⚠️  psycopg absent de .venv : l'import PostgreSQL échouera (sudo -u $TCL_USER make install)."
+fi
+
+# --- Alertes d'échec (tcl-notify-failure@) : courriel par /usr/sbin/sendmail, groupe msmtp.
+# Sans eux, l'alerte échoue (visible dans le journal) mais les services tournent.
+if [ ! -x /usr/sbin/sendmail ]; then
+    echo "⚠️  /usr/sbin/sendmail absent : pas d'alerte par courriel en cas d'échec (relais msmtp-mta, README)."
+fi
+if ! getent group msmtp >/dev/null; then
+    echo "⚠️  Groupe msmtp absent : tcl-notify-failure@ ne démarrera pas (configuration du relais, README)."
 fi
 
 # --- Ancienne collecte 04h30-01h00 : timers d'arrêt et de démarrage
