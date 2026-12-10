@@ -62,7 +62,18 @@ case "$service" in
             force=1
             rm -f "$TCL_STATE_DIR/update-force"
         fi
+        # Verrou partagé avec la mise à jour automatique (gardé par make via le descripteur 9).
+        exec 9>"$TCL_STATE_DIR/update.lock"
+        if ! flock -n 9; then
+            echo "Une mise à jour automatique est en cours : réessayez dans quelques minutes." >&2
+            exit 1
+        fi
         FORCE="$force" exec make -C "$PROJECT_DIR" update-here
+        ;;
+    auto-update)
+        # Déploiement du dernier tag vAAAA.MM.JJ[.n] (tcl-auto-update.timer) ; décision,
+        # verrou et courriels dans scripts/auto_update.py.
+        exec "$PYTHON" -u scripts/auto_update.py --state-file "$TCL_STATE_DIR/auto-update.json"
         ;;
     notify-failure)
         # OnFailure= des unités : statut et fin du journal de l'unité en échec, par courriel
@@ -79,7 +90,7 @@ case "$service" in
         echo "Alerte envoyée : $subject"
         ;;
     *)
-        echo "Service inconnu : '$service' (collect, collect-vehicles, aggregate, pipeline, shapes-archive, db-backup, update, notify-failure)" >&2
+        echo "Service inconnu : '$service' (collect, collect-vehicles, aggregate, pipeline, shapes-archive, db-backup, update, auto-update, notify-failure)" >&2
         exit 2
         ;;
 esac

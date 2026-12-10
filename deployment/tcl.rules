@@ -14,7 +14,8 @@ polkit.addRule(function (action, subject) {
         "tcl-pipeline.service",
         "tcl-shapes-archive.service",
         "tcl-db-backup.service",
-        "tcl-update.service"
+        "tcl-update.service",
+        "tcl-auto-update.service"
     ];
     var verbs = ["start", "stop", "restart"];
     if (units.indexOf(action.lookup("unit")) >= 0 && verbs.indexOf(action.lookup("verb")) >= 0) {

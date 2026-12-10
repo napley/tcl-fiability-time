@@ -18,7 +18,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEPLOYMENT = PROJECT_ROOT / "deployment"
 SERVICES = sorted(path.name for path in DEPLOYMENT.glob("*.service"))
 TIMERS = sorted(path.name for path in DEPLOYMENT.glob("*.timer"))
-DOCKER_SERVICES = {"tcl-db-backup.service", "tcl-update.service"}
+UPDATE_SERVICES = {"tcl-update.service", "tcl-auto-update.service"}
+DOCKER_SERVICES = {"tcl-db-backup.service"} | UPDATE_SERVICES
 NOTIFY_SERVICE = "tcl-notify-failure@.service"
 
 
@@ -79,7 +80,10 @@ class UnitTests(unittest.TestCase):
         for name in SERVICES:
             with self.subTest(name):
                 groups = unit_settings(name).get("SupplementaryGroups", [])
-                if name in DOCKER_SERVICES:
+                if name == "tcl-auto-update.service":
+                    # Courriel de chaque déploiement ; Docker vaut déjà root.
+                    self.assertEqual(groups, ["docker msmtp"])
+                elif name in DOCKER_SERVICES:
                     self.assertEqual(groups, ["docker"])
                 elif name == NOTIFY_SERVICE:
                     # Mot de passe du relais et journaux : l'alerte seule, jamais les collecteurs.
@@ -102,7 +106,7 @@ class UnitTests(unittest.TestCase):
                     path for value in unit_settings(name).get("ReadWritePaths", []) for path in value.split()
                 }
                 expected = set() if name == NOTIFY_SERVICE else {"@DATA_DIR@", "@VEHICLES_DIR@"}
-                if name == "tcl-update.service":
+                if name in UPDATE_SERVICES:
                     expected |= {"@PROJECT_DIR@", "@STATE_DIR@"}
                 self.assertEqual(paths, expected)
 
@@ -112,7 +116,7 @@ class UnitTests(unittest.TestCase):
         for name in SERVICES:
             with self.subTest(name):
                 umask = unit_settings(name).get("UMask")
-                self.assertEqual(umask, ["0002"] if name == "tcl-update.service" else None)
+                self.assertEqual(umask, ["0002"] if name in UPDATE_SERVICES else None)
 
     def test_docker_home_is_writable_only_by_the_update(self):
         # @STATE_DIR@ est le HOME des services qui ont Docker : un service exposé à Internet
@@ -122,7 +126,7 @@ class UnitTests(unittest.TestCase):
                 settings = unit_settings(name)
                 self.assertIn('"HOME=@STATE_DIR@"', settings["Environment"][0])
                 writable = " ".join(settings.get("ReadWritePaths", []))
-                self.assertEqual("@STATE_DIR@" in writable, name == "tcl-update.service")
+                self.assertEqual("@STATE_DIR@" in writable, name in UPDATE_SERVICES)
 
     def test_aggregation_temporary_files_go_to_a_cache_directory(self):
         for name in ("tcl-aggregate.service", "tcl-pipeline.service"):
@@ -234,6 +238,52 @@ class ScriptTests(unittest.TestCase):
         self.assertRegex(base64.b64decode(subject).decode(), r"^\[.+\] Échec de tcl-aggregate\.service$")
         self.assertIn("× tcl-aggregate.service - Agrégation", body)
         self.assertIn("journal de tcl-aggregate.service : ❌ Le pipeline journalier a échoué", body)
+
+    def test_update_and_auto_update_share_a_lock(self):
+        content = (DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
+        self.assertIn('exec 9>"$TCL_STATE_DIR/update.lock"', content)
+        self.assertIn('flock -n 9', content)
+        source = (PROJECT_ROOT / "scripts" / "auto_update.py").read_text(encoding="utf-8")
+        self.assertIn('args.state_file.parent / "update.lock"', source)
+        self.assertIn('--state-file "$TCL_STATE_DIR/auto-update.json"', content)
+
+    def test_auto_update_timer_is_installed_and_enabled(self):
+        self.assertEqual(unit_settings("tcl-auto-update.timer")["OnCalendar"], ["*:0/15"])
+        content = (DEPLOYMENT / "install.sh").read_text(encoding="utf-8")
+        self.assertRegex(content, r"systemctl enable [^\n]*(\\\n[^\n]*)*tcl-auto-update\.timer")
+        self.assertRegex(content, r"systemctl start [^\n]*tcl-auto-update\.timer")
+
+    def test_update_sh_fast_forwards_main_to_a_tag(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git = lambda *args, cwd=root / "clone": subprocess.run(
+                ["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+            subprocess.run(["git", "init", "--bare", "-b", "main", str(root / "origin.git")], check=True, capture_output=True)
+            subprocess.run(["git", "clone", str(root / "origin.git"), str(root / "work")], check=True, capture_output=True)
+            git("config", "user.email", "test@example.invalid", cwd=root / "work")
+            git("config", "user.name", "Test", cwd=root / "work")
+            (root / "work" / "README").write_text("v1\n")
+            git("add", "README", cwd=root / "work"); git("commit", "-m", "v1", cwd=root / "work")
+            git("push", "origin", "HEAD:main", cwd=root / "work")
+            subprocess.run(["git", "clone", str(root / "origin.git"), str(root / "clone")], check=True, capture_output=True)
+            (root / "work" / "README").write_text("v2\n")
+            git("commit", "-am", "v2", cwd=root / "work")
+            git("tag", "v2026.12.11", cwd=root / "work")
+            (root / "work" / "README").write_text("v3 non publié\n")
+            git("commit", "-am", "v3", cwd=root / "work")
+            git("push", "origin", "HEAD:main", "v2026.12.11", cwd=root / "work")
+            (root / "clone" / "deployment").mkdir()
+            update = root / "clone" / "deployment" / "update.sh"
+            update.write_text((DEPLOYMENT / "update.sh").read_text(encoding="utf-8"))
+            result = subprocess.run(
+                ["bash", "deployment/update.sh"], cwd=root / "clone", capture_output=True, text=True, timeout=60,
+                env={"PATH": os.environ["PATH"], "HOME": directory, "UPDATE_REF": "v2026.12.11",
+                     "COMPOSE": "true", "MAKE": "true", "GIT_CONFIG_NOSYSTEM": "1"},
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            # Avancé jusqu'au tag, pas jusqu'au dernier commit de main.
+            self.assertEqual((root / "clone" / "README").read_text(), "v2\n")
+            self.assertIn("README", result.stdout)
 
     def test_install_creates_missing_data_directories_and_restarts_only_changed_collectors(self):
         content = (DEPLOYMENT / "install.sh").read_text(encoding="utf-8")

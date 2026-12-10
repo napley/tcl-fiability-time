@@ -181,6 +181,8 @@ Les fichiers appartenant à `tcl` restent utilisables par les anciennes unités 
 
 ### Étape 3 — Mise à jour automatique par tag
 
+**Code écrit le 10/12/2026** : `scripts/auto_update.py` (décision testée dans `tests/test_auto_update.py` sur de vrais dépôts Git temporaires et une réponse réelle de l'API check-runs), `UPDATE_REF` dans `deployment/update.sh`, `tcl-auto-update.service` et `.timer`, verrou commun avec `make update` (`run.sh`), README (« Déploiement automatique par tag »). Choix faits le 10/12/2026 : tags `vAAAA.MM.JJ[.n]`, **courriel aussi pour chaque déploiement réussi**, pas de nouvel essai d'un tag refusé ou en échec, courriel si l'attente dépasse 2 h. Règles du dépôt GitHub (principe 6) actives le 10/12/2026 : `main` sans suppression ni `force push` ; tags sans création, modification ni suppression, sauf pour le rôle *Repository admin*. Reste : installation sur le serveur (`make update` puis `sudo make install-units`) une fois l'étape 2 confirmée, puis un premier tag pour vérifier les critères ci-dessous.
+
 **Préalable** : étapes 1 et 2 en production.
 
 - `deployment/update.sh` accepte une cible : `UPDATE_REF=v2026.12.09` fait `git fetch --tags` puis `git merge --ff-only <tag>` sur `main` (au lieu de `git pull`) ; sans `UPDATE_REF`, comportement actuel. Sous `tcl`, sans `sudo` : `scripts/`, `deployment/run.sh` ou `requirements.txt` modifiés redémarrent la collecte (`systemctl restart tcl-collect tcl-collect-vehicles`, permis par la règle polkit) ; seules les unités, la règle polkit et `install.sh` demandent `sudo make install-units`.

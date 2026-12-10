@@ -18,7 +18,8 @@ source "$SCRIPT_DIR/paths.sh"
 
 UNITS=(tcl-collect.service tcl-collect-vehicles.service tcl-aggregate.service tcl-aggregate.timer
        tcl-pipeline.service tcl-shapes-archive.service tcl-shapes-archive.timer
-       tcl-db-backup.service tcl-db-backup.timer tcl-update.service tcl-notify-failure@.service)
+       tcl-db-backup.service tcl-db-backup.timer tcl-update.service tcl-notify-failure@.service
+       tcl-auto-update.service tcl-auto-update.timer)
 
 [ "$(id -u)" -eq 0 ] || { echo "À lancer en root : sudo make install-units" >&2; exit 1; }
 if ! id "$TCL_USER" &>/dev/null; then
@@ -129,8 +130,8 @@ fi
 systemctl daemon-reload
 
 systemctl enable tcl-collect.service tcl-collect-vehicles.service \
-    tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer
-systemctl start tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer
+    tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer tcl-auto-update.timer
+systemctl start tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer tcl-auto-update.timer
 # Collecte : relancée seulement si son unité a changé (une capture peut manquer), sinon
 # démarrée si elle était arrêtée (migration).
 collectors=(tcl-collect.service tcl-collect-vehicles.service)
@@ -146,7 +147,7 @@ done
 echo ""
 echo "=== État ==="
 systemctl --no-pager --lines=0 status tcl-collect.service tcl-collect-vehicles.service || true
-systemctl list-timers --no-pager tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer || true
+systemctl list-timers --no-pager tcl-aggregate.timer tcl-db-backup.timer tcl-shapes-archive.timer tcl-auto-update.timer || true
 
 cat <<EOF
 

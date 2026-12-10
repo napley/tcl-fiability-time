@@ -15,7 +15,9 @@
 #
 # Sur le serveur, ce script tourne sous tcl dans tcl-update.service (make update) ;
 # ailleurs, directement (make update-here).
-# Variables : COMPOSE et MAKE (fournies par le Makefile), FORCE=1 pour tout refaire.
+# Variables : COMPOSE et MAKE (fournies par le Makefile), FORCE=1 pour tout refaire,
+# UPDATE_REF=<tag> pour avancer main jusqu'à ce tag au lieu de git pull (déploiement
+# automatique, scripts/auto_update.py).
 set -euo pipefail
 
 # Tout le script est dans main(), appelée à la dernière ligne : bash lit ainsi le fichier
@@ -29,9 +31,19 @@ main() {
     COMPOSE="${COMPOSE:-docker compose}"
     MAKE="${MAKE:-make}"
     FORCE="${FORCE:-}"
+    UPDATE_REF="${UPDATE_REF:-}"
 
     old_head="$(git rev-parse HEAD)"
-    git pull --ff-only
+    if [ -n "$UPDATE_REF" ]; then
+        if [ "$(git rev-parse --abbrev-ref HEAD)" != main ]; then
+            echo "UPDATE_REF : le dépôt doit être sur main." >&2
+            exit 1
+        fi
+        git fetch --tags origin
+        git merge --ff-only "refs/tags/$UPDATE_REF^{commit}"
+    else
+        git pull --ff-only
+    fi
     new_head="$(git rev-parse HEAD)"
 
     if [ "$old_head" = "$new_head" ] && [ -z "$FORCE" ]; then

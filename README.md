@@ -502,6 +502,7 @@ Les services tournent sous l’**utilisateur système `tcl`** (jamais en root), 
 | `tcl-shapes-archive.service` / `.timer` | `make shapes-archive` chaque jour à **07h30** (± 15 min, `Persistent=true`), vers `TCL_DATA_DIR/shapes/` |
 | `tcl-db-backup.service` / `.timer` | `make db-backup` chaque jour à **09h30** (`Persistent=true`), vers `TCL_DATA_DIR/backups/postgres/` |
 | `tcl-update.service` | `make update` (voir « Mise à jour ») |
+| `tcl-auto-update.service` / `.timer` | Toutes les 15 min : déploie le dernier tag `vAAAA.MM.JJ` si la CI est passée (voir « Déploiement automatique par tag ») |
 | `tcl-notify-failure@.service` | Alerte par courriel : déclenchée par `OnFailure=` de chaque service quand il échoue (voir « Alertes d’échec ») |
 
 À 09h00, la veille est close (dernière arrivée GTFS + 2 h 10). Si le serveur était éteint, le timer se déclenche au démarrage et le rattrapage traite toutes les dates manquées.
@@ -554,7 +555,26 @@ Sur le serveur, `make update` démarre **`tcl-update.service`** (sans `sudo`, r�
 | `scripts/`, `deployment/run.sh`, `requirements.txt` | **collecte redémarrée** sans `sudo` (une capture peut manquer) |
 | unités (`deployment/*.service`, `*.timer`), `tcl.rules`, `install.sh`, `paths.sh` | **non appliqué** : message « relisez le changement, puis `sudo make install-units` » (seule étape qui demande root ; elle exécute du code du dépôt en root, d’où la relecture) |
 
-`FORCE=1 make update` refait tout (refusé si une mise à jour tourne déjà). Sans nouveau commit, seul `up -d` est lancé (redémarre les conteneurs arrêtés, recrée ceux dont la configuration ou le `.env` a changé). L’agrégation quotidienne prend le nouveau code à son prochain passage et les migrations s’appliquent au premier import ; un recalcul en cours (`tcl-pipeline`) garde l’ancien code jusqu’à sa fin. Avec les anciennes unités en root (avant la migration), `update.sh` relance la collecte avec `sudo` et rappelle la migration.
+`FORCE=1 make update` refait tout (refusé si une mise à jour, manuelle ou automatique, tourne déjà : verrou commun dans `/var/lib/tcl/update.lock`). Sans nouveau commit, seul `up -d` est lancé (redémarre les conteneurs arrêtés, recrée ceux dont la configuration ou le `.env` a changé). L’agrégation quotidienne prend le nouveau code à son prochain passage et les migrations s’appliquent au premier import ; un recalcul en cours (`tcl-pipeline`) garde l’ancien code jusqu’à sa fin. Avec les anciennes unités en root (avant la migration), `update.sh` relance la collecte avec `sudo` et rappelle la migration.
+
+#### Déploiement automatique par tag
+
+Pour mettre en production, il suffit de pousser un tag daté sur un commit de `main` :
+
+```bash
+git tag v2026.12.11 && git push origin v2026.12.11    # deuxième déploiement du jour : v2026.12.11.2
+```
+
+`tcl-auto-update.timer` lance toutes les 15 min `scripts/auto_update.py` (sous `tcl`, groupes `docker` et `msmtp`). Il prend le tag le plus récent de la forme `vAAAA.MM.JJ[.n]` et, s’il n’est pas déjà déployé :
+
+| Situation | Résultat |
+|---|---|
+| Dépôt du serveur sur `main`, tag sur `origin/main`, avance rapide possible, CI GitHub réussie pour son commit (API publique, sans jeton ; dernière exécution de chaque contrôle) | **déployé** : `UPDATE_REF=<tag> deployment/update.sh` avance `main` jusqu’au tag (pas au-delà), puis mêmes actions que `make update` |
+| Unité, règle polkit, `install.sh` ou `paths.sh` modifiés | **refusé** : « mise à jour manuelle requise » (relire, `make update`, puis `sudo make install-units`) ; `run.sh` et le reste sont appliqués normalement |
+| Tag hors de `main`, CI en échec, historique local divergent | **refusé** |
+| CI en cours ou pas encore lancée, agrégation ou recalcul en cours, créneau 08:45–10:00 | **en attente**, nouvel essai au cycle suivant |
+
+Un courriel à `root` (voir « Alertes d’échec ») annonce chaque déploiement réussi ou en échec, avec la sortie de `update.sh`, chaque refus, et une attente de plus de 2 h ; une seule fois par tag et par résultat. Un tag refusé ou en échec n’est pas retenté : corriger, puis pousser un nouveau tag (ou `make update`). Résultat du dernier passage dans `/var/lib/tcl/auto-update.json` ; journal : `journalctl -u tcl-auto-update`. Vérification immédiate, sans attendre le timer : `systemctl start tcl-auto-update.service`. Les tags `v*` ne peuvent être ni déplacés ni supprimés (règles du dépôt GitHub, plan de déploiement, principe 6).
 
 ```bash
 journalctl -u tcl-collect.service -f           # logs de la collecte

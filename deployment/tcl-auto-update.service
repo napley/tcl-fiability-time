@@ -1,0 +1,44 @@
+[Unit]
+Description=Déploiement automatique du dernier tag vAAAA.MM.JJ (si la CI est passée)
+After=network-online.target docker.service
+Wants=network-online.target
+# Échec : courriel à root (statut et fin du journal), voir tcl-notify-failure@.service.
+OnFailure=tcl-notify-failure@%n.service
+
+[Service]
+Type=oneshot
+User=tcl
+Group=tcl
+WorkingDirectory=@PROJECT_DIR@
+Environment="TCL_DATA_DIR=@DATA_DIR@" "TCL_VEHICLES_DIR=@VEHICLES_DIR@" "TCL_STATE_DIR=@STATE_DIR@" "HOME=@STATE_DIR@"
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/tcl-collect/credentials
+StandardOutput=journal
+StandardError=journal
+# Protections (appliquées par le gestionnaire système ; voir doc/plan-deploiement.md).
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=@PROTECT_HOME@
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# Écriture : données et positions seulement. @STATE_DIR@ (HOME des services avec Docker)
+# n'est modifiable que par les deux services de mise à jour : un service exposé à Internet
+# ne peut rien y déposer.
+ReadWritePaths=@DATA_DIR@ @VEHICLES_DIR@
+# Docker équivaut à root : seuls la sauvegarde et la mise à jour ont ce groupe ;
+# msmtp : courriel de chaque déploiement, refus ou attente prolongée.
+SupplementaryGroups=docker msmtp
+# Avance de main, .venv et dépendances du frontend dans le dépôt ; état et verrou dans @STATE_DIR@.
+ReadWritePaths=@PROJECT_DIR@ @STATE_DIR@
+# Fichiers créés par git pull et npm modifiables par le groupe tcl (compte d'exploitation),
+# comme le reste du dépôt (setgid des dossiers, core.sharedRepository=group).
+UMask=0002
+ExecStart=/bin/bash @PROJECT_DIR@/deployment/run.sh auto-update
+# Ne pas gêner la collecte.
+Nice=10
+IOSchedulingClass=idle

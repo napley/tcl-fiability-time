@@ -1,0 +1,12 @@
+[Unit]
+Description=Recherche d'un nouveau tag à déployer toutes les 15 min
+
+[Timer]
+# Vérification (git fetch, puis API GitHub seulement s'il y a un tag nouveau) : légère.
+# Créneau 08:45-10:00 et calculs en cours écartés par scripts/auto_update.py.
+OnCalendar=*:0/15
+RandomizedDelaySec=60
+Unit=tcl-auto-update.service
+
+[Install]
+WantedBy=timers.target

@@ -7,7 +7,7 @@ set -euo pipefail
 
 echo "=== Désinstallation de la collecte et de l'agrégation TCL ==="
 
-UNITS=(tcl-shapes-archive.timer tcl-shapes-archive.service tcl-db-backup.timer tcl-db-backup.service
+UNITS=(tcl-auto-update.timer tcl-auto-update.service tcl-shapes-archive.timer tcl-shapes-archive.service tcl-db-backup.timer tcl-db-backup.service
        tcl-aggregate.timer tcl-aggregate.service tcl-pipeline.service tcl-update.service
        tcl-collect.service tcl-collect-vehicles.service tcl-notify-failure@.service
        tcl-collect-start.timer tcl-collect-stop.timer tcl-collect-stop.service)
