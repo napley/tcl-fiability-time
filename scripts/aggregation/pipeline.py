@@ -43,6 +43,11 @@ def aggregate_and_import_by_service_date(
 
     `vehicle_tracks_for(date de service)` renvoie les positions GPS de ses courses
     (`positions.load_vehicle_tracks`) ; None : aucune position lue (V1 inchangée).
+
+    Un passage rattaché à une date déjà importée (annonce anormale capturée après la
+    fermeture de la journée, ex. une course du soir publiée le lendemain matin) est
+    écarté sans arrêter l'import : `late_observations` en donne le détail (une entrée
+    par passage distinct, avec le nombre de captures) pour l'avertissement final.
     """
     if not gtfs:
         raise ValueError("Le traitement journalier exige le GTFS statique")
@@ -87,6 +92,7 @@ def aggregate_and_import_by_service_date(
     imported_journeys_count = 0
     snapshots_count = 0
     raw_passages_count = 0
+    late_observations: dict[tuple, dict] = {}
     # Dernière capture avant les sources lues : une coupure qui a commencé avant
     # le début de la lecture est ainsi détectée dès la première capture.
     previous_snapshot_time = previous_capture_time
@@ -246,10 +252,31 @@ def aggregate_and_import_by_service_date(
                 if not matches_service_date(service_date):
                     continue
                 if service_date in completed_dates:
-                    raise ValueError(
-                        f"Une observation du {service_date} est arrivée après que ce service date "
-                        "a été importé; augmentez --service-date-close-buffer-hours et relancez."
+                    key = (
+                        service_date, line_id, str(passage.get("coursetheorique", "")).strip(),
+                        str(passage.get("id", "")).strip(), str(passage.get("heurepassage", "")),
                     )
+                    if key not in late_observations:
+                        late_observations[key] = {
+                            "service_date": service_date,
+                            "line_id": line_id,
+                            "trip_id": key[2],
+                            "stop_id": key[3],
+                            "heurepassage": key[4],
+                            "type": str(passage.get("type", "")),
+                            "first_capture": capture_time_in_paris(snapshot_time).isoformat(
+                                timespec="minutes"
+                            ),
+                            "captures": 0,
+                        }
+                        print(
+                            f"⚠ Passage du {service_date} capturé après l'import de cette date, "
+                            f"écarté : ligne {line_id}, course {key[2]}, arrêt {key[3]}, "
+                            f"passage {key[4]} ({passage.get('type', '?')})",
+                            flush=True,
+                        )
+                    late_observations[key]["captures"] += 1
+                    continue
                 if service_date not in buckets:
                     buckets[service_date] = DailyPassageBucket(service_date, work_dir)
                 passage_with_time = dict(passage)
@@ -290,5 +317,6 @@ def aggregate_and_import_by_service_date(
         "snapshots_count": snapshots_count,
         "raw_passages_count": raw_passages_count,
         "collection_gaps": collection_gaps,
+        "late_observations": list(late_observations.values()),
         "elapsed_sec": round(time.perf_counter() - started_at, 3),
     }

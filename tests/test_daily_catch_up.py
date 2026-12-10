@@ -76,6 +76,14 @@ class CatchUpTests(unittest.TestCase):
     def _state(self):
         return json.loads(self.state_file.read_text())["last_imported_service_date"]
 
+    def test_import_with_set_aside_passages_still_advances_the_state(self):
+        # Code 3 : dates importées, passages tardifs écartés ; l'alerte part, l'état avance.
+        self._write_state("2026-12-02")
+        result, calls = self._run(status=3)
+        self.assertEqual(result, 3)
+        self.assertEqual(calls, [(date(2026, 12, 3), date(2026, 12, 4))])
+        self.assertEqual(self._state(), "2026-12-04")
+
     def test_first_run_imports_only_the_last_closed_date(self):
         result, calls = self._run()
 

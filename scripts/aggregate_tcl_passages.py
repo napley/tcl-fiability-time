@@ -64,6 +64,10 @@ from scripts.aggregation.sources import (
 from scripts.aggregation.store import deduplicate_passages_on_disk  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# Import fait, mais des passages ont été écartés (capturés après l'import de leur date) :
+# code distinct pour que le service passe en échec et que l'alerte (OnFailure=) parte,
+# alors que l'état du rattrapage est bien mis à jour.
+IMPORTED_WITH_WARNINGS_EXIT = 3
 
 def export_json(
     stats_list: list[dict],
@@ -249,7 +253,7 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
               "départs et arrivées estimés seulement.")
     result = {
         "stats_count": 0, "journeys_count": 0, "snapshots_count": 0,
-        "raw_passages_count": 0, "elapsed_sec": 0.0,
+        "raw_passages_count": 0, "late_observations": [], "elapsed_sec": 0.0,
     }
     # Verrou partagé : l'archivage quotidien de la collecte attend la fin de la lecture.
     with snapshot_directory_lock(args.input_dir, exclusive=False):
@@ -319,6 +323,23 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
         f"{result['raw_passages_count']} passages, {result['stats_count']} statistiques, "
         f"{result['journeys_count']} courses importées en {result['elapsed_sec']} s."
     )
+    late = result["late_observations"]
+    if late:
+        print(
+            f"⚠ {len(late)} passage(s) capturé(s) après l'import de leur date, écarté(s) "
+            "(annonces anormales ; les dates importées restent complètes) :",
+            file=sys.stderr,
+        )
+        for item in late[:20]:
+            print(
+                f"  {item['service_date']} ligne {item['line_id']} course {item['trip_id']} "
+                f"arrêt {item['stop_id']} passage {item['heurepassage']} ({item['type']}), "
+                f"vu dès {item['first_capture']} dans {item['captures']} capture(s)",
+                file=sys.stderr,
+            )
+        if len(late) > 20:
+            print(f"  … et {len(late) - 20} autre(s).", file=sys.stderr)
+        return IMPORTED_WITH_WARNINGS_EXIT
     return 0
 
 
@@ -378,7 +399,7 @@ def _run_catch_up(args, gtfs, gtfs_username, gtfs_password, now: datetime | None
     print(f"Rattrapage des dates de service {start} → {last_closed}")
     args.service_date_from, args.service_date_to = start, last_closed
     status = _run_daily_import(args, gtfs, gtfs_username, gtfs_password)
-    if status == 0:
+    if status in (0, IMPORTED_WITH_WARNINGS_EXIT):
         _write_last_imported_service_date(args.state_file, last_closed)
         print(f"✓ État mis à jour : dernière date importée {last_closed}")
     return status

@@ -453,7 +453,7 @@ class SnapshotIterationTests(unittest.TestCase):
         self.assertEqual(imported[0][3], [(date(2026, 11, 20), "31")])
         self.assertTrue(imported[0][4]["replace_full_service_date"])
 
-    def test_daily_import_rejects_data_for_a_service_date_after_it_was_flushed(self):
+    def test_daily_import_sets_aside_data_for_a_service_date_after_it_was_flushed(self):
         gtfs = {
             "trip_schedules": {
                 "night-trip": {
@@ -484,9 +484,11 @@ class SnapshotIterationTests(unittest.TestCase):
         ]
         imported = []
 
+        snapshots.append((datetime(2026, 11, 21, 1, 18, tzinfo=timezone.utc), "late-again", [passage]))
+
         with tempfile.TemporaryDirectory() as temporary_directory:
-            with self.assertRaisesRegex(ValueError, "après que ce service date a été importé"):
-                aggregate_and_import_by_service_date(
+            with redirect_stdout(io.StringIO()) as output:
+                result = aggregate_and_import_by_service_date(
                     snapshots,
                     gtfs,
                     Path(temporary_directory),
@@ -494,7 +496,21 @@ class SnapshotIterationTests(unittest.TestCase):
                     close_buffer=timedelta(minutes=10),
                 )
 
+        # La date est importée une fois ; le passage tardif est écarté sans arrêter l'import
+        # (09-10/12/2026 : un seul passage anormal a bloqué l'import deux jours de suite).
         self.assertEqual(len(imported), 1)
+        self.assertEqual(result["service_dates"], ["2026-11-21"])
+        self.assertEqual(result["late_observations"], [{
+            "service_date": "2026-11-21",
+            "line_id": "31",
+            "trip_id": "night-trip",
+            "stop_id": "start",
+            "heurepassage": "2026-11-21 01:05:00",
+            "type": "",
+            "first_capture": "2026-11-21T02:16+01:00",
+            "captures": 2,
+        }])
+        self.assertEqual(output.getvalue().count("capturé après l'import de cette date, écarté"), 1)
 
     def test_capture_gaps_are_persisted_with_each_imported_date_before_a_later_failure(self):
         gtfs = {

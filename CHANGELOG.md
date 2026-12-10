@@ -6,6 +6,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Calculs
 
+- Un passage annoncé après le calcul de sa journée est écarté (et signalé) au lieu de bloquer le calcul de toutes les journées suivantes (README, « Agrégation et import »).
 - Une course est rattachée au jour le plus proche **où elle circule** selon le calendrier du GTFS, et non plus au jour le plus proche seulement. Une course de car annoncée 13 h avant son horaire bloquait le calcul des 08 et 09/12, désormais publiés (README, « Journée de service »).
 
 ## 09/12/2026
