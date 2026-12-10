@@ -106,6 +106,14 @@ class UnitTests(unittest.TestCase):
                     expected |= {"@PROJECT_DIR@", "@STATE_DIR@"}
                 self.assertEqual(paths, expected)
 
+    def test_only_the_update_creates_group_writable_files(self):
+        # Le dépôt est modifiable par le groupe tcl : git pull et npm sous tcl-update doivent
+        # créer des fichiers que le compte d'exploitation peut modifier.
+        for name in SERVICES:
+            with self.subTest(name):
+                umask = unit_settings(name).get("UMask")
+                self.assertEqual(umask, ["0002"] if name == "tcl-update.service" else None)
+
     def test_docker_home_is_writable_only_by_the_update(self):
         # @STATE_DIR@ est le HOME des services qui ont Docker : un service exposé à Internet
         # qui pourrait y écrire y déposerait un plugin Docker exécuté avec le groupe docker.

@@ -33,6 +33,9 @@ ReadWritePaths=@DATA_DIR@ @VEHICLES_DIR@
 SupplementaryGroups=docker
 # git pull, .venv et dépendances du frontend dans le dépôt ; demande FORCE dans @STATE_DIR@.
 ReadWritePaths=@PROJECT_DIR@ @STATE_DIR@
+# Fichiers créés par git pull et npm modifiables par le groupe tcl (compte d'exploitation),
+# comme le reste du dépôt (setgid des dossiers, core.sharedRepository=group).
+UMask=0002
 ExecStart=/bin/bash @PROJECT_DIR@/deployment/run.sh update
 # Ne pas gêner la collecte pendant le calcul.
 Nice=10

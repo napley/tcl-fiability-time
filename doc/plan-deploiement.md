@@ -122,15 +122,22 @@ Sur un montage FUSE comme **mergerfs** (`findmnt -no FSTYPE -T <parent>` → `fu
 6. Propriétaires (étape longue : plusieurs minutes sur des mois d’archives) :
    ```bash
    sudo chown -R tcl:tcl <depot> <donnees> <positions>
-   sudo chmod -R g+rX <depot> <donnees> <positions>
-   sudo chmod 640 <depot>/.env
+   sudo chmod -R g+rX <donnees> <positions>
+   # Dépôt modifiable par le groupe tcl (compte d'exploitation) : écriture, setgid des
+   # dossiers (nouveaux fichiers au groupe tcl), .git partagé ; tcl-update a UMask=0002.
+   sudo chmod -R g+rwX <depot>
+   sudo find <depot> -type d -exec chmod g+s {} +
+   sudo -u tcl git -C <depot> config core.sharedRepository group
+   sudo chmod 660 <depot>/.env
    sudo chown root:tcl /etc/tcl-collect /etc/tcl-collect/credentials
    sudo chmod 750 /etc/tcl-collect && sudo chmod 640 /etc/tcl-collect/credentials
    ```
 7. Compte d’exploitation dans les groupes (règle polkit, données, journaux), puis **se déconnecter et se reconnecter** :
    ```bash
    sudo usermod -aG tcl,systemd-journal $USER
+   git config --global --add safe.directory <depot>    # dépôt d'un autre propriétaire (tcl)
    ```
+   Le compte d'exploitation a déjà les droits root (`sudo`, groupe `docker`) : l'écriture sur le dépôt ne lui donne rien de plus. Les services, eux, n'écrivent pas dans le dépôt (sauf `tcl-update`).
 8. Accès de `tcl` :
    ```bash
    sudo -u tcl test -r <depot>/deployment/run.sh && echo "dépôt OK"

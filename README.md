@@ -532,7 +532,7 @@ Sans relais ni groupe `msmtp`, `install.sh` prévient et seule l’alerte échou
 - crée les dossiers des données et des positions s’ils manquent (une unité dont un dossier en écriture manque ne démarre pas) ;
 - active les collecteurs et les timers ; **relance la collecte seulement si son unité a changé** (une capture peut manquer), sinon la démarre si elle était arrêtée.
 
-Sur le serveur, les commandes qui écrivent dans le dépôt ou les données se lancent sous `tcl` : `sudo -u tcl make …` (par exemple `make install`, `make gtfs-refresh`). Les commandes de lecture (`make detect-gaps`, `gtfs-list`, `compare-positions`, `diagnose`) fonctionnent depuis le compte d’exploitation, membre du groupe `tcl` ; les journaux, grâce au groupe `systemd-journal`.
+Sur le serveur, le **dépôt** est modifiable par le groupe `tcl` (écriture de groupe, dossiers en setgid, `core.sharedRepository=group`, `UMask=0002` pour `tcl-update`) : le compte d’exploitation, membre du groupe, peut éditer des fichiers ou lancer `git` (après `git config --global --add safe.directory <depot>`), et `make update` (sous `tcl`) peut modifier ses fichiers. Les commandes qui écrivent dans les **données** se lancent sous `tcl` : `sudo -u tcl make …` (par exemple `make install`, `make gtfs-refresh`). Les commandes de lecture (`make detect-gaps`, `gtfs-list`, `compare-positions`, `diagnose`) fonctionnent depuis le compte d’exploitation, membre du groupe `tcl` ; les journaux, grâce au groupe `systemd-journal`.
 
 ### Mise à jour
 
