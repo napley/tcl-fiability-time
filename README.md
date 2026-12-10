@@ -46,6 +46,8 @@ La V1 est implémentée :
 - coupures de collecte détectées et classées par cause (serveur ou collecteur arrêté, API indisponible) ;
 - PostgreSQL 16 et frontend Next.js dans deux services Docker Compose.
 
+Les changements qui modifient les chiffres ou l’affichage sont datés dans le [journal des changements](CHANGELOG.md).
+
 **Limite connue** : le versionnement du GTFS a commencé le 01/12/2026 et aucune version ne décrit novembre 2026 (voir [GTFS et versions](#gtfs-et-versions)). Les journées de novembre ne sont pas recalculables ; les calculs fiables commencent au 01/12/2026. La version en vigueur en novembre existe chez Transitland, mais son téléchargement est payant (voir [GTFS et versions](#gtfs-et-versions)). Suite du projet : [`ROADMAP.md`](ROADMAP.md).
 
 ## Architecture

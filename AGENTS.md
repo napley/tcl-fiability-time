@@ -1,6 +1,6 @@
 # AGENTS.md — Consignes pour les agents
 
-Le fonctionnement complet du projet est décrit dans **[`README.md`](README.md)**, la référence unique : lisez-le avant de modifier le code. La suite du projet est dans [`ROADMAP.md`](ROADMAP.md) et le format réel des API dans [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md).
+Le fonctionnement complet du projet est décrit dans **[`README.md`](README.md)**, la référence unique : lisez-le avant de modifier le code. Les changements visibles des lecteurs du site sont datés dans [`CHANGELOG.md`](CHANGELOG.md). La suite du projet est dans [`ROADMAP.md`](ROADMAP.md) et le format réel des API dans [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md).
 
 ## Pièges connus
 
@@ -26,6 +26,7 @@ Le fonctionnement complet du projet est décrit dans **[`README.md`](README.md)*
 - **Tests** : `make test` doit passer ; ajoutez des tests pour tout changement de calcul, avec des données au format réel. Côté frontend : `make frontend-check`.
 - **Isolation des tests** : ne lisez ni `data/` ni le `.env` réel (passez des dossiers temporaires, `--gtfs-dir`, et neutralisez `COLLECTION_PAUSE_UNTIL`).
 - **Documentation** : mettez à jour le README dans le même changement que le code ; ne recréez pas de document parallèle qui le recopie.
+- **CHANGELOG** : tout changement de calcul, d’affichage ou de collecte ajoute une ligne datée dans `CHANGELOG.md` (rubriques Calculs, Site, Collecte, Données), dans le même commit ; une ligne, avec un renvoi au README si besoin. Rien sur le serveur ni le déploiement (unités, droits, sauvegardes, mise à jour).
 - **Secrets** : ne lisez, n’affichez ni ne commitez `.env`, `/etc/tcl-collect/credentials` ou des identifiants Grand Lyon.
 - **Dépôt public** : ni chemin, ni nom de machine, ni adresse réseau, ni nom de domaine de l’installation dans le code, la doc ou les messages de commit : exemples neutres (`/srv/tcl/data`, `192.168.1.10`). Commits faits sous l’identité GitHub du projet (nom et adresse `@users.noreply.github.com` en `git config --local`), jamais sous une identité professionnelle ; pas de signature GPG ou SSH.
 - **Lancement des scripts** : `aggregate_tcl_passages.py` ajoute la racine du projet au `sys.path` pour importer `scripts.aggregation` ; les autres scripts gardent un import de repli sans préfixe `scripts.`.

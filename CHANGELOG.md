@@ -1,0 +1,94 @@
+# Journal des changements
+
+Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres), **site** (affichage), **collecte** (données relevées) et **données** (constats sur le réseau ou les sources). Une ligne par changement ; le fonctionnement détaillé est dans le [README](README.md). Le serveur et le déploiement n’y figurent pas.
+
+## 10/12/2026
+
+### Calculs
+
+- Une course est rattachée au jour le plus proche **où elle circule** selon le calendrier du GTFS, et non plus au jour le plus proche seulement. Une course de car annoncée 13 h avant son horaire bloquait le calcul des 08 et 09/12, désormais publiés (README, « Journée de service »).
+
+## 09/12/2026
+
+### Calculs
+
+- Arrivée mesurée par GPS même quand le véhicule passe sous sa course suivante avant le terminus, et jusqu’à 5 min d’écart entre deux relevés (README, « Retards au départ et à l’arrivée »).
+- **Trajets modifiés** (demi-tour avant le terminus, départ en cours de route) : départ et arrivée mesurés aux arrêts réellement desservis, course marquée ↺.
+
+### Collecte
+
+- Positions des véhicules relevées toutes les 30 s (60 s auparavant).
+
+## 08/12/2026
+
+### Calculs
+
+- **Départ et arrivée mesurés par la position des véhicules** (GPS) quand la course est suivie, estimation temps réel sinon ; la source de chaque retard est conservée.
+- Durée d’une course dont une seule extrémité est mesurée : gardée, et présentée comme estimée.
+
+### Site
+
+- Retards mesurés par GPS signalés comme tels.
+- Aide « Comment lire ces chiffres », bandeau d’accueil, affichage sur mobile, panneau de détail plus lisible.
+
+### Données
+
+- Grève : programme du jour réduit dans le GTFS (environ 30 % de courses et 150 lignes de moins qu’un mardi ordinaire). Les courses supprimées par ce programme n’apparaissent pas comme manquantes.
+
+## 07/12/2026
+
+### Site
+
+- Barres proportionnelles au nombre de courses du créneau ; colonnes dans l’ordre chronologique.
+
+### Données
+
+- Grève : 49 lignes absentes du flux toute la journée ; leurs courses prévues apparaissent « non collectées ».
+
+## 04/12/2026
+
+### Calculs
+
+- Alertes identifiées par leur contenu au lieu de leur rang dans la réponse de l’API : fin des doublons et des alertes écrasées ; journées recalculées depuis le 01/12 (README, « Alertes trafic »).
+- Nouvelle cause de coupure : flux vide alors que des courses sont prévues ; coupures qui se touchent regroupées en un seul incident (README, « Coupures de collecte »).
+
+### Site
+
+- Alertes et coupures de collecte affichées dans les panneaux, alertes dédoublonnées avec leur texte détaillé.
+- Comparaison de deux périodes ; période de 8 jours au plus.
+
+### Collecte
+
+- Alertes relevées toutes les 2 min.
+- Début de la collecte des positions des véhicules.
+
+## 02/12/2026
+
+### Calculs
+
+- Courses rapprochées du GTFS par identifiant exact uniquement : un rapprochement approximatif rattachait des passages à des courses prévues 12 h plus tôt.
+- Arrivée estimée jusqu’à 20 min avant le terminus quand le terminus n’a pas d’estimation.
+- Toutes les courses prévues d’une journée sont enregistrées, même jamais vues dans le flux.
+- **Annonces incohérentes** (avance impossible, course publiée sous l’identifiant d’une autre) signalées et exclues des statistiques.
+
+### Site
+
+- Part des courses arrivées à l’heure pour chaque jour, et couleur du jour selon cette part.
+- Créneaux hachurés quand leur couleur repose sur peu de données ; statut des données de chaque course.
+- Lignes rangées par famille ; tableau des courses dans un panneau latéral.
+
+## 01/12/2026
+
+### Calculs
+
+- Retards calculés à partir des **annonces temps réel près des terminus**, comparées à l’horaire du GTFS ; les horaires théoriques du flux et la disparition d’un passage ne servent plus à dater un passage (README, « Retards au départ et à l’arrivée »).
+- **Journée de service** = date civile du départ prévu (00:00 → 23:59) ; elle allait auparavant de 03:01 à 03:00. Journées recalculées le 03/12, sauf novembre, faute de GTFS de cette période (README, « GTFS et versions »).
+- Courses de nuit et coupures de collecte prises en compte.
+
+## 25/11/2026
+
+- Premier calcul de la fiabilité par ligne, par sens et par heure, et premier tableau de bord.
+
+## 20/11/2026
+
+- Début de la collecte des prochains passages TCL, toutes les 2 min.
