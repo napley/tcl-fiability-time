@@ -25,15 +25,58 @@ def gtfs_calendar_date_for_service_date(service_date: str, departure_time_sec: i
     return date.fromisoformat(service_date) - timedelta(days=departure_time_sec // 86400)
 
 
-@lru_cache(maxsize=262_144)
 def calendar_service_date_for_passage(
     passage_time: datetime,
     departure_time_sec: int | None,
     arrival_time_sec: int | None = None,
 ) -> date:
+    """Jour du calendrier GTFS le plus proche du passage, sans consulter le calendrier."""
     if departure_time_sec is None:
         return passage_time.date()
+    return _candidate_calendar_days(passage_time, departure_time_sec, arrival_time_sec)[0]
 
+
+def _service_runs_on(gtfs: dict, service_id: str, calendar_date: date) -> bool:
+    # Cache rangé dans le GTFS : une version du GTFS, un jeu de services actifs par jour.
+    cache = gtfs.setdefault("_active_service_ids_by_date", {})
+    if calendar_date not in cache:
+        cache[calendar_date] = get_active_service_ids(gtfs, calendar_date)
+    return service_id in cache[calendar_date]
+
+
+def calendar_service_date_for_trip(
+    passage_time: datetime,
+    schedule: dict | None,
+    gtfs: dict | None,
+) -> date:
+    """Jour du calendrier GTFS de la course : le plus proche du passage parmi ceux où elle circule.
+
+    Une course qui ne circule pas certains jours (car 5001, course 420 de 20:14, service
+    des 4, 5, 9, 10… du mois) annoncée le 09/12 à 06:30 est plus proche du 08/12 à 20:14,
+    jour sans service : elle reste au 09/12. Si aucun des jours candidats n'est actif
+    (calendrier absent ou incomplet), le plus proche est retenu.
+    """
+    departure_time_sec = schedule.get("departure_time_sec") if schedule else None
+    if departure_time_sec is None:
+        return passage_time.date()
+    candidates = _candidate_calendar_days(
+        passage_time, departure_time_sec, schedule.get("arrival_time_sec")
+    )
+    service_id = schedule.get("service_id")
+    if gtfs and service_id and (gtfs.get("calendar") or gtfs.get("calendar_dates")):
+        for candidate in candidates:
+            if _service_runs_on(gtfs, service_id, candidate):
+                return candidate
+    return candidates[0]
+
+
+@lru_cache(maxsize=262_144)
+def _candidate_calendar_days(
+    passage_time: datetime,
+    departure_time_sec: int,
+    arrival_time_sec: int | None = None,
+) -> tuple[date, date, date]:
+    """Veille, jour et lendemain possibles du calendrier GTFS, du plus proche au plus éloigné."""
     arrival_time_sec = (
         arrival_time_sec
         if isinstance(arrival_time_sec, int) and arrival_time_sec >= departure_time_sec
@@ -51,8 +94,7 @@ def calendar_service_date_for_passage(
     )
     approximate_day = passage_day - departure_time_sec // 86400
 
-    best_key = None
-    best_day = approximate_day
+    ranked = []
     for candidate_day in (approximate_day - 1, approximate_day, approximate_day + 1):
         scheduled_departure = candidate_day * 86400 + departure_time_sec
         scheduled_arrival = candidate_day * 86400 + arrival_time_sec
@@ -62,10 +104,9 @@ def calendar_service_date_for_passage(
             distance = passage_abs - scheduled_arrival
         else:
             distance = 0
-        key = (distance, abs(passage_abs - scheduled_departure), candidate_day)
-        if best_key is None or key < best_key:
-            best_key, best_day = key, candidate_day
-    return date.fromordinal(best_day)
+        ranked.append((distance, abs(passage_abs - scheduled_departure), candidate_day))
+    ranked.sort()
+    return tuple(date.fromordinal(candidate_day) for *_, candidate_day in ranked)
 
 def service_date_for_datetime(passage_time: datetime) -> str:
     """Date de service sans horaire GTFS : date civile du passage."""
@@ -83,6 +124,16 @@ def service_date_for_passage(
         passage_time, departure_time_sec, arrival_time_sec
     )
     return service_date_for_departure(calendar_date, departure_time_sec)
+
+
+def service_date_for_trip(passage_time: datetime, schedule: dict | None, gtfs: dict | None) -> str:
+    """Date de service d'un passage rapproché d'une course GTFS (calendrier de la course compris)."""
+    departure_time_sec = schedule.get("departure_time_sec") if schedule else None
+    if departure_time_sec is None:
+        return service_date_for_datetime(passage_time)
+    return service_date_for_departure(
+        calendar_service_date_for_trip(passage_time, schedule, gtfs), departure_time_sec
+    )
 
 _ESCAPED_CHARACTER = re.compile(r"_x([0-9A-Fa-f]{4})_")
 
@@ -124,13 +175,7 @@ def service_date_for_observation(
     schedule_key = (line_id, trip_id)
     if schedule_key not in trip_schedule_cache:
         trip_schedule_cache[schedule_key] = trip_schedule_for(gtfs, trip_id, line_id)
-    schedule = trip_schedule_cache[schedule_key]
-    departure_time_sec = schedule.get("departure_time_sec") if schedule else None
-    return service_date_for_passage(
-        passage_time,
-        departure_time_sec,
-        schedule.get("arrival_time_sec") if schedule else None,
-    )
+    return service_date_for_trip(passage_time, trip_schedule_cache[schedule_key], gtfs)
 
 def latest_gtfs_service_time(gtfs: dict, service_date: str | None = None) -> int:
     service_times = []

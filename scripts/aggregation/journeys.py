@@ -18,7 +18,7 @@ l'heure annoncée, quel que soit le passage réel du véhicule.
 """
 
 from collections.abc import Iterable
-from datetime import datetime, time as datetime_time
+from datetime import date, datetime, time as datetime_time
 
 from scripts.aggregation.constants import (
     ARRIVAL_FALLBACK_WINDOW,
@@ -34,6 +34,7 @@ from scripts.aggregation.observations import (
 )
 from scripts.aggregation.service_dates import (
     calendar_service_date_for_passage,
+    calendar_service_date_for_trip,
     normalize_gtfs_trip_id,
     service_date_for_departure,
     service_date_for_datetime,
@@ -74,9 +75,12 @@ def endpoint_estimate(
     passage_time: datetime,
     schedule: dict,
     stops: tuple[tuple[str, ...], list[int], list[int]],
+    calendar_date: date | None = None,
 ) -> tuple[int, int | None, int | None, datetime] | None:
     """Estimation utilisable pour le départ ou l'arrivée de la course.
 
+    `calendar_date` : jour du calendrier GTFS de la course, calendrier de la course
+    compris (`calendar_service_date_for_trip`) ; à défaut, le jour le plus proche.
     Renvoie (rang de l'arrêt, retard au départ ou None, retard à l'arrivée ou None,
     heure d'observation), ou None si le passage ne sert à aucune des deux mesures.
     """
@@ -89,9 +93,10 @@ def endpoint_estimate(
         or observed_at > passage_time + ENDPOINT_ESTIMATE_MAX_LAG
     ):
         return None
-    calendar_date = calendar_service_date_for_passage(
-        passage_time, schedule["departure_time_sec"], schedule.get("arrival_time_sec")
-    )
+    if calendar_date is None:
+        calendar_date = calendar_service_date_for_passage(
+            passage_time, schedule["departure_time_sec"], schedule.get("arrival_time_sec")
+        )
     midnight = datetime.combine(calendar_date, datetime_time.min)
     passage_seconds = (passage_time - midnight).total_seconds()
     stop_id = str(passage.get("id") or passage.get("idtarretdestination", "")).strip()
@@ -133,9 +138,7 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
         schedule = trip_schedule_for(gtfs, trip_id, line_id)
         departure_time_sec = schedule.get("departure_time_sec") if schedule else None
         arrival_time_sec = schedule.get("arrival_time_sec") if schedule else None
-        calendar_service_date = calendar_service_date_for_passage(
-            passage_time, departure_time_sec, arrival_time_sec
-        )
+        calendar_service_date = calendar_service_date_for_trip(passage_time, schedule, gtfs)
         service_date = (
             service_date_for_departure(calendar_service_date, departure_time_sec)
             if departure_time_sec is not None
@@ -188,7 +191,9 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
             continue
         if scheduled_trip_id not in stops_cache:
             stops_cache[scheduled_trip_id] = trip_stop_schedule(gtfs, schedule)
-        estimate = endpoint_estimate(passage, passage_time, schedule, stops_cache[scheduled_trip_id])
+        estimate = endpoint_estimate(
+            passage, passage_time, schedule, stops_cache[scheduled_trip_id], calendar_service_date
+        )
         if estimate is None:
             continue
         position, start_delay, end_delay, observed_at = estimate

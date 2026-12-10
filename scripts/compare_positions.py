@@ -47,7 +47,7 @@ from scripts.aggregation.positions import (
     iter_vehicle_documents,
     vehicle_positions,
 )
-from scripts.aggregation.service_dates import calendar_service_date_for_passage, normalize_gtfs_trip_id
+from scripts.aggregation.service_dates import calendar_service_date_for_trip, normalize_gtfs_trip_id
 from scripts.aggregation.sources import iter_snapshot_documents
 from scripts.env_files import gtfs_dir, load_env_files, sources_dir, vehicles_dir
 from scripts.gtfs_loader import load_gtfs_file
@@ -174,8 +174,7 @@ def main() -> int:
             schedule = gtfs["trip_schedules"].get(trip_id)
             if moment is None or schedule is None:
                 continue
-            calendar_day = calendar_service_date_for_passage(
-                moment, schedule["departure_time_sec"], schedule["arrival_time_sec"])
+            calendar_day = calendar_service_date_for_trip(moment, schedule, gtfs)
             stop_id = str(passage.get("id", "")).strip()
             previous = announced[(trip_id, calendar_day)].get(stop_id)
             if previous is None or snapshot_time >= previous[0]:

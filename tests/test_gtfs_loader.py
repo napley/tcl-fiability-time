@@ -3,6 +3,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from scripts.aggregation.journeys import aggregate_trip_journeys
 from scripts.aggregation.service_dates import service_date_for_observation, trip_schedule_for
 from scripts.gtfs_loader import get_active_service_ids, load_gtfs
 
@@ -75,7 +76,9 @@ class TripMatchingTests(unittest.TestCase):
                     "shape_id,wheelchair_accessible,bikes_allowed\n"
                     "T7,T7-050AN-T7,510_T7-050AN_00201010,Vaulx-en-Velin La Soie,,1,,,1,0\n"
                     "T7,T7-6506M-T7,510_T7-6506M_00201010,Vaulx-en-Velin La Soie,,1,,,1,0\n"
-                    "T4,T4-172AE-T4,550_T4A-172AE_02201005,Hôpital Feyzin Vénissieux,,0,,,1,0\n",
+                    "T4,T4-172AE-T4,550_T4A-172AE_02201005,Hôpital Feyzin Vénissieux,,0,,,1,0\n"
+                    # Car 5001 : identifiant court, course circulant certains jours du mois.
+                    "5001,4_5_9_10_14_15_18_20_27-5001,420,VILLEFRANCHE/S - GARE ROUTIERE,420,0,,,1,0\n",
                 )
                 archive.writestr(
                     "stop_times.txt",
@@ -85,21 +88,36 @@ class TripMatchingTests(unittest.TestCase):
                     "510_T7-6506M_00201010,21:26:00,21:26:00,47684,1\n"
                     "510_T7-6506M_00201010,21:36:00,21:36:00,47685,2\n"
                     "550_T4A-172AE_02201005,17:24:00,17:24:00,39434,1\n"
-                    "550_T4A-172AE_02201005,18:20:00,18:20:00,32138,2\n",
+                    "550_T4A-172AE_02201005,18:20:00,18:20:00,32138,2\n"
+                    "420,20:14:00,20:14:00,27995,1\n"
+                    "420,20:15:00,20:15:00,27965,2\n"
+                    "420,20:23:00,20:23:00,27981,6\n",
                 )
                 archive.writestr(
                     "routes.txt",
                     "route_id,agency_id,route_short_name,route_long_name,route_desc,route_type,"
                     "route_url,route_color,route_text_color\n"
                     "T7,1,T7,Vaulx-en-Velin La Soie - Décines OL Vallée,REG,0,,,\n"
-                    "T4,1,T4,Hôpital Feyzin Vénissieux - La Doua,REG,0,,,\n",
+                    "T4,1,T4,Hôpital Feyzin Vénissieux - La Doua,REG,0,,,\n"
+                    "5001,1,231,Belleville - Villefranche-Sur-Saône,,3,,FDC300,000000\n",
                 )
-                archive.writestr("stops.txt", "stop_id,stop_name\n47684,A\n47685,B\n39434,C\n32138,D\n")
+                archive.writestr(
+                    "stops.txt",
+                    "stop_id,stop_name\n47684,A\n47685,B\n39434,C\n32138,D\n"
+                    "27995,E\n27965,F\n27981,G\n",
+                )
                 archive.writestr(
                     "calendar.txt",
                     "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n",
                 )
-                archive.writestr("calendar_dates.txt", "service_id,date,exception_type\n")
+                archive.writestr(
+                    "calendar_dates.txt",
+                    "service_id,date,exception_type\n"
+                    + "".join(
+                        f"4_5_9_10_14_15_18_20_27-5001,202612{day:02d},1\n"
+                        for day in (4, 5, 9, 10, 14, 15, 18, 20, 27)
+                    ),
+                )
             self.gtfs = load_gtfs(gtfs_dir=gtfs_dir)
 
     def test_exact_trip_id_matches(self):
@@ -144,6 +162,35 @@ class TripMatchingTests(unittest.TestCase):
             "last_update_fme": "2026-11-26 04:30:00",
         }
         self.assertEqual(service_date_for_observation(passage, self.gtfs, {}), "2026-11-26")
+
+    # Passage réel du 09/12/2026 (capture de 05:35) qui bloquait l'import du 08/12 :
+    # la course 420 de 20:14 ne circule pas le 08/12, la veille la plus proche.
+    CAR_5001_PASSAGE = {
+        "ligne": "5001",
+        "direction": "A",
+        "coursetheorique": "420",
+        "heurepassage": "2026-12-09 06:30:00",
+        "type": "T",
+        "delaipassage": "55 min",
+        "id": 27995,
+        "idtarretdestination": 27981,
+        "last_update_fme": "2026-12-09 05:35:00",
+    }
+
+    def test_trip_is_dated_on_a_day_it_runs_rather_than_the_nearest_day(self):
+        self.assertEqual(
+            service_date_for_observation(self.CAR_5001_PASSAGE, self.gtfs, {}), "2026-12-09"
+        )
+
+    def test_nearest_day_is_kept_when_the_trip_runs_that_day(self):
+        # Le 10/12 à 06:30 : la veille (09/12 à 20:14) circule et reste la plus proche.
+        passage = {**self.CAR_5001_PASSAGE, "heurepassage": "2026-12-10 06:30:00"}
+        self.assertEqual(service_date_for_observation(passage, self.gtfs, {}), "2026-12-09")
+
+    def test_journey_uses_the_same_service_date_as_the_daily_split(self):
+        journeys = aggregate_trip_journeys([self.CAR_5001_PASSAGE], self.gtfs)
+        self.assertEqual([journey["service_date"] for journey in journeys], ["2026-12-09"])
+        self.assertEqual(journeys[0]["trip_id"], "420")
 
 
 if __name__ == "__main__":

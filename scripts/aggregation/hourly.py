@@ -14,7 +14,7 @@ from scripts.aggregation.service_dates import (
     gtfs_calendar_date_for_service_date,
     service_date_for_datetime,
     schedule_direction_id,
-    service_date_for_passage,
+    service_date_for_trip,
     trip_schedule_for,
 )
 from scripts.aggregation.store import deduplicate_passages
@@ -118,11 +118,7 @@ def aggregate_by_hour(
         departure_time_sec = schedule.get("departure_time_sec") if schedule else None
 
         if departure_time_sec is not None:
-            service_date = service_date_for_passage(
-                passage_time,
-                departure_time_sec,
-                schedule.get("arrival_time_sec") if schedule else None,
-            )
+            service_date = service_date_for_trip(passage_time, schedule, gtfs)
             assignments[course_key] = {
                 "service_date": service_date,
                 "hour_slot": (departure_time_sec // 3600) % 24,

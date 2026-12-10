@@ -35,7 +35,7 @@ if __package__ in (None, ""):
 from scripts.aggregation.constants import PARIS_TIMEZONE
 from scripts.aggregation.journeys import endpoint_estimate, trip_stop_schedule
 from scripts.aggregation.observations import is_theoretical_passage, parse_passage_datetime
-from scripts.aggregation.service_dates import calendar_service_date_for_passage, trip_schedule_for
+from scripts.aggregation.service_dates import calendar_service_date_for_trip, trip_schedule_for
 from scripts.aggregation.sources import iter_snapshot_documents
 from scripts.env_files import gtfs_dir, load_env_files, sources_dir
 from scripts.gtfs_loader import load_gtfs_file
@@ -90,9 +90,7 @@ def collect_tracks(captures, gtfs: dict, lines: set[str] | None):
             if gtfs_trip_id not in stops_cache:
                 stops_cache[gtfs_trip_id] = trip_stop_schedule(gtfs, schedule)
             stops = stops_cache[gtfs_trip_id]
-            service_day = calendar_service_date_for_passage(
-                announced, schedule["departure_time_sec"], schedule["arrival_time_sec"]
-            )
+            service_day = calendar_service_date_for_trip(announced, schedule, gtfs)
             midnight = datetime.combine(service_day, datetime.min.time())
             key = (line_id, gtfs_trip_id, service_day)
             track = trips.get(key)
@@ -117,7 +115,7 @@ def collect_tracks(captures, gtfs: dict, lines: set[str] | None):
                 track.terminus_sightings[index] = (kind, announced)
 
             estimate = endpoint_estimate(
-                {**passage, "_snapshot_time": snapshot_time}, announced, schedule, stops
+                {**passage, "_snapshot_time": snapshot_time}, announced, schedule, stops, service_day
             )
             if estimate is None:
                 continue
