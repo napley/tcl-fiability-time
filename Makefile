@@ -14,7 +14,7 @@ DIAGNOSE_ARGS ?=
 COMPARE_ARGS ?=
 DIAGNOSE_SHAPES_ARGS ?=
 
-.PHONY: help install update update-here install-units collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives gtfs-list gtfs-refresh gtfs-add diagnose compare-positions shapes-archive diagnose-shapes test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
+.PHONY: help install update update-here install-units collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives gtfs-list gtfs-refresh gtfs-add diagnose compare-positions shapes-archive diagnose-shapes test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up site-info down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
 
 help:
 	@printf '%s\n' \
@@ -54,6 +54,7 @@ help:
 	  'Compose (auto: Podman first, then Docker; override with COMPOSE="docker compose"):' \
 	  '  compose-config      Validate the Compose configuration' \
 	  '  up                  Build and start PostgreSQL and Next.js' \
+	  '  site-info           Write the deployed version and changelog for the site' \
 	  '  down                Stop services without deleting persistent data' \
 	  '  status              Show service status' \
 	  '  logs                Follow all service logs' \
@@ -171,7 +172,7 @@ frontend-image: compose-check
 frontend-install: frontend-image
 	$(FRONTEND_RUN) npm ci
 
-frontend-dev: compose-check
+frontend-dev: compose-check site-info
 	$(COMPOSE) up --build frontend
 
 frontend-lint: frontend-install
@@ -197,8 +198,12 @@ compose-check:
 compose-config: compose-check
 	$(COMPOSE) config
 
-up: compose-config
+up: compose-config site-info
 	$(COMPOSE) up --build -d
+
+# Version et journal des changements affichés par le site (fait aussi par make update).
+site-info:
+	bash deployment/site_info.sh
 
 down: compose-check
 	$(COMPOSE) down

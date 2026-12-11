@@ -11,3 +11,5 @@ node_modules/
 __pycache__
 # Généré par Next.js à chaque lancement (chemins différents en développement et en build)
 frontend/next-env.d.ts
+# Version et journal des changements pour le site (deployment/site_info.sh)
+frontend/generated/

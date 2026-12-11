@@ -6,6 +6,7 @@ de démarrer, arrêter et relancer les unités du projet.
 """
 
 import base64
+import json
 import os
 import re
 import stat
@@ -276,7 +277,8 @@ class ScriptTests(unittest.TestCase):
             git("config", "user.email", "test@example.invalid", cwd=root / "work")
             git("config", "user.name", "Test", cwd=root / "work")
             (root / "work" / "README").write_text("v1\n")
-            git("add", "README", cwd=root / "work"); git("commit", "-m", "v1", cwd=root / "work")
+            (root / "work" / "CHANGELOG.md").write_text("# Journal des changements\n")
+            git("add", "README", "CHANGELOG.md", cwd=root / "work"); git("commit", "-m", "v1", cwd=root / "work")
             git("push", "origin", "HEAD:main", cwd=root / "work")
             subprocess.run(["git", "clone", str(root / "origin.git"), str(root / "clone")], check=True, capture_output=True)
             (root / "work" / "README").write_text("v2\n")
@@ -288,6 +290,8 @@ class ScriptTests(unittest.TestCase):
             (root / "clone" / "deployment").mkdir()
             update = root / "clone" / "deployment" / "update.sh"
             update.write_text((DEPLOYMENT / "update.sh").read_text(encoding="utf-8"))
+            (root / "clone" / "deployment" / "site_info.sh").write_text(
+                (DEPLOYMENT / "site_info.sh").read_text(encoding="utf-8"))
             result = subprocess.run(
                 ["bash", "deployment/update.sh"], cwd=root / "clone", capture_output=True, text=True, timeout=60,
                 env={"PATH": os.environ["PATH"], "HOME": directory, "UPDATE_REF": "v2026.12.11",
@@ -297,6 +301,12 @@ class ScriptTests(unittest.TestCase):
             # Avancé jusqu'au tag, pas jusqu'au dernier commit de main.
             self.assertEqual((root / "clone" / "README").read_text(), "v2\n")
             self.assertIn("README", result.stdout)
+            # Version et journal des changements publiés pour le site (frontend/generated/).
+            generated = root / "clone" / "frontend" / "generated"
+            info = json.loads((generated / "version.json").read_text())
+            self.assertEqual(info["version"], "v2026.12.11")
+            self.assertEqual(info["commit"], git("rev-parse", "v2026.12.11^{commit}"))
+            self.assertEqual((generated / "CHANGELOG.md").read_text(), "# Journal des changements\n")
 
     def test_install_creates_missing_data_directories_and_restarts_only_changed_collectors(self):
         content = (DEPLOYMENT / "install.sh").read_text(encoding="utf-8")

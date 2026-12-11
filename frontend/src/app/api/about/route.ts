@@ -1,0 +1,158 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { NextResponse } from 'next/server';
+import { parseChangelog, REPOSITORY_URL } from '@/lib/changelog';
+import { pool } from '@/lib/db';
+import type { AboutResponse, CollectionGapCause, DataStatus, DeployedVersion } from '@/types';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+// Écrits par deployment/site_info.sh (make update, make site-info) : frontend/ est le seul
+// dossier du dépôt monté dans le conteneur. Hors conteneur, repli sur le CHANGELOG du dépôt.
+const GENERATED_DIR = path.join(process.cwd(), 'generated');
+const CHANGELOG_PATHS = [path.join(GENERATED_DIR, 'CHANGELOG.md'), path.join(process.cwd(), '..', 'CHANGELOG.md')];
+const CACHE_MS = 5 * 60 * 1000;
+const CHANGELOG_DAYS = 3;
+const AVAILABILITY_MAX_DAYS = 30;
+const GPS_SHARE_DAYS = 7;
+
+let cache: { at: number; body: AboutResponse } | null = null;
+
+async function readVersion(): Promise<DeployedVersion | null> {
+  try {
+    const info = JSON.parse(await readFile(path.join(GENERATED_DIR, 'version.json'), 'utf-8')) as DeployedVersion;
+    return info.commit ? info : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readChangelog(): Promise<string> {
+  for (const candidate of CHANGELOG_PATHS) {
+    try {
+      return await readFile(/*turbopackIgnore: true*/ candidate, 'utf-8');
+    } catch {
+      // fichier suivant
+    }
+  }
+  return '';
+}
+
+const share = (part: number, total: number) => (total > 0 ? part / total : null);
+
+async function readDataStatus(): Promise<DataStatus> {
+  const totals = await pool.query<{
+    first_service_date: string | null;
+    last_service_date: string | null;
+    day_count: number;
+  }>(
+    `SELECT to_char(min(service_date), 'YYYY-MM-DD') AS first_service_date,
+            to_char(max(service_date), 'YYYY-MM-DD') AS last_service_date,
+            count(DISTINCT service_date)::int AS day_count
+     FROM hourly_line_stats`,
+  );
+  const { first_service_date, last_service_date, day_count } = totals.rows[0];
+
+  const journeys = await pool.query<{
+    followed_trip_count: number;
+    line_count: number;
+    first_gps_date: string | null;
+    known_departures: number;
+    gps_departures: number;
+    known_arrivals: number;
+    gps_arrivals: number;
+  }>(
+    `SELECT count(*) FILTER (WHERE followed)::int AS followed_trip_count,
+            count(DISTINCT line_id) FILTER (WHERE followed)::int AS line_count,
+            to_char(min(service_date) FILTER (
+              WHERE start_delay_source = 'mesure' OR end_delay_source = 'mesure'), 'YYYY-MM-DD') AS first_gps_date,
+            count(*) FILTER (WHERE recent AND start_delay_sec IS NOT NULL)::int AS known_departures,
+            count(*) FILTER (WHERE recent AND start_delay_source = 'mesure')::int AS gps_departures,
+            count(*) FILTER (WHERE recent AND end_delay_sec IS NOT NULL)::int AS known_arrivals,
+            count(*) FILTER (WHERE recent AND end_delay_source = 'mesure')::int AS gps_arrivals
+     FROM (
+       SELECT line_id, service_date, start_delay_sec, end_delay_sec, start_delay_source, end_delay_source,
+              start_delay_sec IS NOT NULL AND end_delay_sec IS NOT NULL AS followed,
+              service_date > $1::date - $2::int AS recent
+       FROM trip_journeys
+       WHERE NOT is_suspect
+     ) AS trips`,
+    [last_service_date ?? '1970-01-01', GPS_SHARE_DAYS],
+  );
+  const trips = journeys.rows[0];
+
+  // Coupures sur les 30 dernières journées calculées (heure de Paris), rognées à la fenêtre.
+  const gapSeconds: Record<CollectionGapCause, number> = { collecte: 0, api: 0, flux_vide: 0 };
+  let availabilityDays = 0;
+  if (first_service_date && last_service_date) {
+    const window = await pool.query<{ cause: CollectionGapCause; seconds: number; days: number }>(
+      `WITH window_bounds AS (
+         SELECT greatest($1::date, $2::date - ($3::int - 1)) AS first_day, $2::date AS last_day
+       ), window_times AS (
+         SELECT first_day, last_day,
+                first_day::timestamp AT TIME ZONE 'Europe/Paris' AS starts_at,
+                (last_day + 1)::timestamp AT TIME ZONE 'Europe/Paris' AS ends_at
+         FROM window_bounds
+       )
+       SELECT gaps.cause,
+              COALESCE(sum(extract(epoch FROM least(gaps.gap_end_at, w.ends_at) - greatest(gaps.gap_start_at, w.starts_at))), 0)::float AS seconds,
+              (w.last_day - w.first_day + 1)::int AS days
+       FROM window_times AS w
+       LEFT JOIN collection_gaps AS gaps
+         ON gaps.gap_end_at > w.starts_at AND gaps.gap_start_at < w.ends_at
+       GROUP BY gaps.cause, w.first_day, w.last_day`,
+      [first_service_date, last_service_date, AVAILABILITY_MAX_DAYS],
+    );
+    for (const row of window.rows) {
+      availabilityDays = row.days;
+      if (row.cause && row.cause in gapSeconds) {
+        gapSeconds[row.cause] += Math.round(row.seconds);
+      }
+    }
+  }
+  const windowSeconds = availabilityDays * 24 * 3600;
+  const totalGapSeconds = Object.values(gapSeconds).reduce((sum, value) => sum + value, 0);
+
+  return {
+    first_service_date,
+    last_service_date,
+    day_count,
+    line_count: trips.line_count,
+    followed_trip_count: trips.followed_trip_count,
+    first_gps_date: trips.first_gps_date,
+    gps_departure_share: share(trips.gps_departures, trips.known_departures),
+    gps_arrival_share: share(trips.gps_arrivals, trips.known_arrivals),
+    availability_days: availabilityDays,
+    gap_seconds: gapSeconds,
+    availability_share: windowSeconds > 0 ? Math.max(0, 1 - totalGapSeconds / windowSeconds) : null,
+  };
+}
+
+export async function GET() {
+  if (cache && Date.now() - cache.at < CACHE_MS) {
+    return NextResponse.json(cache.body);
+  }
+
+  const [version, changelogText] = await Promise.all([readVersion(), readChangelog()]);
+  const changelog = parseChangelog(changelogText);
+  let data: DataStatus | null = null;
+  try {
+    data = await readDataStatus();
+  } catch (error) {
+    console.error('Failed to load data status:', error);
+  }
+
+  const body: AboutResponse = {
+    version,
+    repository_url: REPOSITORY_URL,
+    data,
+    changelog: changelog.slice(0, CHANGELOG_DAYS),
+    changelog_day_count: changelog.length,
+  };
+  // Une erreur de base n'est pas gardée en cache : nouvel essai à la requête suivante.
+  if (data) {
+    cache = { at: Date.now(), body };
+  }
+  return NextResponse.json(body);
+}

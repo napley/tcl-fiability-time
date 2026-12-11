@@ -2392,3 +2392,68 @@ h1 {
     margin: 0 0 -10px;
   }
 }
+
+/* Encart « Les données du projet » (ProjectInfo), sous le tableau de bord. */
+.project-info {
+  margin-top: 24px;
+}
+
+.project-info-body {
+  color: #334155;
+}
+
+.project-info-body h3 {
+  margin: 14px 0 6px;
+  color: #0f172a;
+  font-size: 0.9rem;
+}
+
+.project-info-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 14px;
+  margin: 0;
+  line-height: 1.45;
+}
+
+.project-info-list dt {
+  font-weight: 600;
+}
+
+.project-info-list dd {
+  margin: 0;
+}
+
+.project-info-list ul {
+  margin: 2px 0 0;
+}
+
+.project-info-note {
+  margin: 6px 0 0;
+}
+
+.project-info-changelog h4 {
+  margin: 10px 0 2px;
+  font-size: 0.85rem;
+}
+
+.project-info-changelog h5 {
+  margin: 6px 0 0;
+  color: #536176;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.project-info-changelog ul {
+  margin-top: 4px;
+}
+
+@media (max-width: 640px) {
+  .project-info-list {
+    grid-template-columns: 1fr;
+  }
+
+  .project-info-list dd {
+    margin-bottom: 6px;
+  }
+}

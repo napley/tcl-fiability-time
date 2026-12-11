@@ -90,3 +90,50 @@ export interface TripJourney {
 }
 
 export type DelaySource = 'mesure' | 'estimation';
+/** Morceau d'une ligne du journal des changements (`lib/changelog.ts`). */
+export type ChangelogInline =
+  | { kind: 'text' | 'strong' | 'code'; text: string }
+  | { kind: 'link'; text: string; href: string };
+
+export interface ChangelogDay {
+  /** Date telle qu'écrite dans le CHANGELOG (JJ/MM/AAAA). */
+  date: string;
+  sections: { title: string; items: ChangelogInline[][] }[];
+}
+
+/** Version du code déployée (`deployment/site_info.sh`). */
+export interface DeployedVersion {
+  /** Tag (v2026.12.11.2), suivi du nombre de commits s'il y en a après (v2026.12.11.2-3-gabc1234). */
+  version: string;
+  commit: string;
+  committed_at: string;
+}
+
+/** Chiffres publics de l'encart « Les données du projet » (`/api/about`). */
+export interface DataStatus {
+  first_service_date: string | null;
+  last_service_date: string | null;
+  day_count: number;
+  line_count: number;
+  /** Courses suivies : départ et arrivée mesurés ou estimés, hors annonces incohérentes. */
+  followed_trip_count: number;
+  /** Première journée avec au moins un retard mesuré par GPS. */
+  first_gps_date: string | null;
+  /** Sur les 7 dernières journées : part des départs et arrivées connus qui sont mesurés par GPS. */
+  gps_departure_share: number | null;
+  gps_arrival_share: number | null;
+  /** Fenêtre de la disponibilité : 30 dernières journées calculées au plus. */
+  availability_days: number;
+  /** Durée des coupures de collecte dans la fenêtre, par cause (secondes). */
+  gap_seconds: Record<CollectionGapCause, number>;
+  /** Part du temps couverte par la collecte dans la fenêtre. */
+  availability_share: number | null;
+}
+
+export interface AboutResponse {
+  version: DeployedVersion | null;
+  repository_url: string;
+  data: DataStatus | null;
+  changelog: ChangelogDay[];
+  changelog_day_count: number;
+}

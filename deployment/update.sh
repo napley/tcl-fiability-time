@@ -7,6 +7,8 @@
 #   tout changement sous frontend/ redémarre le conteneur, qui refait le build. Dépendances npm et image ne sont refaites
 #   que si package.json, package-lock.json ou le Dockerfile changent ; le conteneur
 #   n'est recréé que si sa configuration change (docker-compose.yml, next.config.mjs).
+#   Version déployée et CHANGELOG copiés dans frontend/generated/ (site_info.sh), lus
+#   par le site à chaque requête.
 # - Python : dépendances réinstallées si requirements.txt change.
 # - systemd : collecte redémarrée si scripts/, deployment/run.sh ou requirements.txt
 #   changent (elle tourne en continu et ne prendrait pas le nouveau code), sans sudo
@@ -45,6 +47,9 @@ main() {
         git pull --ff-only
     fi
     new_head="$(git rev-parse HEAD)"
+
+    # Version et journal des changements affichés par le site, même sans nouveau commit.
+    bash deployment/site_info.sh
 
     if [ "$old_head" = "$new_head" ] && [ -z "$FORCE" ]; then
         echo "Déjà à jour ($new_head) : rien à redémarrer. FORCE=1 pour tout refaire."

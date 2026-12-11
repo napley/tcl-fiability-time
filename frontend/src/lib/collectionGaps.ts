@@ -8,5 +8,9 @@ const CAUSE_LABELS: Record<CollectionGap['cause'], string> = {
 
 /** Libellé de la cause d'une coupure (anciennes données sans cause : arrêt de collecte). */
 export function collectionGapCauseLabel(gap: CollectionGap): string {
-  return CAUSE_LABELS[gap.cause] ?? CAUSE_LABELS.collecte;
+  return causeLabel(gap.cause);
+}
+
+export function causeLabel(cause: CollectionGap['cause']): string {
+  return CAUSE_LABELS[cause] ?? CAUSE_LABELS.collecte;
 }

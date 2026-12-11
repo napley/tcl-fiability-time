@@ -5,3 +5,5 @@ node_modules
 .env.*
 !.env.example
 npm-debug.log*
+# Version et CHANGELOG du site : fournis par le dossier monté (deployment/site_info.sh)
+generated
