@@ -132,7 +132,8 @@ Décidé le 08/12/2026 : pas de dialogue par-dessus le panneau, mais une **navig
 1. **En-tête** : « Course de 08:04 → Debourg », identifiant GTFS en petit ; départ, arrivée et trajet prévus avec leurs écarts (◉ si mesurés) ; source des retards par arrêt (« mesurée par GPS, ±30 s » ou « estimée, en avance en début de ligne »).
 2. **Courbe du retard** le long de la ligne, en petit (environ 60 px, sans noms d’arrêts) : arrêts en abscisse, retard en ordonnée, ligne de référence à 0 ; une pente montante signale du temps perdu. Toucher ou survoler un point fait défiler la liste jusqu’à l’arrêt. Dessin en SVG, sans bibliothèque.
 3. **Liste des arrêts** (« thermomètre ») : pour chaque arrêt, pastille colorée par le retard (seuils de la grille), nom, heure prévue, retard ; arrêt non daté : cercle vide et « — », la dérive suivante partant du dernier arrêt connu. Entre deux arrêts, trait vertical coloré par la dérive du tronçon, et la dérive en clair (« ▲ +3 min sur ce tronçon », « ▼ −2 min rattrapées ») seulement au-delà d’une minute.
-4. **Course sans aucun passage connu** (non collectée, sans temps réel) : en-tête, liste des arrêts avec les heures prévues seulement, mention « aucune donnée temps réel pour cette course ».
+4. **Trajet modifié** (↺, V2) : les arrêts avant le premier arrêt desservi et après le dernier (`start_delay_stop_id`, `end_delay_stop_id` de la fiche, décidés par les positions) sont **prévus mais non desservis** : pastille grisée, nom barré, heure prévue, sans retard ni dérive ; un bandeau à l’endroit de la coupure (« Demi-tour à Cuire : 6 arrêts non desservis »). Ce ne sont pas des arrêts « — » (non datés) : le bus n’y est pas passé. Le 10/12/2026, 4 à 5 arrêts non desservis en médiane par trajet modifié (P90 11). Ajout du 11/12/2026 ; prérequis : faux trajets modifiés corrigés le même jour (bus arrivé au terminus, étiquette changée plus loin : 15 % des cas auraient barré des arrêts desservis).
+5. **Course sans aucun passage connu** (non collectée, sans temps réel) : en-tête, liste des arrêts avec les heures prévues seulement, mention « aucune donnée temps réel pour cette course ».
 
 **Seuils de dérive** dans `lib/delays.ts`, distincts de ceux des retards **(à valider)** : `< −60 s` bleu (rattrapé), `≤ 60 s` vert (dans le bruit de mesure), `≤ 180 s` orange, au-delà rouge.
 
@@ -151,8 +152,8 @@ README (calculs, base, frontend, volumétrie), ROADMAP (V3 livrée), puis sur le
 ## 5. Points ouverts
 
 - **Statistiques par tronçon sur plusieurs jours** : une dérive isolée est bruitée (±30 s par arrêt) ; la médiane d’un tronçon sur plusieurs semaines, par créneau horaire, désignerait les vrais points noirs. Candidate pour une V3.1.
-- **Relevé à 30 s** : diviserait l’incertitude par deux (environ 10 Mo par jour d’archive en plus).
-- **Arrêts sautés, déviations** : un arrêt jamais approché à moins de 80 m reste « — » ; le distinguer d’un relevé manquant demandera le tracé (V4).
+- ~~**Relevé à 30 s**~~ : fait le 09/12/2026 (précision d’un passage ±15 s au lieu de ±30 s).
+- **Arrêts sautés en milieu de ligne, déviations** : un arrêt jamais approché à moins de 80 m reste « — » ; le distinguer d’un relevé manquant demandera le tracé (V4), ou peut-être, avec des relevés à 30 s, une trace qui passe loin de l’arrêt entre deux relevés rapprochés (à mesurer avant de l’afficher comme « non desservi »). Les extrémités non desservies d’un trajet modifié sont traitées à l’étape 6.
 
 ## 6. Pièges à éviter
 
