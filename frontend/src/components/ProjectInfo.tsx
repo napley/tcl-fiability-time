@@ -75,6 +75,26 @@ function DataSection({ about }: { about: AboutResponse }) {
           </>
         ) : null}
       </dd>
+      {data.last_import_at ? (
+        <>
+          <dt>Dernier calcul</dt>
+          <dd>
+            Le {frenchDate(data.last_import_at)} à {data.last_import_at.slice(11, 16).replace(':', 'h')}
+            {data.last_import_service_date ? <> (journée du {frenchDate(data.last_import_service_date)})</> : null}
+            {data.last_service_date_gtfs ? (
+              <>
+                ; horaire théorique de la dernière journée publié par TCL le {frenchDate(data.last_service_date_gtfs)}
+              </>
+            ) : null}
+          </dd>
+        </>
+      ) : null}
+      {data.missing_dates.length > 0 ? (
+        <>
+          <dt>Journées manquantes</dt>
+          <dd>{data.missing_dates.map(frenchDate).join(', ')} (aucun calcul ce jour-là)</dd>
+        </>
+      ) : null}
       <dt>Courses suivies</dt>
       <dd>
         {numberFormat.format(data.followed_trip_count)} sur {numberFormat.format(data.line_count)} lignes

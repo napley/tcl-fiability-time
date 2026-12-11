@@ -213,6 +213,25 @@ PLANNED_OFFER_INSERT = """
         %(gtfs_first_seen)s, %(reference_first_seen)s
     )
 """
+# Dernier calcul de chaque journée (11/12/2026).
+SERVICE_DATE_IMPORT_CREATE = """
+    CREATE TABLE IF NOT EXISTS service_date_imports (
+        -- Dernier calcul de chaque journée par le pipeline journalier et version du GTFS
+        -- utilisée (NULL sans historique des versions) : encart « Les données du projet »
+        service_date DATE PRIMARY KEY,
+        imported_at TIMESTAMPTZ NOT NULL,
+        gtfs_first_seen DATE,
+        gtfs_sha256 TEXT
+    )
+"""
+SERVICE_DATE_IMPORT_UPSERT = """
+    INSERT INTO service_date_imports (service_date, imported_at, gtfs_first_seen, gtfs_sha256)
+    VALUES (%(service_date)s, %(imported_at)s, %(gtfs_first_seen)s, %(gtfs_sha256)s)
+    ON CONFLICT (service_date) DO UPDATE SET
+        imported_at = EXCLUDED.imported_at,
+        gtfs_first_seen = EXCLUDED.gtfs_first_seen,
+        gtfs_sha256 = EXCLUDED.gtfs_sha256
+"""
 # Bases créées avant la distinction des causes : les coupures connues sont des arrêts de collecte.
 COLLECTION_GAP_CAUSE_MIGRATION = """
     ALTER TABLE collection_gaps
@@ -247,7 +266,7 @@ SCHEMA_STATE_QUERY = f"""
     SELECT 'column', table_name || '.' || column_name
     FROM information_schema.columns
     WHERE table_schema = current_schema()
-      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts', 'planned_offer')
+      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts', 'planned_offer', 'service_date_imports')
     UNION ALL
     SELECT 'index', indexname
     FROM pg_indexes
@@ -320,6 +339,8 @@ def pending_schema_migrations(state_rows) -> list[str]:
         pending.append(COLLECTION_GAP_CAUSE_CHECK_MIGRATION)
     if not has_table("planned_offer"):
         pending.append(PLANNED_OFFER_CREATE)
+    if not has_table("service_date_imports"):
+        pending.append(SERVICE_DATE_IMPORT_CREATE)
     if has_table("service_alerts") and "service_alerts.message" not in columns:
         pending.append(SERVICE_ALERT_MESSAGE_MIGRATION)
     return pending
@@ -844,6 +865,25 @@ def import_collection_gaps(records, config, threshold=timedelta(minutes=5)):
                     _store_collection_gaps(cursor, normalized)
     except (psycopg.Error, OSError) as error:
         raise RuntimeError(f"PostgreSQL collection-gap import failed: {error}") from error
+
+def record_service_date_imports(rows, config):
+    """Enregistre l'heure du calcul et la version du GTFS de chaque journée importée."""
+    try:
+        import psycopg
+    except ImportError as error:
+        raise RuntimeError(
+            "PostgreSQL driver missing; install dependencies with "
+            "`python3 -m pip install -r requirements.txt`"
+        ) from error
+    try:
+        with psycopg.connect(**config) as connection:
+            ensure_schema(connection)
+            with connection.cursor() as cursor:
+                if rows:
+                    cursor.executemany(SERVICE_DATE_IMPORT_UPSERT, rows)
+    except (psycopg.Error, OSError) as error:
+        raise RuntimeError(f"PostgreSQL service-date import record failed: {error}") from error
+
 
 def import_planned_offer(rows, service_dates, config):
     """Remplace l'offre prévue des dates données (scripts/planned_offer.py), en une transaction."""

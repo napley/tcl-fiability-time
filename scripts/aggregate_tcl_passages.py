@@ -44,7 +44,7 @@ from scripts.alerts_loader import (
 from scripts.gtfs_loader import load_gtfs, load_gtfs_file
 from scripts.progress import with_archive_progress
 from scripts.snapshot_lock import snapshot_directory_lock
-from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, file_sha256, list_versions, plan_versions
+from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, file_sha256, list_versions, plan_versions, select_version
 from scripts.planned_offer import planned_offer_rows, summarize as summarize_planned_offer
 from scripts.aggregation.constants import MAX_TERMINAL_UPDATE_AGE, PARIS_TIMEZONE
 from scripts.aggregation.hourly import aggregate_by_hour, annotate_stats_with_alerts
@@ -313,7 +313,7 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
                 result[key] += group_result[key]
             imported_service_dates.extend(group_result["service_dates"])
     result["elapsed_sec"] = round(result["elapsed_sec"], 3)
-    _record_planned_offer(args.gtfs_dir, imported_service_dates)
+    _record_service_dates(args.gtfs_dir, imported_service_dates)
 
     if not result["stats_count"]:
         if not args.catch_up:
@@ -410,22 +410,38 @@ def _run_catch_up(args, gtfs, gtfs_username, gtfs_password, now: datetime | None
     return status
 
 
-def _record_planned_offer(gtfs_directory: Path, service_dates: list[str]) -> None:
-    """Offre prévue des dates importées, face à la version du GTFS d'une semaine avant.
+def _record_service_dates(gtfs_directory: Path, service_dates: list[str]) -> None:
+    """Après l'import : heure du calcul et version du GTFS de chaque journée, puis offre prévue.
 
-    Sans effet sur le code de sortie : un échec laisse l'offre de ces dates absente ou
-    ancienne (`make planned-offer` la recalcule sans relancer le pipeline).
+    Sans effet sur le code de sortie : un échec laisse ces informations absentes ou
+    anciennes (l'offre se recalcule avec `make planned-offer`, sans relancer le pipeline).
     """
     if not service_dates:
         return
+    from scripts.import_to_db import database_config, import_planned_offer, record_service_date_imports
+
     versions = list_versions(gtfs_directory, migrate_current=False)
+    days = sorted({date.fromisoformat(value) for value in service_dates})
+    imported_at = datetime.now(timezone.utc).isoformat()
+    runs = []
+    for day in days:
+        # Même choix que le pipeline (_plan_gtfs_groups) ; sans historique, version inconnue.
+        version = select_version(versions, day) if versions else None
+        runs.append({
+            "service_date": day.isoformat(),
+            "imported_at": imported_at,
+            "gtfs_first_seen": version.first_seen.isoformat() if version else None,
+            "gtfs_sha256": version.sha256 if version else None,
+        })
+    try:
+        record_service_date_imports(runs, database_config())
+    except RuntimeError as error:
+        print(f"⚠ Heure du calcul non enregistrée : {error}", file=sys.stderr)
+
     if not versions:
         print("⚠ Offre prévue non calculée : aucune version du GTFS archivée.")
         return
-    days = sorted({date.fromisoformat(value) for value in service_dates})
     try:
-        from scripts.import_to_db import database_config, import_planned_offer
-
         rows = planned_offer_rows(versions, days)
         import_planned_offer(rows, days, database_config())
     except (OSError, ValueError, zipfile.BadZipFile, RuntimeError) as error:

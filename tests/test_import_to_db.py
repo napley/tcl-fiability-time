@@ -13,6 +13,8 @@ from scripts.import_to_db import (
     PLANNED_OFFER_CREATE,
     PLANNED_OFFER_DELETE,
     PLANNED_OFFER_INSERT,
+    SERVICE_DATE_IMPORT_CREATE,
+    SERVICE_DATE_IMPORT_UPSERT,
     SERVICE_ALERT_MESSAGE_MIGRATION,
     TRIP_JOURNEY_DELAY_SOURCE_MIGRATION,
     SCHEMA_STATE_QUERY,
@@ -21,6 +23,7 @@ from scripts.import_to_db import (
     ensure_schema,
     import_collection_gaps,
     import_planned_offer,
+    record_service_date_imports,
     sync_service_alerts,
     import_rows,
     pending_schema_migrations,
@@ -51,6 +54,7 @@ COMPLETE_SCHEMA_STATE = [
     ("column", "service_alerts.alert_id"),
     ("column", "service_alerts.message"),
     ("column", "planned_offer.service_date"),
+    ("column", "service_date_imports.service_date"),
     ("index", "idx_trip_journeys_lookup"),
     (
         "constraint",
@@ -596,6 +600,19 @@ class SchemaMigrationTests(unittest.TestCase):
     def test_planned_offer_table_is_created_once(self):
         state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "planned_offer.service_date")]
         self.assertEqual(pending_schema_migrations(state), [PLANNED_OFFER_CREATE])
+
+    def test_service_date_imports_table_is_created_once(self):
+        state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "service_date_imports.service_date")]
+        self.assertEqual(pending_schema_migrations(state), [SERVICE_DATE_IMPORT_CREATE])
+
+    def test_service_date_import_keeps_the_last_calculation_of_each_date(self):
+        database = FakeDatabase()
+        rows = [{"service_date": "2026-12-10", "imported_at": "2026-12-11T04:41:00+00:00",
+                 "gtfs_first_seen": "2026-12-10", "gtfs_sha256": "ce6dcfd2c612"}]
+        with patch.dict("sys.modules", {"psycopg": database.driver}):
+            record_service_date_imports(rows, {})
+        self.assertIn((SERVICE_DATE_IMPORT_UPSERT, rows), database.statements)
+        self.assertIn("ON CONFLICT (service_date) DO UPDATE", SERVICE_DATE_IMPORT_UPSERT)
 
     def test_planned_offer_replaces_the_rows_of_its_dates(self):
         database = FakeDatabase()

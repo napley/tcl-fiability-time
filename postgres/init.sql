@@ -108,3 +108,12 @@ CREATE TABLE IF NOT EXISTS planned_offer (
     PRIMARY KEY (service_date, line_id),
     CHECK ((reference_trip_count IS NULL) = (reference_first_seen IS NULL))
 );
+
+CREATE TABLE IF NOT EXISTS service_date_imports (
+    -- Dernier calcul de chaque journée par le pipeline journalier et version du GTFS
+    -- utilisée (NULL sans historique des versions) : encart « Les données du projet »
+    service_date DATE PRIMARY KEY,
+    imported_at TIMESTAMPTZ NOT NULL,
+    gtfs_first_seen DATE,
+    gtfs_sha256 TEXT
+);

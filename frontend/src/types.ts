@@ -140,6 +140,13 @@ export interface DataStatus {
   gap_seconds: Record<CollectionGapCause, number>;
   /** Part du temps couverte par la collecte dans la fenêtre. */
   availability_share: number | null;
+  /** Dernier calcul du pipeline (heure de Paris, AAAA-MM-JJTHH:MM) et la journée qu'il a calculée. */
+  last_import_at: string | null;
+  last_import_service_date: string | null;
+  /** Date de publication de l'horaire théorique (GTFS) utilisé pour la dernière journée calculée. */
+  last_service_date_gtfs: string | null;
+  /** Journées sans calcul entre la première et la dernière (les plus récentes d'abord, 10 au plus). */
+  missing_dates: string[];
   /** Journées à offre réduite sur le réseau (plan publié au dernier moment), les plus récentes d'abord. */
   reduced_offer_days: ReducedOfferDay[];
 }

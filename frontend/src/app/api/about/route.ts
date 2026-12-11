@@ -18,6 +18,7 @@ const CHANGELOG_DAYS = 3;
 const AVAILABILITY_MAX_DAYS = 30;
 const GPS_SHARE_DAYS = 7;
 const REDUCED_OFFER_DAYS = 10;
+const MISSING_DATES_SHOWN = 10;
 
 let cache: { at: number; body: AboutResponse } | null = null;
 
@@ -128,6 +129,34 @@ async function readDataStatus(): Promise<DataStatus> {
     [REDUCED_OFFER_MAX_SHARE, REDUCED_OFFER_DAYS],
   );
 
+  // Dernier calcul (table service_date_imports, remplie depuis le 11/12/2026) et horaire utilisé.
+  const imports = await pool.query<{
+    last_import_at: string | null;
+    last_import_service_date: string | null;
+    last_service_date_gtfs: string | null;
+  }>(
+    `SELECT
+       (SELECT to_char(imported_at AT TIME ZONE 'Europe/Paris', 'YYYY-MM-DD"T"HH24:MI')
+        FROM service_date_imports ORDER BY imported_at DESC, service_date DESC LIMIT 1) AS last_import_at,
+       (SELECT to_char(service_date, 'YYYY-MM-DD')
+        FROM service_date_imports ORDER BY imported_at DESC, service_date DESC LIMIT 1) AS last_import_service_date,
+       (SELECT to_char(gtfs_first_seen, 'YYYY-MM-DD')
+        FROM service_date_imports WHERE service_date = $1::date) AS last_service_date_gtfs`,
+    [last_service_date ?? '1970-01-01'],
+  );
+
+  // Journées sans aucune statistique entre la première et la dernière calculées.
+  const missing = first_service_date && last_service_date
+    ? await pool.query<{ service_date: string }>(
+      `SELECT to_char(day, 'YYYY-MM-DD') AS service_date
+       FROM generate_series($1::date, $2::date, INTERVAL '1 day') AS day
+       WHERE NOT EXISTS (SELECT 1 FROM hourly_line_stats WHERE service_date = day::date)
+       ORDER BY day DESC
+       LIMIT $3`,
+      [first_service_date, last_service_date, MISSING_DATES_SHOWN],
+    )
+    : { rows: [] };
+
   const windowSeconds = availabilityDays * 24 * 3600;
   const totalGapSeconds = Object.values(gapSeconds).reduce((sum, value) => sum + value, 0);
 
@@ -143,6 +172,8 @@ async function readDataStatus(): Promise<DataStatus> {
     availability_days: availabilityDays,
     gap_seconds: gapSeconds,
     availability_share: windowSeconds > 0 ? Math.max(0, 1 - totalGapSeconds / windowSeconds) : null,
+    ...imports.rows[0],
+    missing_dates: missing.rows.map((row) => row.service_date),
     reduced_offer_days: reduced.rows,
   };
 }

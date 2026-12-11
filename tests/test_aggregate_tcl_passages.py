@@ -51,6 +51,9 @@ _ENV_ISOLATION = [
         "GRANDLYON_API_USERNAME": "", "GRANDLYON_API_PASSWORD": "",
         "TCL_DATA_DIR": "", "COLLECTION_PAUSE_UNTIL": "",
     }),
+    # Écritures faites après l'import (heure du calcul, offre prévue) : jamais vers une vraie base.
+    patch("scripts.import_to_db.record_service_date_imports"),
+    patch("scripts.import_to_db.import_planned_offer"),
 ]
 
 
@@ -2026,6 +2029,7 @@ class SnapshotArchiveTests(unittest.TestCase):
                     "scripts.aggregate_tcl_passages.load_gtfs_file", return_value=november_gtfs
                 ) as load_version,
                 patch("scripts.import_to_db.import_planned_offer") as import_offer,
+                patch("scripts.import_to_db.record_service_date_imports") as record_runs,
             ):
                 sys.argv = [
                     "aggregate_tcl_passages.py",
@@ -2055,6 +2059,13 @@ class SnapshotArchiveTests(unittest.TestCase):
             _, offer_dates, _ = import_offer.call_args.args
             self.assertEqual(offer_dates, [date(2026, 11, 20), date(2026, 12, 2)])
             self.assertIn("Offre prévue", output.getvalue())
+            # Heure du calcul et version du GTFS de chaque journée.
+            runs = record_runs.call_args.args[0]
+            self.assertEqual(
+                [(run["service_date"], run["gtfs_first_seen"], run["gtfs_sha256"]) for run in runs],
+                [("2026-11-20", "2026-11-01", november.sha256), ("2026-12-02", "2026-11-28", december.sha256)],
+            )
+            self.assertEqual(len({run["imported_at"] for run in runs}), 1)
 
     def test_daily_main_uses_alerts_archived_by_the_collection(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
