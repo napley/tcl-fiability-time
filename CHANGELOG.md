@@ -4,6 +4,10 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ## 11/12/2026
 
+### Calculs
+
+- Un bus arrivé au terminus n’est plus compté comme « trajet modifié » quand le flux tarde à le rattacher à sa course suivante (environ 15 % des trajets modifiés des 09 et 10/12) ; son arrivée est mesurée au terminus (README, « Retards au départ et à l’arrivée »).
+
 ### Site
 
 - Chiffres de la veille publiés vers 6h (9h auparavant), avec une seconde tentative à midi si le calcul du matin échoue (README, « Déploiement sur le serveur »).

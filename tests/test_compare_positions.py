@@ -405,6 +405,20 @@ class RouteModificationTests(unittest.TestCase):
         self.assertEqual(self.turns((4, "aller", along(1.0)), (7, "retour", along(1.0))), [])
         self.assertEqual(self.turns((4, "aller", along(1.0)), (5, "retour", along(0.6))), [])
 
+    def test_a_trip_that_reached_its_terminus_is_not_a_turn(self):
+        # Étiquette en retard (constat du 11/12/2026 sur le 10/12 : 22 cas sur 148, dont la
+        # C14 `914_C14A-066A£_00401025`, dans le rayon de Jean Macé à 22:00:37 puis encore
+        # 41 relevés sous la même course en repartant) : le bus est allé au terminus s4,
+        # repart vers s1 toujours sous « aller » et ne passe à « retour » qu'1 km plus loin.
+        self.assertEqual(self.turns(
+            (5, "aller", along(2.5)), (6, "aller", along(3.0)), (7, "aller", along(2.5)),
+            (8, "aller", along(2.0)), (9, "retour", along(1.95)),
+        ), [])
+        # Le même véhicule, sans être allé au terminus : demi-tour.
+        self.assertEqual(self.turns(
+            (5, "aller", along(1.5)), (8, "aller", along(2.0)), (9, "retour", along(1.95)),
+        ), [("aller", "retour", along(2.0), along(1.95))])
+
     def test_modified_trips_are_measured_at_the_served_stops(self):
         records = [  # (minute, course, position) du bus 2522
             (0, "aller", along(0.0)), (1, "aller", along(0.0)), (2, "aller", along(0.5)),

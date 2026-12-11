@@ -292,14 +292,26 @@ def detect_turns(
     """Retournements d'un véhicule : (course quittée, course suivante, dernier point, premier point).
 
     `records` : relevés du véhicule (t en secondes, course, position), dans l'ordre chronologique.
+
+    Une course dont le véhicule est entré dans le rayon du terminus n'a pas fait demi-tour :
+    le flux garde parfois l'ancienne course pendant que le bus repart en sens inverse, et ne
+    change d'étiquette que loin du terminus (constat du 11/12/2026 : 22 faux trajets modifiés
+    sur 148 le 10/12, dont la C14 `…00401025`, 41 relevés sous la course après Jean Macé).
     """
+    reached: set[str] = set()  # courses dont ce véhicule a atteint le terminus
+    termini: dict[str, Point | None] = {}
     for (t0, left, p0), (t1, right, p1) in zip(records, records[1:]):
-        if left == right or t1 - t0 > TURN_MAX_GAP.total_seconds():
+        if left not in termini:
+            detailed = gtfs.get("trip_stop_times", {}).get(left)
+            termini[left] = coordinates.get(detailed[0][-1] if detailed else schedules[left].get("last_stop_id"))
+        terminus = termini[left]
+        if terminus and distance_m(terminus, p0) <= TERMINUS_RADIUS_M:
+            reached.add(left)
+        if left == right or t1 - t0 > TURN_MAX_GAP.total_seconds() or left in reached:
             continue
         a, b = schedules[left], schedules[right]
         if a.get("route_id") != b.get("route_id") or a.get("direction_id") == b.get("direction_id"):
             continue
-        terminus = coordinates.get(trip_stop_schedule(gtfs, a)[0][-1])
         start = coordinates.get(trip_stop_schedule(gtfs, b)[0][0])
         if (
             terminus and start
