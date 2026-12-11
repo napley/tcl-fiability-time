@@ -262,7 +262,7 @@ export default function HourlyGrid({
     if (removedDay && dayStats.length === 0) {
       return (
         <span className="day-offer" onClick={(event) => event.preventDefault()}>
-          <OfferBadge offer={removedDayOffer(removedDay)} tooltipsEnabled={tooltipsEnabled} />
+          <OfferBadge offer={removedDayOffer(removedDay)} serviceDate={date} tooltipsEnabled={tooltipsEnabled} />
         </span>
       );
     }
@@ -352,7 +352,7 @@ export default function HourlyGrid({
         {/* Offre réduite par un plan publié au dernier moment (grève) : « Offre −35 % », seule sur sa ligne. */}
         {dayOffer(dayStats).line ? (
           <span className="day-offer" onClick={(event) => event.preventDefault()}>
-            <OfferBadge offer={dayOffer(dayStats)} tooltipsEnabled={tooltipsEnabled} />
+            <OfferBadge offer={dayOffer(dayStats)} serviceDate={date} tooltipsEnabled={tooltipsEnabled} />
           </span>
         ) : null}
         {/* Toutes les alertes du jour ; les créneaux ne répètent pas celles de toute la journée. */}

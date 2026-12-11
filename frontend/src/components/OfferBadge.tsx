@@ -45,18 +45,28 @@ export function OfferDetail({ offer }: { offer: DayOffer }) {
   );
 }
 
+function shortDate(isoDate: string): string {
+  const serviceDate = new Date(`${isoDate.slice(0, 10)}T12:00:00`);
+  if (!Number.isFinite(serviceDate.getTime())) return isoDate;
+  return new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit' }).format(serviceDate);
+}
+
 /**
  * Offre réduite de la journée (plan de transport adapté publié au dernier moment) :
- * étiquette « Offre −32 % » sous la date, détail au survol ; rien si l'offre est normale.
+ * étiquette « Offre −32 % » sous la date ; au survol, même présentation que la pastille du
+ * jour (date, baisse, barre, chiffres). Rien si l'offre est normale.
  */
-export default function OfferBadge({ offer, tooltipsEnabled }: { offer: DayOffer; tooltipsEnabled: boolean }) {
-  if (!offer.line) {
+export default function OfferBadge({
+  offer, serviceDate, tooltipsEnabled,
+}: { offer: DayOffer; serviceDate: string; tooltipsEnabled: boolean }) {
+  const { line, network } = offer;
+  if (!line) {
     return null;
   }
   const label = offerLabel(offer);
   return (
     <HoverPopover
-      triggerClassName={`offer-badge${offer.line.removed ? ' is-removed' : ''}`}
+      triggerClassName={`offer-badge${line.removed ? ' is-removed' : ''}`}
       triggerLabel={`${label} ce jour-là, afficher le détail`}
       triggerContent={label}
       popoverClassName="offer-popover"
@@ -65,12 +75,35 @@ export default function OfferBadge({ offer, tooltipsEnabled }: { offer: DayOffer
     >
       <div className="hour-tooltip-heading">
         <div>
-          <span className="hour-tooltip-kicker">Offre prévue</span>
-          <strong>{offer.line.removed ? 'Ligne retirée ce jour-là' : 'Offre réduite ce jour-là'}</strong>
+          <span className="hour-tooltip-kicker">{line.removed ? 'Ligne retirée' : 'Offre réduite'}</span>
+          <strong>{shortDate(serviceDate)}</strong>
         </div>
-        <span className="offer-popover-change">{formatOfferChange(offer.line.change)}</span>
+        <span className="offer-popover-change">{formatOfferChange(line.change)}</span>
       </div>
-      <OfferDetail offer={offer} />
+      <div className="offer-bar" aria-hidden="true">
+        <span style={{ width: `${Math.round((line.planned / line.reference) * 100)}%` }} />
+      </div>
+      <div className="hour-tooltip-metrics">
+        <div className="hour-tooltip-metric">
+          <span>Prévues ce jour-là</span>
+          <strong>{numberFormat.format(line.planned)} courses</strong>
+          <span>horaire du {frenchDate(offer.gtfsFirstSeen)}</span>
+        </div>
+        <div className="hour-tooltip-metric">
+          <span>Prévues une semaine avant</span>
+          <strong>{numberFormat.format(line.reference)} courses</strong>
+          <span>horaire du {frenchDate(offer.referenceFirstSeen)}</span>
+        </div>
+      </div>
+      <p className="offer-popover-network">
+        {network
+          ? <>Tout le réseau : <strong>{formatOfferChange(network.change)}</strong> ({numberFormat.format(network.planned)} courses au lieu de {numberFormat.format(network.reference)})</>
+          : <>Reste du réseau : offre normale</>}
+      </p>
+      <span className="offer-note">
+        Plan de transport modifié au dernier moment (grève, perturbation).
+        {line.removed ? ' Aucune course de la ligne ce jour-là.' : ' La ponctualité porte sur les courses maintenues.'}
+      </span>
     </HoverPopover>
   );
 }

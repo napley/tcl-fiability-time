@@ -2509,18 +2509,58 @@ h1 {
 }
 
 .offer-popover {
-  display: grid;
-  gap: 6px;
+  width: min(300px, calc(100vw - 24px));
 }
 
-.offer-popover-change {
+.offer-popover .hour-tooltip-heading {
+  align-items: center;
+}
+
+/* Même présentation que le pourcentage de la pastille du jour (sélecteur aussi précis que
+   `.hour-tooltip-heading span`, qui l'emporterait sinon). */
+.offer-popover .hour-tooltip-heading .offer-popover-change {
   color: #3730a3;
-  font-weight: 700;
+  font-size: 1.35rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* Courses maintenues sur la largeur de la référence. */
+.offer-bar {
+  height: 6px;
+  margin: 10px 0 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e0e7ff;
+}
+
+.offer-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #4f46e5;
+}
+
+.offer-popover .hour-tooltip-metric > span:last-child {
+  color: #94a3b8;
+}
+
+.offer-popover-network {
+  margin: 8px 0 0;
+  color: #334155;
+  font-size: 0.68rem;
+}
+
+.offer-popover .offer-note {
+  display: block;
+  margin-top: 6px;
 }
 
 .offer-note {
   color: #64748b;
-  font-size: 0.67rem;
+  font-size: 0.62rem;
+  line-height: 1.35;
 }
 
 /* Bandeau des panneaux (jour, créneau) : toujours déplié. */
