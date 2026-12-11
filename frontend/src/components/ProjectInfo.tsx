@@ -6,6 +6,10 @@ import type { AboutResponse, ChangelogInline, CollectionGapCause } from '@/types
 
 const numberFormat = new Intl.NumberFormat('fr-FR');
 
+// Journées recalculées avec les calculs actuels : les précédentes gardent l'ancienne méthode
+// (journée de 03:01 à 03:00), faute de GTFS de novembre 2026 pour les recalculer (README).
+const FULL_CALCULATION_SINCE = '2026-12-01';
+
 function frenchDate(isoDate: string | null): string {
   if (!isoDate) {
     return '—';
@@ -62,6 +66,13 @@ function DataSection({ about }: { about: AboutResponse }) {
       <dd>
         {numberFormat.format(data.day_count)}, du {frenchDate(data.first_service_date)} au{' '}
         {frenchDate(data.last_service_date)} (la veille est calculée chaque matin vers 6h)
+        {data.first_service_date && data.first_service_date < FULL_CALCULATION_SINCE ? (
+          <>
+            . Calcul complet depuis le {frenchDate(FULL_CALCULATION_SINCE)} ; les journées précédentes suivent
+            l’ancienne méthode (journée de 03h01 à 03h00, sans les corrections de calcul de décembre), leurs
+            chiffres sont moins fiables
+          </>
+        ) : null}
       </dd>
       <dt>Courses suivies</dt>
       <dd>
