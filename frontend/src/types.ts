@@ -144,6 +144,16 @@ export interface DataStatus {
   reduced_offer_days: ReducedOfferDay[];
 }
 
+/** Journée où la ligne n'a aucune course prévue alors que l'horaire d'une semaine avant en prévoyait. */
+export interface RemovedLineDay {
+  service_date: string;
+  reference_trip_count: number;
+  gtfs_first_seen: string;
+  reference_first_seen: string;
+  network_planned_trip_count: number;
+  network_reference_trip_count: number;
+}
+
 export interface ReducedOfferDay {
   service_date: string;
   planned_trip_count: number;

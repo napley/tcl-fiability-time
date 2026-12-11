@@ -15,6 +15,7 @@ import {
 } from '@/lib/delays';
 import {
   addDays,
+  clampPeriod,
   COMPARE_PRESETS,
   daysBetween,
   MAX_PERIOD_DAYS,
@@ -22,7 +23,7 @@ import {
   minPeriodStart,
   parseCompareOffset,
 } from '@/lib/period';
-import type { HourlyStat, LineOption } from '@/types';
+import type { HourlyStat, LineOption, RemovedLineDay } from '@/types';
 
 const LEGEND_ORDER: DelayStatus[] = ['bleu', 'vert', 'orange', 'rouge', 'indisponible'];
 /** Libellés courts de la légende ; le libellé complet (STATUS_LABELS) s'affiche au survol. */
@@ -135,6 +136,9 @@ export default function Dashboard() {
   const [compareOffset, setCompareOffset] = useState(0);
   const [compareCustom, setCompareCustom] = useState(false);
   const [compareStats, setCompareStats] = useState<HourlyStat[] | null>(null);
+  // Journées où la ligne a été retirée (plan de transport adapté) : aucune statistique ce jour-là.
+  // Gardées avec leur requête : une autre ligne ou période ne réutilise pas l'ancienne réponse.
+  const [removedResponse, setRemovedResponse] = useState<{ key: string; days: RemovedLineDay[] }>({ key: '', days: [] });
   const [loadingCompare, setLoadingCompare] = useState(false);
   const [compareError, setCompareError] = useState('');
   const [loadingLines, setLoadingLines] = useState(true);
@@ -266,6 +270,36 @@ export default function Dashboard() {
   const comparing = Boolean(selectedLine) && compareOffset !== 0 && displayedFrom !== '';
   const compareFrom = comparing ? addDays(displayedFrom, compareOffset) : '';
   const compareTo = comparing ? addDays(displayedTo, compareOffset) : '';
+
+  // Période demandée (comme /api/stats), sinon à partir de la première date affichée : une
+  // journée retirée après la dernière date calculée de la ligne apparaît aussi.
+  const requestedPeriod = clampPeriod(dateFrom, dateTo);
+  const removedFrom = requestedPeriod.from || displayedFrom;
+  const removedTo = requestedPeriod.to;
+  const removedKey = selectedLine && removedFrom && !loadingStats
+    ? new URLSearchParams({ line: selectedLine, from: removedFrom, ...(removedTo ? { to: removedTo } : {}) }).toString()
+    : '';
+  const removedDays = removedKey && removedResponse.key === removedKey ? removedResponse.days : [];
+
+  useEffect(() => {
+    if (!removedKey) {
+      return;
+    }
+
+    const controller = new AbortController();
+    fetch(`/api/offer?${removedKey}`, { signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json() as RemovedLineDay[] | { error?: string };
+        setRemovedResponse({ key: removedKey, days: response.ok && Array.isArray(data) ? data : [] });
+      })
+      .catch(() => {
+        // Information secondaire : la grille reste affichée sans les journées retirées.
+        if (!controller.signal.aborted) {
+          setRemovedResponse({ key: removedKey, days: [] });
+        }
+      });
+    return () => controller.abort();
+  }, [removedKey]);
 
   useEffect(() => {
     if (!compareFrom || loadingStats) {
@@ -602,6 +636,7 @@ export default function Dashboard() {
         compareStats={visibleCompareStats}
         compareOffsetDays={comparing ? compareOffset : 0}
         compareLoading={loadingCompare}
+        removedDays={removedDays}
       />}
       {tripsPanel ? (
         <TripsPanel

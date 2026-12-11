@@ -12,7 +12,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Site
 
-- Badge **↓ −30 %** sur une journée dont l’offre de la ligne a été réduite au dernier moment, avec le détail et la baisse sur tout le réseau ; l’encart « Les données du projet » liste ces journées (README, « Frontend »).
+- Badge **↓ −30 %** sur une journée dont l’offre de la ligne a été réduite au dernier moment, avec le détail et la baisse sur tout le réseau ; une ligne entièrement retirée garde sa colonne, vide, marquée **↓ retirée** ; l’encart « Les données du projet » liste ces journées (README, « Frontend »).
 - Encart **« Les données du projet »**, replié sous la grille : journées calculées, courses suivies, part mesurée par GPS, disponibilité de la collecte sur 30 jours, version du site et derniers changements ; il signale que les journées de novembre suivent l’ancienne méthode de calcul (README, « Frontend »).
 - Nombre de **trajets modifiés** ↺ (bus retourné avant le terminus ou parti en cours de route) par heure et par journée, dans le détail d’une journée et le récapitulatif d’un créneau (README, « Frontend »).
 - Chiffres de la veille publiés vers 6h (9h auparavant), avec une seconde tentative à midi si le calcul du matin échoue (README, « Déploiement sur le serveur »).

@@ -6,13 +6,13 @@ import {
   STATUS_COLORS,
 } from '@/lib/delays';
 import { addDays } from '@/lib/period';
-import type { HourlyStat } from '@/types';
+import type { HourlyStat, RemovedLineDay } from '@/types';
 import AlertBadge, { alertKeys, collectAlerts } from './AlertBadge';
 import CollectionGapBadge from './CollectionGapBadge';
 import HoverPopover from './HoverPopover';
 import HourlyBar from './HourlyBar';
 import OfferBadge from './OfferBadge';
-import { dayOffer } from '@/lib/offer';
+import { dayOffer, removedDayOffer } from '@/lib/offer';
 import type { DayPanelTarget } from './DayPanel';
 import type { TripsPanelTarget } from './TripsPanel';
 
@@ -30,6 +30,11 @@ interface HourlyGridProps {
   compareStats?: HourlyStat[] | null;
   compareOffsetDays?: number;
   compareLoading?: boolean;
+  /**
+   * Journées sans statistique où la ligne a été retirée par un plan de transport adapté
+   * (`/api/offer`) : colonne vide avec le badge « ↓ retirée », au lieu d'une date absente.
+   */
+  removedDays?: RemovedLineDay[];
 }
 
 export interface DailySummary {
@@ -162,14 +167,20 @@ function buildDailySummaries(
 
 export default function HourlyGrid({
   stats, loading, tooltipsEnabled, onOpenTrips, onOpenDay,
-  compareStats = null, compareOffsetDays = 0, compareLoading = false,
+  compareStats = null, compareOffsetDays = 0, compareLoading = false, removedDays = [],
 }: HourlyGridProps) {
+  const removedByDate = new Map(removedDays.map((day) => [day.service_date, day]));
   // Plus récente d'abord : ordre des cartes sur mobile (liste verticale, la veille en haut).
-  const dates = [...new Set(stats.map((stat) => stat.service_date))].sort((a, b) => b.localeCompare(a));
+  const dates = [...new Set([...stats.map((stat) => stat.service_date), ...removedByDate.keys()])]
+    .sort((a, b) => b.localeCompare(a));
   // Colonnes sur ordinateur : ordre chronologique, dans le sens de lecture (plus récente à droite).
   const chronologicalDates = [...dates].reverse();
   const statsByDateAndHour = groupByDateAndHour(stats);
-  const dailySummaries = buildDailySummaries(stats, dates, statsByDateAndHour);
+  // Journées retirées (sans statistique) : pas de pastille ni de détail de la journée.
+  const dailySummaries = buildDailySummaries(
+    stats, dates.filter((date) => !removedByDate.has(date) || stats.some((stat) => stat.service_date === date)),
+    statsByDateAndHour,
+  );
   const dayAlertKeys = buildDayAlertKeys(dates, statsByDateAndHour);
 
   // Comparaison : date affichée → date décalée, mêmes calculs sur l'autre période.
@@ -246,8 +257,16 @@ export default function HourlyGrid({
   const renderDailySummary = (date: string, compared = false) => {
     const summary = (compared ? comparedSummaries : dailySummaries).get(date);
     const sourceStats = compared ? comparedStats : stats;
-    if (!summary) return null;
     const dayStats = sourceStats.filter((stat) => stat.service_date === date);
+    const removedDay = compared ? undefined : removedByDate.get(date);
+    if (removedDay && dayStats.length === 0) {
+      return (
+        <span className="day-offer" onClick={(event) => event.preventDefault()}>
+          <OfferBadge offer={removedDayOffer(removedDay)} tooltipsEnabled={tooltipsEnabled} />
+        </span>
+      );
+    }
+    if (!summary) return null;
 
     const dayDetail = summary.onTimePercentage === null
       ? 'Aucune arrivée estimée ce jour-là'
@@ -333,7 +352,7 @@ export default function HourlyGrid({
         {/* Offre réduite par un plan publié au dernier moment (grève) : badge ↓ −35 %. */}
         {dayOffer(dayStats).line ? (
           <span className="day-offer" onClick={(event) => event.preventDefault()}>
-            <OfferBadge stats={dayStats} tooltipsEnabled={tooltipsEnabled} />
+            <OfferBadge offer={dayOffer(dayStats)} tooltipsEnabled={tooltipsEnabled} />
           </span>
         ) : null}
         {/* Toutes les alertes du jour ; les créneaux ne répètent pas celles de toute la journée. */}
@@ -388,7 +407,7 @@ export default function HourlyGrid({
               {chronologicalDates.map((date) => (
                 <th scope="col" key={date}>
                   <div className="day-heading">
-                    {onOpenDay ? (
+                    {onOpenDay && dailySummaries.get(date) ? (
                       <button
                         type="button"
                         className="day-open"
@@ -429,7 +448,7 @@ export default function HourlyGrid({
               <time dateTime={date}>{formatServiceDate(date)}</time>
               <span className="mobile-day-summary">{renderDailySummary(date)}</span>
             </summary>
-            {onOpenDay ? (
+            {onOpenDay && dailySummaries.get(date) ? (
               <button type="button" className="day-open-mobile" onClick={() => openDay(date)}>
                 Détail de la journée
               </button>

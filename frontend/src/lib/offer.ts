@@ -1,4 +1,4 @@
-import type { HourlyStat } from '@/types';
+import type { HourlyStat, RemovedLineDay } from '@/types';
 
 /**
  * Offre réduite : moins de 90 % des courses prévues une semaine avant pour la même date
@@ -27,13 +27,26 @@ export function reducedOffer(planned: number | null, reference: number | null): 
   return { planned, reference, change: planned / reference - 1, removed: planned === 0 };
 }
 
-/** Offre réduite de la ligne pour une journée (valeurs identiques sur toutes les heures). */
-export function dayOffer(dayStats: HourlyStat[]): {
+/** Offre d'une journée pour une ligne, et celle du réseau, avec les dates des deux horaires. */
+export interface DayOffer {
   line: OfferChange | null;
   network: OfferChange | null;
   gtfsFirstSeen: string | null;
   referenceFirstSeen: string | null;
-} {
+}
+
+/** Journée sans statistique où la ligne a été retirée (`/api/offer`). */
+export function removedDayOffer(day: RemovedLineDay): DayOffer {
+  return {
+    line: reducedOffer(0, day.reference_trip_count),
+    network: reducedOffer(day.network_planned_trip_count, day.network_reference_trip_count),
+    gtfsFirstSeen: day.gtfs_first_seen,
+    referenceFirstSeen: day.reference_first_seen,
+  };
+}
+
+/** Offre réduite de la ligne pour une journée (valeurs identiques sur toutes les heures). */
+export function dayOffer(dayStats: HourlyStat[]): DayOffer {
   const stat = dayStats.find((item) => item.offer_planned_trip_count !== null && item.offer_planned_trip_count !== undefined);
   if (!stat) {
     return { line: null, network: null, gtfsFirstSeen: null, referenceFirstSeen: null };

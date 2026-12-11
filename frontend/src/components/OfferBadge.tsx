@@ -1,7 +1,6 @@
 'use client';
 
-import { dayOffer, formatOfferChange } from '@/lib/offer';
-import type { HourlyStat } from '@/types';
+import { formatOfferChange, type DayOffer } from '@/lib/offer';
 import HoverPopover from './HoverPopover';
 
 const numberFormat = new Intl.NumberFormat('fr-FR');
@@ -16,8 +15,7 @@ function frenchDate(isoDate: string | null): string {
  * Offre réduite de la journée (plan de transport adapté publié au dernier moment) : courses
  * prévues par l'horaire du jour face à celui publié une semaine avant ; rien sinon.
  */
-export default function OfferBadge({ stats, tooltipsEnabled }: { stats: HourlyStat[]; tooltipsEnabled: boolean }) {
-  const offer = dayOffer(stats);
+export default function OfferBadge({ offer, tooltipsEnabled }: { offer: DayOffer; tooltipsEnabled: boolean }) {
   if (!offer.line) {
     return null;
   }
@@ -50,8 +48,10 @@ export default function OfferBadge({ stats, tooltipsEnabled }: { stats: HourlySt
         </span>
       ) : null}
       <span className="offer-note">
-        Plan de transport modifié au dernier moment (grève, perturbation) : la ponctualité porte sur
-        les courses maintenues, les courses retirées n’apparaissent pas.
+        {line.removed
+          ? 'Plan de transport modifié au dernier moment (grève, perturbation) : aucune course de la ligne ce jour-là.'
+          : 'Plan de transport modifié au dernier moment (grève, perturbation) : la ponctualité porte sur '
+            + 'les courses maintenues, les courses retirées n’apparaissent pas.'}
       </span>
     </HoverPopover>
   );
