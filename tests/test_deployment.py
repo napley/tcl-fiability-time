@@ -110,6 +110,19 @@ class UnitTests(unittest.TestCase):
                     expected |= {"@PROJECT_DIR@", "@STATE_DIR@"}
                 self.assertEqual(paths, expected)
 
+    def test_services_wait_for_the_mounts_of_their_directories(self):
+        # Données sur un montage (pool de disques, NAS) : sans cette dépendance, un service
+        # lancé au démarrage avant le montage écrit dans le point de montage vide, et le
+        # montage masque ensuite ces fichiers.
+        for name in SERVICES:
+            with self.subTest(name):
+                paths = {
+                    path for value in unit_settings(name, ("[Unit]",)).get("RequiresMountsFor", [])
+                    for path in value.split()
+                }
+                expected = set() if name == NOTIFY_SERVICE else {"@PROJECT_DIR@", "@DATA_DIR@", "@VEHICLES_DIR@"}
+                self.assertEqual(paths, expected)
+
     def test_only_the_update_creates_group_writable_files(self):
         # Le dépôt est modifiable par le groupe tcl : git pull et npm sous tcl-update doivent
         # créer des fichiers que le compte d'exploitation peut modifier.

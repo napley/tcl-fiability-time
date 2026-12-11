@@ -2,6 +2,8 @@
 Description=Mise à jour du projet (make update) : pull et redémarrages
 After=network-online.target docker.service
 Wants=network-online.target
+# Dossiers sur un montage : attendre qu'il soit monté (sinon écriture dans le point de montage vide).
+RequiresMountsFor=@PROJECT_DIR@ @DATA_DIR@ @VEHICLES_DIR@
 # Échec : courriel à root (statut et fin du journal), voir tcl-notify-failure@.service.
 OnFailure=tcl-notify-failure@%n.service
 
