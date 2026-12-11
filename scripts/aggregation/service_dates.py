@@ -33,7 +33,7 @@ def calendar_service_date_for_passage(
     """Jour du calendrier GTFS le plus proche du passage, sans consulter le calendrier."""
     if departure_time_sec is None:
         return passage_time.date()
-    return _candidate_calendar_days(passage_time, departure_time_sec, arrival_time_sec)[0]
+    return _candidate_calendar_days(passage_time, departure_time_sec, arrival_time_sec)[0][0]
 
 
 def _service_runs_on(gtfs: dict, service_id: str, calendar_date: date) -> bool:
@@ -55,13 +55,23 @@ def calendar_service_date_for_trip(
     des 4, 5, 9, 10… du mois) annoncée le 09/12 à 06:30 est plus proche du 08/12 à 20:14,
     jour sans service : elle reste au 09/12. Si aucun des jours candidats n'est actif
     (calendrier absent ou incomplet), le plus proche est retenu.
+
+    Un passage à moins de `OBVIOUS_CALENDAR_DAY_MAX_SEC` de l'horaire du jour le plus proche
+    reste à ce jour, quoi qu'en dise le calendrier : les autres candidats sont alors à près
+    de 24 h. Le calendrier d'une version du GTFS ne vaut pas pour les jours suivants : PL1
+    `981_PL1B-003KB_00201007` (03:40), retirée les 05 et 06/12 dans le GTFS du 04/12 mais
+    annoncée le 05/12, était rattachée au 04/12 à 03:40 (191 passages écartés au recalcul
+    du 11/12/2026).
     """
     departure_time_sec = schedule.get("departure_time_sec") if schedule else None
     if departure_time_sec is None:
         return passage_time.date()
-    candidates = _candidate_calendar_days(
-        passage_time, departure_time_sec, schedule.get("arrival_time_sec")
+    arrival_time_sec = schedule.get("arrival_time_sec")
+    candidates, nearest_distance = _candidate_calendar_days(
+        passage_time, departure_time_sec, arrival_time_sec
     )
+    if nearest_distance <= OBVIOUS_CALENDAR_DAY_MAX_SEC:
+        return candidates[0]
     service_id = schedule.get("service_id")
     if gtfs and service_id and (gtfs.get("calendar") or gtfs.get("calendar_dates")):
         for candidate in candidates:
@@ -70,13 +80,20 @@ def calendar_service_date_for_trip(
     return candidates[0]
 
 
+# Écart au-delà duquel le calendrier départage les jours candidats (voir
+# calendar_service_date_for_trip) : bien plus qu'un retard ou une annonce anticipée
+# (flux d'environ 90 min), bien moins que les 18 h qui séparent alors le jour suivant.
+OBVIOUS_CALENDAR_DAY_MAX_SEC = 6 * 3600
+
+
 @lru_cache(maxsize=262_144)
 def _candidate_calendar_days(
     passage_time: datetime,
     departure_time_sec: int,
     arrival_time_sec: int | None = None,
-) -> tuple[date, date, date]:
-    """Veille, jour et lendemain possibles du calendrier GTFS, du plus proche au plus éloigné."""
+) -> tuple[tuple[date, date, date], float]:
+    """Veille, jour et lendemain possibles du calendrier GTFS, du plus proche au plus éloigné,
+    et l'écart en secondes entre le passage et la course prévue le plus proche (0 pendant la course)."""
     arrival_time_sec = (
         arrival_time_sec
         if isinstance(arrival_time_sec, int) and arrival_time_sec >= departure_time_sec
@@ -106,7 +123,7 @@ def _candidate_calendar_days(
             distance = 0
         ranked.append((distance, abs(passage_abs - scheduled_departure), candidate_day))
     ranked.sort()
-    return tuple(date.fromordinal(candidate_day) for *_, candidate_day in ranked)
+    return tuple(date.fromordinal(candidate_day) for *_, candidate_day in ranked), ranked[0][0]
 
 def service_date_for_datetime(passage_time: datetime) -> str:
     """Date de service sans horaire GTFS : date civile du passage."""

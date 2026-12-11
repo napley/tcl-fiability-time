@@ -6,6 +6,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Calculs
 
+- Une course de nuit annoncée à quelques heures de son horaire reste à ce jour-là même si la version du GTFS de la veille ne l’y prévoyait pas : la PL1 de la nuit du 04 au 05/12 était comptée la veille et ses passages écartés (README, « Journée de service »).
 - Un bus arrivé au terminus n’est plus compté comme « trajet modifié » quand le flux tarde à le rattacher à sa course suivante (environ 15 % des trajets modifiés des 09 et 10/12) ; son arrivée est mesurée au terminus (README, « Retards au départ et à l’arrivée »).
 
 ### Site

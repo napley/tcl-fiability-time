@@ -78,7 +78,9 @@ class TripMatchingTests(unittest.TestCase):
                     "T7,T7-6506M-T7,510_T7-6506M_00201010,Vaulx-en-Velin La Soie,,1,,,1,0\n"
                     "T4,T4-172AE-T4,550_T4A-172AE_02201005,Hôpital Feyzin Vénissieux,,0,,,1,0\n"
                     # Car 5001 : identifiant court, course circulant certains jours du mois.
-                    "5001,4_5_9_10_14_15_18_20_27-5001,420,VILLEFRANCHE/S - GARE ROUTIERE,420,0,,,1,0\n",
+                    "5001,4_5_9_10_14_15_18_20_27-5001,420,VILLEFRANCHE/S - GARE ROUTIERE,420,0,,,1,0\n"
+                    # Pleine Lune : nuit codée à l'heure réelle (03:40), sans « 27:40 ».
+                    "PL1,PL1B-003KB-PL1B,981_PL1B-003KB_00201007,Parilly Univ. Hippodrome,,1,,,1,0\n",
                 )
                 archive.writestr(
                     "stop_times.txt",
@@ -91,7 +93,9 @@ class TripMatchingTests(unittest.TestCase):
                     "550_T4A-172AE_02201005,18:20:00,18:20:00,32138,2\n"
                     "420,20:14:00,20:14:00,27995,1\n"
                     "420,20:15:00,20:15:00,27965,2\n"
-                    "420,20:23:00,20:23:00,27981,6\n",
+                    "420,20:23:00,20:23:00,27981,6\n"
+                    "981_PL1B-003KB_00201007,03:40:00,03:40:00,599,1,,0,0,,\n"
+                    "981_PL1B-003KB_00201007,04:13:00,04:13:00,50351,20,,0,0,,\n",
                 )
                 archive.writestr(
                     "routes.txt",
@@ -99,12 +103,13 @@ class TripMatchingTests(unittest.TestCase):
                     "route_url,route_color,route_text_color\n"
                     "T7,1,T7,Vaulx-en-Velin La Soie - Décines OL Vallée,REG,0,,,\n"
                     "T4,1,T4,Hôpital Feyzin Vénissieux - La Doua,REG,0,,,\n"
-                    "5001,1,231,Belleville - Villefranche-Sur-Saône,,3,,FDC300,000000\n",
+                    "5001,1,231,Belleville - Villefranche-Sur-Saône,,3,,FDC300,000000\n"
+                    "PL1,1,PL1,Pleine Lune 1,,3,,,\n",
                 )
                 archive.writestr(
                     "stops.txt",
                     "stop_id,stop_name\n47684,A\n47685,B\n39434,C\n32138,D\n"
-                    "27995,E\n27965,F\n27981,G\n",
+                    "27995,E\n27965,F\n27981,G\n599,H\n50351,I\n",
                 )
                 archive.writestr(
                     "calendar.txt",
@@ -116,7 +121,10 @@ class TripMatchingTests(unittest.TestCase):
                     + "".join(
                         f"4_5_9_10_14_15_18_20_27-5001,202612{day:02d},1\n"
                         for day in (4, 5, 9, 10, 14, 15, 18, 20, 27)
-                    ),
+                    )
+                    # GTFS publié le 04/12/2026 : PL1 retirée les 05 et 06/12, annoncée pourtant
+                    # le 05/12 à 03:40 par le flux.
+                    + "PL1B-003KB-PL1B,20261204,1\n",
                 )
             self.gtfs = load_gtfs(gtfs_dir=gtfs_dir)
 
@@ -186,6 +194,21 @@ class TripMatchingTests(unittest.TestCase):
         # Le 10/12 à 06:30 : la veille (09/12 à 20:14) circule et reste la plus proche.
         passage = {**self.CAR_5001_PASSAGE, "heurepassage": "2026-12-10 06:30:00"}
         self.assertEqual(service_date_for_observation(passage, self.gtfs, {}), "2026-12-09")
+
+    def test_passage_within_hours_of_the_schedule_stays_on_its_day(self):
+        # Passage réel du 05/12/2026, écarté au recalcul du 11/12 (191 passages) : calculé
+        # avec le GTFS du 04/12, qui ne fait circuler la course que le 04/12, il était
+        # rattaché au 04/12 à 03:40, 24 h avant, au lieu du 05/12 à 5 min près.
+        passage = {
+            "ligne": "PL1",
+            "coursetheorique": "981_PL1B-003KB_00201007",
+            "heurepassage": "2026-12-05 03:40:00",
+            "type": "T",
+            "delaipassage": "45 min",
+            "id": 599,
+            "last_update_fme": "2026-12-05 02:55:00",
+        }
+        self.assertEqual(service_date_for_observation(passage, self.gtfs, {}), "2026-12-05")
 
     def test_journey_uses_the_same_service_date_as_the_daily_split(self):
         journeys = aggregate_trip_journeys([self.CAR_5001_PASSAGE], self.gtfs)
