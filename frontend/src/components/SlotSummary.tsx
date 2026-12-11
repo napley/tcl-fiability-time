@@ -15,7 +15,7 @@ function DirectionName({ name }: { name: string }) {
 /**
  * Récapitulatif d'un terminus sur un créneau, sur deux lignes : le terminus, puis chaque
  * valeur précédée de son intitulé (écart médian à l'arrivée, courses suivies en temps réel
- * sur les courses prévues, annonces incohérentes écartées des calculs). Sert d'en-tête aux
+ * sur les courses prévues, trajets modifiés, annonces incohérentes écartées des calculs). Sert d'en-tête aux
  * groupes du tableau des courses (TripTable) et de récapitulatif seul pendant leur
  * chargement (SlotSummary).
  */
@@ -25,6 +25,7 @@ export function DirectionSummary({ name, stat }: { name: string; stat?: HourlySt
   }
   const planned = plannedTrips(stat);
   const suspects = Number(stat.suspect_trip_count) || 0;
+  const modified = Number(stat.modified_trip_count) || 0;
   return (
     <div className="slot-summary-row">
       <DirectionName name={name} />
@@ -48,6 +49,14 @@ export function DirectionSummary({ name, stat }: { name: string; stat?: HourlySt
               <span className="slot-summary-label">Suivies</span>
               <strong>{stat.estimated_trip_count} sur {planned}</strong>
             </span>
+            {modified > 0 ? (
+              <span
+                className="slot-summary-modified"
+                title="Demi-tour avant le terminus ou départ en cours de route, d’après la position du bus"
+              >
+                ↺ {modified} trajet{modified > 1 ? 's' : ''} modifié{modified > 1 ? 's' : ''}
+              </span>
+            ) : null}
             {suspects > 0 ? (
               <span className="slot-summary-suspect" title="Annonces incohérentes du flux, exclues des calculs">
                 ⚠ {suspects} annonce{suspects > 1 ? 's' : ''} écartée{suspects > 1 ? 's' : ''}

@@ -43,6 +43,8 @@ export interface HourlyStat {
   arrival_on_time_trip_count: number;
   /** Courses à l'annonce incohérente (avance de plus de 20 min), exclues des statistiques. */
   suspect_trip_count: number;
+  /** Trajets modifiés (demi-tour avant le terminus ou départ en cours de route, mesurés par GPS). */
+  modified_trip_count: number;
   arrival_status_color: DelayStatus;
   has_alert: boolean;
   alert_label: string;

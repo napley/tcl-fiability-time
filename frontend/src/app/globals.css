@@ -2262,6 +2262,13 @@ h1 {
   white-space: nowrap;
 }
 
+/* Même violet que le ↺ du tableau des courses (.trip-route-modified). */
+.slot-summary-modified {
+  color: #7c3aed;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 /* --- Détail d'une journée --- */
 .day-open {
   padding: 0;

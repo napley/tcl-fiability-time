@@ -78,6 +78,7 @@ export async function GET(request: Request) {
          duration_metrics.arrival_estimated_trip_count,
          duration_metrics.arrival_on_time_trip_count,
          duration_metrics.suspect_trip_count,
+         duration_metrics.modified_trip_count,
          stats.has_alert,
          stats.alert_label,
          COALESCE(alert_matches.alerts, '[]'::json) AS alerts,
@@ -103,6 +104,8 @@ export async function GET(request: Request) {
            count(journeys.end_delay_sec) FILTER (WHERE NOT journeys.is_suspect)::int
              AS arrival_estimated_trip_count,
            count(*) FILTER (WHERE journeys.is_suspect)::int AS suspect_trip_count,
+           -- Trajets modifiés (V2) : demi-tour avant le terminus ou départ en cours de route.
+           count(*) FILTER (WHERE journeys.route_modified)::int AS modified_trip_count,
            -- Arrivées estimées à l'heure : même seuil que la grille (ON_TIME_MAX_SEC).
            count(*) FILTER (WHERE abs(journeys.end_delay_sec) <= $5 AND NOT journeys.is_suspect)::int
              AS arrival_on_time_trip_count

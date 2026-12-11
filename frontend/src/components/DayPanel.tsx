@@ -30,6 +30,7 @@ interface HourRow {
   arrivalEstimated: number;
   onTime: number;
   suspects: number;
+  modified: number;
   hasGap: boolean;
 }
 
@@ -58,10 +59,12 @@ export default function DayPanel({ lineId, serviceDate, stats, summary, onClose 
       arrivalEstimated: hourStats.reduce((total, stat) => total + Number(stat.arrival_estimated_trip_count), 0),
       onTime: hourStats.reduce((total, stat) => total + Number(stat.arrival_on_time_trip_count), 0),
       suspects: hourStats.reduce((total, stat) => total + (Number(stat.suspect_trip_count) || 0), 0),
+      modified: hourStats.reduce((total, stat) => total + (Number(stat.modified_trip_count) || 0), 0),
       hasGap: hourStats.some((stat) => (stat.collection_gaps ?? []).length > 0),
     }));
   const planned = rows.reduce((total, row) => total + row.planned, 0);
   const fullyEstimated = rows.reduce((total, row) => total + row.fullyEstimated, 0);
+  const modified = rows.reduce((total, row) => total + row.modified, 0);
 
   return (
     <SidePanel
@@ -75,6 +78,7 @@ export default function DayPanel({ lineId, serviceDate, stats, summary, onClose 
           />
           {' '}{summary.onTimePercentage === null ? '—' : `${summary.onTimePercentage} %`} à l’heure
           {' '}· {fullyEstimated} / {planned} courses suivies (départ et arrivée connus)
+          {modified > 0 ? ` · ${modified} trajet${modified > 1 ? 's' : ''} modifié${modified > 1 ? 's' : ''}` : ''}
           {summary.isPartial ? ' · peu de données' : ''}
         </>
       )}
@@ -85,6 +89,8 @@ export default function DayPanel({ lineId, serviceDate, stats, summary, onClose 
         <p className="trips-panel-note">
           Une ligne par heure de départ : à l’heure = arrivée estimée à ±5 min, parmi les arrivées
           estimées. ⏸ heure touchée par une coupure de collecte (exclue du pourcentage du jour).
+          ↺ trajets modifiés : bus retourné avant le terminus ou parti en cours de route, d’après
+          sa position ; les usagers des arrêts non desservis n’ont pas eu leur bus.
           Cliquez une heure pour ses courses.
         </p>
       </details>
@@ -136,6 +142,14 @@ export default function DayPanel({ lineId, serviceDate, stats, summary, onClose 
                   <td>{percentage(row.onTime, row.arrivalEstimated)}</td>
                   <td className="day-table-flags">
                     {row.hasGap ? <span title="Coupure de collecte">{'⏸️'}</span> : null}
+                    {row.modified > 0 ? (
+                      <span
+                        className="slot-summary-modified"
+                        title="Trajets modifiés : demi-tour avant le terminus ou départ en cours de route"
+                      >
+                        ↺ {row.modified}
+                      </span>
+                    ) : null}
                     {row.suspects > 0 ? (
                       <span className="slot-summary-suspect" title="Annonces incohérentes, hors calculs">
                         ⚠ {row.suspects}

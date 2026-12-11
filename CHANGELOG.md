@@ -10,6 +10,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Site
 
+- Nombre de **trajets modifiés** ↺ (bus retourné avant le terminus ou parti en cours de route) par heure et par journée, dans le détail d’une journée et le récapitulatif d’un créneau (README, « Frontend »).
 - Chiffres de la veille publiés vers 6h (9h auparavant), avec une seconde tentative à midi si le calcul du matin échoue (README, « Déploiement sur le serveur »).
 
 ## 10/12/2026
