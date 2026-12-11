@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sauvegarde de la base PostgreSQL (make db-backup, timer tcl-db-backup à 09:30).
+# Sauvegarde de la base PostgreSQL (make db-backup, timer tcl-db-backup à 06:00).
 #
 # pg_dump au format personnalisé (-Fc, compressé) depuis le conteneur db, vérifié avec
 # pg_restore --list, écrit sur le disque puis renommé : une sauvegarde interrompue ne

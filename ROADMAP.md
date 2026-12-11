@@ -7,7 +7,7 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
 **V1 implémentée** :
 
 - **Collecte** 24 h/24 toutes les 2 minutes (systemd), écriture atomique des instantanés, archivage quotidien, marqueurs d’échec d’appel à l’API.
-- **Agrégation quotidienne** (`tcl-aggregate.timer`, 09h00) avec rattrapage des dates de service closes non importées, import PostgreSQL transactionnel par date de service.
+- **Agrégation quotidienne** (`tcl-aggregate.timer`, 05h30, relance à 12h00) avec rattrapage des dates de service closes non importées, import PostgreSQL transactionnel par date de service.
 - **GTFS versionné** : chaque date de service est calculée avec la version en vigueur ce jour-là.
 - **Calculs** : retards au départ et à l’arrivée = dernière estimation temps réel (`E`) près de chaque terminus − horaire GTFS du même arrêt (passages théoriques `T` écartés, disparition du flux non utilisée) ; durée complète et écart à la durée prévue par course.
 - **GTFS chargé en flux** : 320 Mo au lieu de 3,5 Go pour le GTFS TCL complet, horaires de tous les arrêts disponibles.

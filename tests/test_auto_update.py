@@ -35,7 +35,7 @@ REAL_CHECK_RUNS = {
          "conclusion": "success", "started_at": "2026-12-10T15:57:52Z", "app": {"slug": "github-actions"}},
     ],
 }
-# Hors du créneau 08:45-10:00 (heure de Paris).
+# Hors des créneaux 05:15-06:30 et 11:45-12:15 (heure de Paris).
 AFTERNOON = datetime(2026, 12, 11, 14, 0, tzinfo=timezone.utc)
 
 
@@ -97,11 +97,33 @@ class TagTests(unittest.TestCase):
         self.assertIsNone(github_repository("https://gitlab.com/proprietaire/tcl-fiability-time.git"))
 
     def test_quiet_window_in_paris_time(self):
-        # 08:45-10:00 à Paris = 07:45-09:00 UTC en hiver.
-        self.assertTrue(in_quiet_window(datetime(2026, 12, 11, 7, 45, tzinfo=timezone.utc)))
-        self.assertTrue(in_quiet_window(datetime(2026, 12, 11, 8, 59, tzinfo=timezone.utc)))
-        self.assertFalse(in_quiet_window(datetime(2026, 12, 11, 9, 0, tzinfo=timezone.utc)))
-        self.assertFalse(in_quiet_window(datetime(2026, 12, 11, 7, 44, tzinfo=timezone.utc)))
+        # 05:15-06:30 et 11:45-12:15 à Paris = 04:15-05:30 et 10:45-11:15 UTC en hiver.
+        self.assertTrue(in_quiet_window(datetime(2026, 12, 11, 4, 15, tzinfo=timezone.utc)))
+        self.assertTrue(in_quiet_window(datetime(2026, 12, 11, 5, 29, tzinfo=timezone.utc)))
+        self.assertFalse(in_quiet_window(datetime(2026, 12, 11, 5, 30, tzinfo=timezone.utc)))
+        self.assertFalse(in_quiet_window(datetime(2026, 12, 11, 4, 14, tzinfo=timezone.utc)))
+        self.assertTrue(in_quiet_window(datetime(2026, 12, 11, 10, 45, tzinfo=timezone.utc)))
+        self.assertFalse(in_quiet_window(datetime(2026, 12, 11, 11, 15, tzinfo=timezone.utc)))
+        # L'ancien créneau de 09:00 ne bloque plus.
+        self.assertFalse(in_quiet_window(datetime(2026, 12, 11, 8, 0, tzinfo=timezone.utc)))
+        # 05:15-06:30 à Paris = 03:15-04:30 UTC en été.
+        self.assertTrue(in_quiet_window(datetime(2026, 7, 1, 3, 15, tzinfo=timezone.utc)))
+        self.assertFalse(in_quiet_window(datetime(2026, 7, 1, 4, 30, tzinfo=timezone.utc)))
+
+    def test_quiet_windows_cover_the_aggregation_and_backup_timers(self):
+        """Chaque déclenchement de l'agrégation et de la sauvegarde tombe dans un créneau."""
+        from zoneinfo import ZoneInfo
+
+        deployment = Path(__file__).resolve().parent.parent / "deployment"
+        for timer in ("tcl-aggregate.timer", "tcl-db-backup.timer"):
+            schedules = [line.split()[-1] for line in (deployment / timer).read_text().splitlines()
+                         if line.startswith("OnCalendar=")]
+            self.assertTrue(schedules, timer)
+            for schedule in schedules:
+                hour, minute, _ = (int(part) for part in schedule.split(":"))
+                moment = datetime(2026, 12, 11, hour, minute, tzinfo=ZoneInfo("Europe/Paris"))
+                with self.subTest(timer=timer, schedule=schedule):
+                    self.assertTrue(in_quiet_window(moment))
 
 
 class CiStatusTests(unittest.TestCase):
@@ -201,7 +223,7 @@ class DecideTests(unittest.TestCase):
     def test_waits_for_running_calculation_and_quiet_window(self):
         self.publish()
         self.assertEqual(self.decide(busy=True).reason, "agrégation ou recalcul en cours")
-        morning = datetime(2026, 12, 11, 8, 0, tzinfo=timezone.utc)  # 09:00 à Paris
+        morning = datetime(2026, 12, 11, 4, 30, tzinfo=timezone.utc)  # 05:30 à Paris
         self.assertEqual(self.decide(now=morning).action, "wait")
 
 

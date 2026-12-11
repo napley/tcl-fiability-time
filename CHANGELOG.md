@@ -2,6 +2,12 @@
 
 Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres), **site** (affichage), **collecte** (données relevées) et **données** (constats sur le réseau ou les sources). Une ligne par changement ; le fonctionnement détaillé est dans le [README](README.md). Le serveur et le déploiement n’y figurent pas.
 
+## 11/12/2026
+
+### Site
+
+- Chiffres de la veille publiés vers 6h (9h auparavant), avec une seconde tentative à midi si le calcul du matin échoue (README, « Déploiement sur le serveur »).
+
 ## 10/12/2026
 
 ### Calculs

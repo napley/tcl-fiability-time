@@ -1,10 +1,13 @@
 [Unit]
-Description=Agrégation quotidienne TCL à 09h00 (après la fermeture de la veille)
+Description=Agrégation quotidienne TCL à 05h30, relance à 12h00 (après la fermeture de la veille)
 
 [Timer]
 # La date de service D (départs de 00:00 à 23:59) est close après l'arrivée de sa
-# dernière course plus 2 h 10 de marge, soit tôt le matin de D+1 : 09h00 laisse de la marge.
-OnCalendar=*-*-* 09:00:00
+# dernière course plus 2 h 10 de marge, soit vers 03h00-04h00 de D+1 : 05h30 laisse de la marge.
+# Le passage de 12h00 rattrape un échec passager (flux indisponible) ; si la veille est
+# déjà importée, le rattrapage ne refait rien.
+OnCalendar=*-*-* 05:30:00
+OnCalendar=*-*-* 12:00:00
 Persistent=true
 Unit=tcl-aggregate.service
 

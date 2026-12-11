@@ -177,7 +177,7 @@ sudo rm -f /etc/polkit-1/rules.d/50-tcl.rules
 
 Les fichiers appartenant à `tcl` restent utilisables par les anciennes unités en root : rien d’autre à défaire.
 
-**Critères d’acceptation** : plus aucun processus du projet en root (`ps -o user= -C python3`) ; collecteurs sans accès à Docker (`id` dans l’unité) ; collecte, agrégation de 9h, sauvegarde et recalcul fonctionnent un jour complet et après un redémarrage ; démarrage, arrêt, journaux et `pipeline-background` sans `sudo` ; README (déploiement, mise à jour, identifiants, journaux) à jour.
+**Critères d’acceptation** : plus aucun processus du projet en root (`ps -o user= -C python3`) ; collecteurs sans accès à Docker (`id` dans l’unité) ; collecte, agrégation du matin, sauvegarde et recalcul fonctionnent un jour complet et après un redémarrage ; démarrage, arrêt, journaux et `pipeline-background` sans `sudo` ; README (déploiement, mise à jour, identifiants, journaux) à jour.
 
 ### Étape 3 — Mise à jour automatique par tag
 
@@ -191,10 +191,10 @@ Les fichiers appartenant à `tcl` restent utilisables par les anciennes unités 
   2. tag sur `main` (`git merge-base --is-ancestor <tag> origin/main`), sinon refus ;
   3. CI réussie pour le commit du tag : API publique de GitHub (`/repos/<propriétaire>/<dépôt>/commits/<sha>/check-runs`, sans jeton, 60 requêtes par heure suffisent) ; propriétaire et dépôt déduits de `git remote get-url origin`, jamais écrits en dur ; CI en cours : nouvel essai au cycle suivant ; échec : refus ;
   4. **modification d’une unité, de la règle polkit ou d’`install.sh`** entre le commit déployé et le tag : refus, avec le message « mise à jour manuelle requise : sudo make install-units » dans le journal ; `run.sh` et le reste du dépôt sont appliqués ;
-  5. attendre si `tcl-aggregate` ou `tcl-pipeline` tourne, et ne rien faire entre 08:45 et 10:00 ;
+  5. attendre si `tcl-aggregate` ou `tcl-pipeline` tourne, et ne rien faire entre 05:15 et 06:30 ni entre 11:45 et 12:15 (entre 08:45 et 10:00 avant le 11/12/2026, agrégation alors à 09:00) ;
   6. `UPDATE_REF=<tag> deployment/update.sh` ; résultat (tag, commit, succès ou erreur) dans le journal et dans un petit fichier d’état lisible plus tard par la page d’état.
 - `tcl-auto-update.timer` et son service sont des unités système stables comme les autres, sous `tcl`, avec `SupplementaryGroups=docker` (reconstruction du frontend, migrations) ; installés par `install.sh`.
-- Tests : choix du tag (formes valides et invalides, ordre), refus d’un tag hors `main`, refus si une unité, la règle polkit ou `install.sh` change, application d’une modification de `run.sh`, refus si la CI a échoué, attente si la CI est en cours (réponse de l’API au format réel), créneau 08:45–10:00. Scripts en Bash testés depuis Python avec un dépôt Git temporaire et une API simulée, ou logique de décision écrite en Python (`scripts/auto_update.py`) pour la tester comme le reste.
+- Tests : choix du tag (formes valides et invalides, ordre), refus d’un tag hors `main`, refus si une unité, la règle polkit ou `install.sh` change, application d’une modification de `run.sh`, refus si la CI a échoué, attente si la CI est en cours (réponse de l’API au format réel), créneaux sans déploiement. Scripts en Bash testés depuis Python avec un dépôt Git temporaire et une API simulée, ou logique de décision écrite en Python (`scripts/auto_update.py`) pour la tester comme le reste.
 
 **Critères d’acceptation** : un tag poussé sur un commit dont la CI est passée est déployé en moins de 20 min ; un changement de réglage (par exemple un intervalle de collecte, dans `run.sh`) est appliqué sans `sudo` ; un tag sur un commit en échec, hors de `main` ou qui modifie une unité ne l’est pas et le journal dit pourquoi ; `make update` sous `tcl` reste possible à tout moment ; README (« Mise à jour ») décrit les deux chemins.
 

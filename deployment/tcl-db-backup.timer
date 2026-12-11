@@ -1,8 +1,8 @@
 [Unit]
-Description=Sauvegarde de la base TCL à 09h30 (après l'agrégation de 09h00)
+Description=Sauvegarde de la base TCL à 06h00 (après l'agrégation de 05h30)
 
 [Timer]
-OnCalendar=*-*-* 09:30:00
+OnCalendar=*-*-* 06:00:00
 Persistent=true
 Unit=tcl-db-backup.service
 

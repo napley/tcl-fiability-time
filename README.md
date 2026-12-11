@@ -66,8 +66,8 @@ flowchart LR
     subgraph HOTE["Serveur : services systemd (Python, .venv)"]
         COL["tcl-collect.service<br/>passages 120 s, alertes à chaque cycle"]
         COLV["tcl-collect-vehicles.service<br/>positions 30 s (essai)"]
-        AGR["tcl-aggregate.timer → .service<br/>09:00, agrégation et import"]
-        BAK["tcl-db-backup.timer → .service<br/>09:30, sauvegarde"]
+        AGR["tcl-aggregate.timer → .service<br/>05:30 (relance 12:00), agrégation et import"]
+        BAK["tcl-db-backup.timer → .service<br/>06:00, sauvegarde"]
         DATA[("TCL_DATA_DIR<br/>captures, alertes, .error,<br/>archives .tar.xz, gtfs/, backups/")]
         VEH[("TCL_VEHICLES_DIR<br/>positions .vm.json.xz, .vm.tar.xz")]
     end
@@ -97,9 +97,9 @@ flowchart LR
 | `frontend` | conteneur Next.js en mode développement, dossier `frontend/` monté | Grille, panneaux et routes `/api/*` ; lit la base par le réseau interne de Compose (`DB_HOST=db`) ; port 3000 ouvert sur le réseau |
 | Collecte | hôte, `tcl-collect.service` | Passages et alertes vers `TCL_DATA_DIR`, archive quotidienne |
 | Positions (essai) | hôte, `tcl-collect-vehicles.service` | Positions vers `TCL_VEHICLES_DIR`, hors de `TCL_DATA_DIR` |
-| Agrégation | hôte, `tcl-aggregate.timer` (09:00) | Lit les captures et le GTFS, calcule et importe dans `db` (rattrapage des dates manquées) |
+| Agrégation | hôte, `tcl-aggregate.timer` (05:30, relance à 12:00) | Lit les captures et le GTFS, calcule et importe dans `db` (rattrapage des dates manquées) |
 | Tracés (V4) | hôte, `tcl-shapes-archive.timer` (07:30) | Archive les tracés des lignes du WFS Grand Lyon dans `TCL_DATA_DIR/shapes/` quand ils changent |
-| Sauvegarde | hôte, `tcl-db-backup.timer` (09:30) | `pg_dump` de `db` vers `TCL_DATA_DIR/backups/postgres/` (14 dernières conservées) |
+| Sauvegarde | hôte, `tcl-db-backup.timer` (06:00) | `pg_dump` de `db` vers `TCL_DATA_DIR/backups/postgres/` (14 dernières conservées) |
 
 ## Arborescence
 
@@ -450,11 +450,11 @@ PostgreSQL 16 (`make up`, port `5432`, volume nommé). `postgres/init.sql` crée
 | `collection_gaps` | `gap_start_at, gap_end_at` | Coupures (UTC), durée et `cause` |
 
 - L’importeur lancé sur l’hôte se connecte à `localhost:5432` avec `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (environnement ou `.env`). Il ignore `DB_HOST` du `.env` (valeur `db` réservée à Compose) ; un `DB_HOST` exporté dans le shell est respecté.
-- PostgreSQL et le frontend ont `restart: unless-stopped` : ils repartent seuls après un redémarrage du serveur ou de Docker (sinon l’agrégation de 09h00 échoue avec « Connection refused »), sauf s’ils ont été arrêtés volontairement. Docker doit lui-même démarrer au boot (`sudo systemctl enable docker`) ; sous Podman, il faut `sudo systemctl enable podman-restart`.
+- PostgreSQL et le frontend ont `restart: unless-stopped` : ils repartent seuls après un redémarrage du serveur ou de Docker (sinon l’agrégation de 05h30 échoue avec « Connection refused »), sauf s’ils ont été arrêtés volontairement. Docker doit lui-même démarrer au boot (`sudo systemctl enable docker`) ; sous Podman, il faut `sudo systemctl enable podman-restart`.
 - `make down` arrête les conteneurs sans supprimer le volume ; n’utilisez `down -v` que pour effacer les données.
 - **Resynchronisation des alertes** : `make db-sync-alerts` (`aggregate_tcl_passages.py --sync-alerts`) relit tous les relevés d’alertes (fichiers et archives, sans décoder les captures ; ~4 min pour une semaine d’archives, à lancer dans `tmux` sur le serveur), y ajoute le flux actuel si des identifiants sont disponibles, et compare `service_alerts` au résultat : alertes absentes de la base, et alertes `alert_key` en base qu’aucun relevé ne justifie plus (règle de filtrage changée, comme les alertes `network` du 05/12/2026), avec leurs titres. Simple aperçu par défaut ; `make db-sync-alerts CONFIRM=oui` (`--apply`) met à jour ou ajoute les premières et supprime les secondes. Ne sont jamais supprimées : les anciennes alertes à identifiant numérique (hormis leurs doublons, comme à l’import) et celles terminées avant le premier relevé, que les relevés ne couvrent pas. Sans relevé trouvé, la commande s’arrête sans rien modifier. Les annotations des créneaux (`has_alert`, `alert_label`) ne changent qu’au recalcul des journées concernées.
 - **Migrations seules** : `make db-migrate` applique les migrations manquantes sans rien importer (lancé par `make update` quand le schéma change).
-- **Sauvegarde** : `make db-backup` (`deployment/db_backup.sh`) écrit un `pg_dump -Fc` vérifié (`pg_restore --list`) dans `TCL_DATA_DIR/backups/postgres/` (`BACKUP_DIR` pour un autre dossier) et garde les 14 plus récents (`BACKUP_KEEP`). Sur le serveur, le timer `tcl-db-backup.timer` la lance chaque jour à 09h30, après l’agrégation. Restauration, agrégation et recalcul arrêtés : `make db-restore BACKUP_FILE=…/tclfiability-AAAAMMJJ-HHMMSS.dump CONFIRM=oui` (remplace toute la base). La base se recalcule depuis les archives : ces sauvegardes évitent des heures de recalcul, mais seule une copie du dossier des données (archives, GTFS) protège ce qui est irremplaçable.
+- **Sauvegarde** : `make db-backup` (`deployment/db_backup.sh`) écrit un `pg_dump -Fc` vérifié (`pg_restore --list`) dans `TCL_DATA_DIR/backups/postgres/` (`BACKUP_DIR` pour un autre dossier) et garde les 14 plus récents (`BACKUP_KEEP`). Sur le serveur, le timer `tcl-db-backup.timer` la lance chaque jour à 06h00, après l’agrégation. Restauration, agrégation et recalcul arrêtés : `make db-restore BACKUP_FILE=…/tclfiability-AAAAMMJJ-HHMMSS.dump CONFIRM=oui` (remplace toute la base). La base se recalcule depuis les archives : ces sauvegardes évitent des heures de recalcul, mais seule une copie du dossier des données (archives, GTFS) protège ce qui est irremplaçable.
 
 ## Frontend
 
@@ -497,15 +497,15 @@ Les services tournent sous l’**utilisateur système `tcl`** (jamais en root), 
 | `tcl-collect.service` | Collecte 24 h/24 ; relance après 10 s en cas d’échec, sauf identifiants refusés pendant 30 min (code 78) |
 | `tcl-collect-vehicles.service` | Collecte d’essai des positions des véhicules toutes les 30 s, dans `TCL_VEHICLES_DIR` (voir « Positions des véhicules ») ; mêmes règles de relance |
 | `tcl-aggregate.service` | `aggregate_tcl_passages.py --daily-import --catch-up --vehicles-dir …` (oneshot, `Nice=10`, E/S en priorité basse) |
-| `tcl-aggregate.timer` | Chaque jour à **09h00** (heure du serveur, à régler sur Europe/Paris), `Persistent=true` |
+| `tcl-aggregate.timer` | Chaque jour à **05h30**, relance à **12h00** (heure du serveur, à régler sur Europe/Paris), `Persistent=true` |
 | `tcl-pipeline.service` | Recalcul demandé par `make pipeline-background` (voir « Agrégation et import ») |
 | `tcl-shapes-archive.service` / `.timer` | `make shapes-archive` chaque jour à **07h30** (± 15 min, `Persistent=true`), vers `TCL_DATA_DIR/shapes/` |
-| `tcl-db-backup.service` / `.timer` | `make db-backup` chaque jour à **09h30** (`Persistent=true`), vers `TCL_DATA_DIR/backups/postgres/` |
+| `tcl-db-backup.service` / `.timer` | `make db-backup` chaque jour à **06h00** (`Persistent=true`), vers `TCL_DATA_DIR/backups/postgres/` |
 | `tcl-update.service` | `make update` (voir « Mise à jour ») |
 | `tcl-auto-update.service` / `.timer` | Toutes les 15 min : déploie le dernier tag `vAAAA.MM.JJ` si la CI est passée (voir « Déploiement automatique par tag ») |
 | `tcl-notify-failure@.service` | Alerte par courriel : déclenchée par `OnFailure=` de chaque service quand il échoue (voir « Alertes d’échec ») |
 
-À 09h00, la veille est close (dernière arrivée GTFS + 2 h 10). Si le serveur était éteint, le timer se déclenche au démarrage et le rattrapage traite toutes les dates manquées.
+À 05h30, la veille est close (dernière arrivée GTFS + 2 h 10, soit vers 03h00-04h00). Le passage de 12h00 rattrape un échec passager (flux indisponible, base arrêtée) ; si la veille est déjà importée, il ne refait rien. Si le serveur était éteint, le timer se déclenche au démarrage et le rattrapage traite toutes les dates manquées.
 
 **Protections** de chaque unité : `User=tcl`, `NoNewPrivileges`, `PrivateTmp`, `PrivateDevices`, `ProtectSystem=strict` (écriture seulement dans les dossiers des données et des positions ; fichiers temporaires de l’agrégation et du recalcul dans `/var/cache/tcl-aggregate` et `/var/cache/tcl-pipeline`, créés par systemd ; le dépôt et `/var/lib/tcl` pour la mise à jour seulement : `/var/lib/tcl` est le dossier personnel des deux services qui ont Docker, aucun service exposé à Internet ne peut y déposer un fichier), `ProtectHome` (`read-only` si le dépôt ou les données sont sous `/home`), noyau et cgroups protégés. **Docker équivaut à root** : seules la sauvegarde et la mise à jour reçoivent le groupe `docker` (`SupplementaryGroups=docker`) ; les collecteurs, qui lisent des données venues d’Internet, et l’agrégation n’y ont pas accès.
 
@@ -572,7 +572,7 @@ git tag v2026.12.11 && git push origin v2026.12.11    # deuxième déploiement d
 | Dépôt du serveur sur `main`, tag sur `origin/main`, avance rapide possible, CI GitHub réussie pour son commit (API publique, sans jeton ; dernière exécution de chaque contrôle) | **déployé** : `UPDATE_REF=<tag> deployment/update.sh` avance `main` jusqu’au tag (pas au-delà), puis mêmes actions que `make update` |
 | Unité, règle polkit, `install.sh` ou `paths.sh` modifiés | **refusé** : « mise à jour manuelle requise » (relire, `make update`, puis `sudo make install-units`) ; `run.sh` et le reste sont appliqués normalement |
 | Tag hors de `main`, CI en échec, historique local divergent | **refusé** |
-| CI en cours ou pas encore lancée, agrégation ou recalcul en cours, créneau 08:45–10:00 | **en attente**, nouvel essai au cycle suivant |
+| CI en cours ou pas encore lancée, agrégation ou recalcul en cours, créneaux 05:15–06:30 et 11:45–12:15 | **en attente**, nouvel essai au cycle suivant |
 
 Un courriel à `root` (voir « Alertes d’échec ») annonce chaque déploiement réussi ou en échec, avec la sortie de `update.sh`, chaque refus, et une attente de plus de 2 h ; une seule fois par tag et par résultat. Un tag refusé ou en échec n’est pas retenté : corriger, puis pousser un nouveau tag (ou `make update`). Résultat du dernier passage dans `/var/lib/tcl/auto-update.json` ; journal : `journalctl -u tcl-auto-update`. Vérification immédiate, sans attendre le timer : `systemctl start tcl-auto-update.service`. Les tags `v*` ne peuvent être ni déplacés ni supprimés (règles du dépôt GitHub, plan de déploiement, principe 6).
 

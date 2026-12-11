@@ -10,7 +10,8 @@ deployment/update.sh` si :
 - aucune unité, ni la règle polkit, ni install.sh ou paths.sh ne changent (root : refus,
   « sudo make install-units ») ;
 - la CI GitHub a réussi pour son commit (API publique, sans jeton) ;
-- ni l'agrégation ni un recalcul ne tournent, et il n'est pas entre 08:45 et 10:00.
+- ni l'agrégation ni un recalcul ne tournent, et il n'est ni entre 05:15 et 06:30, ni entre
+  11:45 et 12:15.
 
 Courriel à root (relais du serveur, /etc/aliases) pour un déploiement réussi, un échec,
 un refus, ou une attente de plus de 2 h ; une seule fois par tag et par résultat. Un tag
@@ -42,8 +43,9 @@ PARIS = ZoneInfo("Europe/Paris")
 TAG_PATTERN = re.compile(r"v(\d{4})\.(\d{2})\.(\d{2})(?:\.([1-9]\d*))?")
 # Fichiers appliqués seulement par root (sudo make install-units), comme dans update.sh.
 MANUAL_PATHS = re.compile(r"deployment/(.*\.(service|timer)|tcl\.rules|install\.sh|paths\.sh)")
-# Agrégation de 09:00 puis sauvegarde de 09:30 : pas de redémarrage pendant ce créneau.
-QUIET_START, QUIET_END = time(8, 45), time(10, 0)
+# Agrégation de 05:30 puis sauvegarde de 06:00, relance de l'agrégation à 12:00 :
+# pas de redémarrage pendant ces créneaux (heure de Paris).
+QUIET_WINDOWS = ((time(5, 15), time(6, 30)), (time(11, 45), time(12, 15)))
 BUSY_UNITS = ("tcl-aggregate.service", "tcl-pipeline.service")
 STUCK_AFTER = timedelta(hours=2)
 CI_SUCCESS = {"success", "neutral", "skipped"}
@@ -108,7 +110,7 @@ def fetch_check_runs(owner: str, repository: str, sha: str) -> dict:
 
 def in_quiet_window(now: datetime) -> bool:
     local = now.astimezone(PARIS).time()
-    return QUIET_START <= local < QUIET_END
+    return any(start <= local < end for start, end in QUIET_WINDOWS)
 
 
 def unit_busy(unit: str) -> bool:
@@ -186,7 +188,7 @@ def decide(
     if busy():
         return Decision("wait", tag, sha, "agrégation ou recalcul en cours", changed)
     if in_quiet_window(now):
-        return Decision("wait", tag, sha, "créneau 08:45-10:00 (agrégation et sauvegarde)", changed)
+        return Decision("wait", tag, sha, "créneau 05:15-06:30 ou 11:45-12:15 (agrégation et sauvegarde)", changed)
     return Decision("deploy", tag, sha, "", changed)
 
 
