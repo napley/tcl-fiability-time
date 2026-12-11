@@ -6,11 +6,13 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Calculs
 
+- **Offre réduite** : les courses prévues de chaque ligne sont comparées à celles que l’horaire publié une semaine avant prévoyait pour la même date ; un plan de transport adapté publié au dernier moment (grève du 08/12 : −35 % sur le réseau, 159 lignes retirées) ressort ainsi (README, « GTFS et versions »).
 - Une course de nuit annoncée à quelques heures de son horaire reste à ce jour-là même si la version du GTFS de la veille ne l’y prévoyait pas : la PL1 de la nuit du 04 au 05/12 était comptée la veille et ses passages écartés (README, « Journée de service »).
 - Un bus arrivé au terminus n’est plus compté comme « trajet modifié » quand le flux tarde à le rattacher à sa course suivante (environ 15 % des trajets modifiés des 09 et 10/12) ; son arrivée est mesurée au terminus (README, « Retards au départ et à l’arrivée »).
 
 ### Site
 
+- Badge **↓ −30 %** sur une journée dont l’offre de la ligne a été réduite au dernier moment, avec le détail et la baisse sur tout le réseau ; l’encart « Les données du projet » liste ces journées (README, « Frontend »).
 - Encart **« Les données du projet »**, replié sous la grille : journées calculées, courses suivies, part mesurée par GPS, disponibilité de la collecte sur 30 jours, version du site et derniers changements ; il signale que les journées de novembre suivent l’ancienne méthode de calcul (README, « Frontend »).
 - Nombre de **trajets modifiés** ↺ (bus retourné avant le terminus ou parti en cours de route) par heure et par journée, dans le détail d’une journée et le récapitulatif d’un créneau (README, « Frontend »).
 - Chiffres de la veille publiés vers 6h (9h auparavant), avec une seconde tentative à midi si le calcul du matin échoue (README, « Déploiement sur le serveur »).

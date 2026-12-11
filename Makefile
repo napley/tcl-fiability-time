@@ -14,7 +14,7 @@ DIAGNOSE_ARGS ?=
 COMPARE_ARGS ?=
 DIAGNOSE_SHAPES_ARGS ?=
 
-.PHONY: help install update update-here install-units collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives gtfs-list gtfs-refresh gtfs-add diagnose compare-positions shapes-archive diagnose-shapes test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up site-info down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
+.PHONY: help install update update-here install-units collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives planned-offer gtfs-list gtfs-refresh gtfs-add diagnose compare-positions shapes-archive diagnose-shapes test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up site-info down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
 
 help:
 	@printf '%s\n' \
@@ -33,6 +33,7 @@ help:
 	  '  recompress-archives Convert legacy .tar.gz daily archives to .tar.xz (RECOMPRESS_ARGS="--dry-run")' \
 	  '  recompress-vehicle-archives Convert legacy .vm.tar vehicle archives to .vm.tar.xz (RECOMPRESS_ARGS="--dry-run")' \
 	  '  gtfs-list           List archived GTFS versions and their validity periods' \
+	  '  planned-offer       Planned trips vs the GTFS of a week before (PLANNED_OFFER_ARGS="--service-date-from … --service-date-to …")' \
 	  '  gtfs-refresh        Download the published GTFS and archive it if it changed (.env or /etc/tcl-collect/credentials)' \
 	  '  gtfs-add            Archive a past GTFS (GTFS_FILE=path.zip GTFS_FIRST_SEEN=YYYY-MM-DD)' \
 	  '  diagnose            Check feed hypotheses at trip endpoints (default: yesterday UTC; DIAGNOSE_ARGS="--date-from YYYY-MM-DD ...")' \
@@ -144,6 +145,11 @@ recompress-vehicle-archives:
 
 gtfs-list:
 	$(PYTHON) scripts/gtfs_versions.py list
+
+# Offre prévue face à la version du GTFS d'une semaine avant, sans relancer le pipeline :
+# PLANNED_OFFER_ARGS="--service-date-from 2026-12-01 --service-date-to 2026-12-10" (--dry-run : sans écrire).
+planned-offer:
+	$(PYTHON) scripts/planned_offer.py $(PLANNED_OFFER_ARGS)
 
 diagnose:
 	$(PYTHON) scripts/diagnose_journeys.py $(DIAGNOSE_ARGS)

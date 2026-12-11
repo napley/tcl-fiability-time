@@ -11,6 +11,8 @@ import AlertBadge, { alertKeys, collectAlerts } from './AlertBadge';
 import CollectionGapBadge from './CollectionGapBadge';
 import HoverPopover from './HoverPopover';
 import HourlyBar from './HourlyBar';
+import OfferBadge from './OfferBadge';
+import { dayOffer } from '@/lib/offer';
 import type { DayPanelTarget } from './DayPanel';
 import type { TripsPanelTarget } from './TripsPanel';
 
@@ -326,6 +328,12 @@ export default function HourlyGrid({
           // preventDefault : sur mobile, le clic ne replie pas la journée (<summary>).
           <span className="day-collection-gap" onClick={(event) => event.preventDefault()}>
             <CollectionGapBadge stats={dayStats} tooltipsEnabled={tooltipsEnabled} />
+          </span>
+        ) : null}
+        {/* Offre réduite par un plan publié au dernier moment (grève) : badge ↓ −35 %. */}
+        {dayOffer(dayStats).line ? (
+          <span className="day-offer" onClick={(event) => event.preventDefault()}>
+            <OfferBadge stats={dayStats} tooltipsEnabled={tooltipsEnabled} />
           </span>
         ) : null}
         {/* Toutes les alertes du jour ; les créneaux ne répètent pas celles de toute la journée. */}

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { causeLabel } from '@/lib/collectionGaps';
+import { formatOfferChange } from '@/lib/offer';
 import type { AboutResponse, ChangelogInline, CollectionGapCause } from '@/types';
 
 const numberFormat = new Intl.NumberFormat('fr-FR');
@@ -90,6 +91,25 @@ function DataSection({ about }: { about: AboutResponse }) {
           <dd>
             {percent(data.gps_departure_share)} des départs et {percent(data.gps_arrival_share)} des arrivées
             connus, sur les 7 dernières journées ; les autres sont estimés par TCL
+          </dd>
+        </>
+      ) : null}
+      {data.reduced_offer_days.length > 0 ? (
+        <>
+          <dt>Journées à offre réduite</dt>
+          <dd>
+            Plan de transport publié au dernier moment (grève, perturbation), comparé à l’horaire
+            publié une semaine avant :
+            <ul>
+              {data.reduced_offer_days.map((day) => (
+                <li key={day.service_date}>
+                  {frenchDate(day.service_date)} : {numberFormat.format(day.planned_trip_count)} courses
+                  au lieu de {numberFormat.format(day.reference_trip_count)}
+                  {' '}({formatOfferChange(day.planned_trip_count / day.reference_trip_count - 1)})
+                  {day.removed_line_count > 0 ? `, ${day.removed_line_count} lignes retirées` : ''}
+                </li>
+              ))}
+            </ul>
           </dd>
         </>
       ) : null}

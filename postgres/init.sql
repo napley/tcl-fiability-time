@@ -94,3 +94,17 @@ CREATE TABLE IF NOT EXISTS collection_gaps (
     PRIMARY KEY (gap_start_at, gap_end_at),
     CHECK (gap_end_at > gap_start_at)
 );
+
+CREATE TABLE IF NOT EXISTS planned_offer (
+    service_date DATE NOT NULL,
+    line_id TEXT NOT NULL CHECK (btrim(line_id) <> ''),
+    -- Courses prévues ce jour-là par la version du GTFS du calcul, et par la version en
+    -- vigueur une semaine avant (référence, NULL sans version assez ancienne) :
+    -- scripts/planned_offer.py
+    planned_trip_count INTEGER NOT NULL CHECK (planned_trip_count >= 0),
+    reference_trip_count INTEGER CHECK (reference_trip_count >= 0),
+    gtfs_first_seen DATE NOT NULL,
+    reference_first_seen DATE,
+    PRIMARY KEY (service_date, line_id),
+    CHECK ((reference_trip_count IS NULL) = (reference_first_seen IS NULL))
+);

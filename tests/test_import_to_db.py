@@ -10,6 +10,9 @@ from scripts.import_to_db import (
     ALERT_UPSERT,
     COLLECTION_GAP_UPSERT,
     LEGACY_ALERT_DELETE,
+    PLANNED_OFFER_CREATE,
+    PLANNED_OFFER_DELETE,
+    PLANNED_OFFER_INSERT,
     SERVICE_ALERT_MESSAGE_MIGRATION,
     TRIP_JOURNEY_DELAY_SOURCE_MIGRATION,
     SCHEMA_STATE_QUERY,
@@ -17,6 +20,7 @@ from scripts.import_to_db import (
     database_config,
     ensure_schema,
     import_collection_gaps,
+    import_planned_offer,
     sync_service_alerts,
     import_rows,
     pending_schema_migrations,
@@ -46,6 +50,7 @@ COMPLETE_SCHEMA_STATE = [
     ("column", "collection_gaps.cause"),
     ("column", "service_alerts.alert_id"),
     ("column", "service_alerts.message"),
+    ("column", "planned_offer.service_date"),
     ("index", "idx_trip_journeys_lookup"),
     (
         "constraint",
@@ -587,6 +592,25 @@ class SchemaMigrationTests(unittest.TestCase):
                  if not (row[0] == "column" and row[1].split(".")[-1] in v2_columns)]
         self.assertEqual(pending_schema_migrations(state), [TRIP_JOURNEY_DELAY_SOURCE_MIGRATION])
         self.assertEqual(pending_schema_migrations(COMPLETE_SCHEMA_STATE), [])
+
+    def test_planned_offer_table_is_created_once(self):
+        state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "planned_offer.service_date")]
+        self.assertEqual(pending_schema_migrations(state), [PLANNED_OFFER_CREATE])
+
+    def test_planned_offer_replaces_the_rows_of_its_dates(self):
+        database = FakeDatabase()
+        rows = [{
+            "service_date": "2026-12-08", "line_id": "C13", "planned_trip_count": 243,
+            "reference_trip_count": 348, "gtfs_first_seen": "2026-12-08", "reference_first_seen": "2026-12-01",
+        }]
+        with patch.dict("sys.modules", {"psycopg": database.driver}):
+            import_planned_offer(rows, [date(2026, 12, 8), date(2026, 12, 9)], {})
+
+        queries = [query for query, _ in database.statements]
+        delete = queries.index(PLANNED_OFFER_DELETE)
+        self.assertEqual(database.statements[delete][1], (["2026-12-08", "2026-12-09"],))
+        self.assertGreater(queries.index(PLANNED_OFFER_INSERT), delete)
+        self.assertEqual(database.statements[queries.index(PLANNED_OFFER_INSERT)][1], rows)
 
     def test_alert_message_is_imported_and_optional_in_old_exports(self):
         document = sample_document()

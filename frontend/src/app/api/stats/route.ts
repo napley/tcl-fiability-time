@@ -64,6 +64,14 @@ export async function GET(request: Request) {
            AND ($3::date IS NULL OR service_date <= $3::date)
          ORDER BY service_date DESC
          LIMIT CASE WHEN $2::date IS NULL AND $3::date IS NULL THEN $4::int ELSE NULL END
+       ), network_offer AS (
+         -- Offre prévue de tout le réseau (scripts/planned_offer.py), pour situer celle de la ligne.
+         SELECT offer.service_date,
+                sum(offer.planned_trip_count)::int AS planned_trip_count,
+                sum(offer.reference_trip_count)::int AS reference_trip_count
+         FROM planned_offer AS offer
+         INNER JOIN selected_dates USING (service_date)
+         GROUP BY offer.service_date
        )
        SELECT
          stats.service_date,
@@ -82,9 +90,18 @@ export async function GET(request: Request) {
          stats.has_alert,
          stats.alert_label,
          COALESCE(alert_matches.alerts, '[]'::json) AS alerts,
-         COALESCE(collection_gap_matches.gaps, '[]'::json) AS collection_gaps
+         COALESCE(collection_gap_matches.gaps, '[]'::json) AS collection_gaps,
+         line_offer.planned_trip_count AS offer_planned_trip_count,
+         line_offer.reference_trip_count AS offer_reference_trip_count,
+         to_char(line_offer.gtfs_first_seen, 'YYYY-MM-DD') AS offer_gtfs_first_seen,
+         to_char(line_offer.reference_first_seen, 'YYYY-MM-DD') AS offer_reference_first_seen,
+         network_offer.planned_trip_count AS network_planned_trip_count,
+         network_offer.reference_trip_count AS network_reference_trip_count
        FROM hourly_line_stats AS stats
        INNER JOIN selected_dates USING (service_date)
+       LEFT JOIN planned_offer AS line_offer
+         ON line_offer.service_date = stats.service_date AND line_offer.line_id = stats.line_id
+       LEFT JOIN network_offer ON network_offer.service_date = stats.service_date
        -- Créneau horaire : date de service (jour civil) + heure de départ, heure de Paris.
        CROSS JOIN LATERAL (
          SELECT stats.service_date::timestamp + (stats.hour_slot * INTERVAL '1 hour') AS hour_start

@@ -3,7 +3,8 @@ import path from 'node:path';
 import { NextResponse } from 'next/server';
 import { parseChangelog, REPOSITORY_URL } from '@/lib/changelog';
 import { pool } from '@/lib/db';
-import type { AboutResponse, CollectionGapCause, DataStatus, DeployedVersion } from '@/types';
+import { REDUCED_OFFER_MAX_SHARE } from '@/lib/offer';
+import type { AboutResponse, CollectionGapCause, DataStatus, DeployedVersion, ReducedOfferDay } from '@/types';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -16,6 +17,7 @@ const CACHE_MS = 5 * 60 * 1000;
 const CHANGELOG_DAYS = 3;
 const AVAILABILITY_MAX_DAYS = 30;
 const GPS_SHARE_DAYS = 7;
+const REDUCED_OFFER_DAYS = 10;
 
 let cache: { at: number; body: AboutResponse } | null = null;
 
@@ -111,6 +113,21 @@ async function readDataStatus(): Promise<DataStatus> {
       }
     }
   }
+  // Journées à offre réduite sur tout le réseau (scripts/planned_offer.py, même seuil que la grille).
+  const reduced = await pool.query<ReducedOfferDay>(
+    `SELECT to_char(service_date, 'YYYY-MM-DD') AS service_date,
+            sum(planned_trip_count)::int AS planned_trip_count,
+            sum(reference_trip_count)::int AS reference_trip_count,
+            count(*) FILTER (WHERE planned_trip_count = 0 AND reference_trip_count > 0)::int AS removed_line_count
+     FROM planned_offer
+     WHERE reference_trip_count IS NOT NULL
+     GROUP BY service_date
+     HAVING sum(planned_trip_count) < $1::float * sum(reference_trip_count)
+     ORDER BY service_date DESC
+     LIMIT $2`,
+    [REDUCED_OFFER_MAX_SHARE, REDUCED_OFFER_DAYS],
+  );
+
   const windowSeconds = availabilityDays * 24 * 3600;
   const totalGapSeconds = Object.values(gapSeconds).reduce((sum, value) => sum + value, 0);
 
@@ -126,6 +143,7 @@ async function readDataStatus(): Promise<DataStatus> {
     availability_days: availabilityDays,
     gap_seconds: gapSeconds,
     availability_share: windowSeconds > 0 ? Math.max(0, 1 - totalGapSeconds / windowSeconds) : null,
+    reduced_offer_days: reduced.rows,
   };
 }
 

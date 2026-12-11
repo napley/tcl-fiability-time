@@ -2025,6 +2025,7 @@ class SnapshotArchiveTests(unittest.TestCase):
                 patch(
                     "scripts.aggregate_tcl_passages.load_gtfs_file", return_value=november_gtfs
                 ) as load_version,
+                patch("scripts.import_to_db.import_planned_offer") as import_offer,
             ):
                 sys.argv = [
                     "aggregate_tcl_passages.py",
@@ -2049,6 +2050,11 @@ class SnapshotArchiveTests(unittest.TestCase):
             )
             # Les archives ne sont jamais déplacées.
             self.assertEqual(len(list(data_dir.glob("*.tar.gz"))), 2)
+            # Offre prévue enregistrée pour les dates importées (calcul : tests/test_planned_offer.py ;
+            # ces GTFS de test n'ont pas de courses).
+            _, offer_dates, _ = import_offer.call_args.args
+            self.assertEqual(offer_dates, [date(2026, 11, 20), date(2026, 12, 2)])
+            self.assertIn("Offre prévue", output.getvalue())
 
     def test_daily_main_uses_alerts_archived_by_the_collection(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

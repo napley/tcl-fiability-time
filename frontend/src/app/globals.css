@@ -929,6 +929,7 @@ h1 {
 }
 
 .day-collection-gap,
+.day-offer,
 .day-alert {
   display: inline-flex;
   align-items: center;
@@ -2456,4 +2457,53 @@ h1 {
   .project-info-list dd {
     margin-bottom: 6px;
   }
+}
+
+/* Offre réduite de la journée (OfferBadge) : plan de transport publié au dernier moment. */
+.offer-badge {
+  position: relative;
+  z-index: 1;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #334155;
+  font: inherit;
+  font-size: 0.6rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.offer-badge:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.offer-badge:hover,
+.offer-badge:focus-visible {
+  transform: translateY(-1px);
+  background: #e2e8f0;
+  box-shadow: 0 0 0 3px rgb(51 65 85 / 12%), 0 2px 5px rgb(51 65 85 / 18%);
+}
+
+.offer-popover {
+  display: grid;
+  gap: 6px;
+}
+
+.offer-popover-change {
+  color: #334155;
+  font-weight: 700;
+}
+
+.offer-note {
+  color: #64748b;
+  font-size: 0.67rem;
 }

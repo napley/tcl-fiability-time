@@ -187,6 +187,32 @@ COLLECTION_GAP_CREATE = """
         CHECK (gap_end_at > gap_start_at)
     )
 """
+# Offre prévue par ligne et par date (11/12/2026, scripts/planned_offer.py).
+PLANNED_OFFER_CREATE = """
+    CREATE TABLE IF NOT EXISTS planned_offer (
+        service_date DATE NOT NULL,
+        line_id TEXT NOT NULL CHECK (btrim(line_id) <> ''),
+        -- Courses prévues ce jour-là par la version du GTFS du calcul, et par la version en
+        -- vigueur une semaine avant (référence, NULL sans version assez ancienne) :
+        -- scripts/planned_offer.py
+        planned_trip_count INTEGER NOT NULL CHECK (planned_trip_count >= 0),
+        reference_trip_count INTEGER CHECK (reference_trip_count >= 0),
+        gtfs_first_seen DATE NOT NULL,
+        reference_first_seen DATE,
+        PRIMARY KEY (service_date, line_id),
+        CHECK ((reference_trip_count IS NULL) = (reference_first_seen IS NULL))
+    )
+"""
+PLANNED_OFFER_DELETE = "DELETE FROM planned_offer WHERE service_date = ANY(%s)"
+PLANNED_OFFER_INSERT = """
+    INSERT INTO planned_offer (
+        service_date, line_id, planned_trip_count, reference_trip_count,
+        gtfs_first_seen, reference_first_seen
+    ) VALUES (
+        %(service_date)s, %(line_id)s, %(planned_trip_count)s, %(reference_trip_count)s,
+        %(gtfs_first_seen)s, %(reference_first_seen)s
+    )
+"""
 # Bases créées avant la distinction des causes : les coupures connues sont des arrêts de collecte.
 COLLECTION_GAP_CAUSE_MIGRATION = """
     ALTER TABLE collection_gaps
@@ -221,7 +247,7 @@ SCHEMA_STATE_QUERY = f"""
     SELECT 'column', table_name || '.' || column_name
     FROM information_schema.columns
     WHERE table_schema = current_schema()
-      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts')
+      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts', 'planned_offer')
     UNION ALL
     SELECT 'index', indexname
     FROM pg_indexes
@@ -292,6 +318,8 @@ def pending_schema_migrations(state_rows) -> list[str]:
     ]
     if not any("flux_vide" in definition for definition in gap_cause_constraints):
         pending.append(COLLECTION_GAP_CAUSE_CHECK_MIGRATION)
+    if not has_table("planned_offer"):
+        pending.append(PLANNED_OFFER_CREATE)
     if has_table("service_alerts") and "service_alerts.message" not in columns:
         pending.append(SERVICE_ALERT_MESSAGE_MIGRATION)
     return pending
@@ -816,6 +844,26 @@ def import_collection_gaps(records, config, threshold=timedelta(minutes=5)):
                     _store_collection_gaps(cursor, normalized)
     except (psycopg.Error, OSError) as error:
         raise RuntimeError(f"PostgreSQL collection-gap import failed: {error}") from error
+
+def import_planned_offer(rows, service_dates, config):
+    """Remplace l'offre prévue des dates données (scripts/planned_offer.py), en une transaction."""
+    try:
+        import psycopg
+    except ImportError as error:
+        raise RuntimeError(
+            "PostgreSQL driver missing; install dependencies with "
+            "`python3 -m pip install -r requirements.txt`"
+        ) from error
+    try:
+        with psycopg.connect(**config) as connection:
+            ensure_schema(connection)
+            with connection.cursor() as cursor:
+                cursor.execute(PLANNED_OFFER_DELETE, ([str(day) for day in service_dates],))
+                if rows:
+                    cursor.executemany(PLANNED_OFFER_INSERT, rows)
+    except (psycopg.Error, OSError) as error:
+        raise RuntimeError(f"PostgreSQL planned-offer import failed: {error}") from error
+
 
 # Alertes actuelles (`alert_key`, pas les anciens identifiants numériques) que les relevés
 # doivent justifier : celles qui ne sont pas terminées avant le premier relevé.

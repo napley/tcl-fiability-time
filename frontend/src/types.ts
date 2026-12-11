@@ -50,6 +50,18 @@ export interface HourlyStat {
   alert_label: string;
   alerts: ServiceAlert[];
   collection_gaps: CollectionGap[];
+  /**
+   * Offre prévue de la ligne ce jour-là (version du GTFS du calcul) et celle prévue par la
+   * version en vigueur une semaine avant (référence, null sans version assez ancienne) ;
+   * null sans calcul de l'offre (`scripts/planned_offer.py`). Même valeur pour toute la journée.
+   */
+  offer_planned_trip_count: number | null;
+  offer_reference_trip_count: number | null;
+  offer_gtfs_first_seen: string | null;
+  offer_reference_first_seen: string | null;
+  /** Même comparaison pour tout le réseau. */
+  network_planned_trip_count: number | null;
+  network_reference_trip_count: number | null;
 }
 
 export interface TripJourney {
@@ -128,6 +140,16 @@ export interface DataStatus {
   gap_seconds: Record<CollectionGapCause, number>;
   /** Part du temps couverte par la collecte dans la fenêtre. */
   availability_share: number | null;
+  /** Journées à offre réduite sur le réseau (plan publié au dernier moment), les plus récentes d'abord. */
+  reduced_offer_days: ReducedOfferDay[];
+}
+
+export interface ReducedOfferDay {
+  service_date: string;
+  planned_trip_count: number;
+  reference_trip_count: number;
+  /** Lignes prévues une semaine avant et sans aucune course ce jour-là. */
+  removed_line_count: number;
 }
 
 export interface AboutResponse {
