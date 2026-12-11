@@ -2459,26 +2459,41 @@ h1 {
   }
 }
 
-/* Offre réduite de la journée (OfferBadge) : plan de transport publié au dernier moment. */
+/* Offre réduite de la journée (OfferBadge) : plan de transport publié au dernier moment.
+   Étiquette seule sur sa ligne, sous la date, la pastille et les badges. */
+.day-heading .day-offer,
+.mobile-day-summary .day-offer {
+  order: 10;
+  flex-basis: 100%;
+}
+
+.mobile-day-summary .day-offer {
+  justify-content: flex-end;
+}
+
 .offer-badge {
   position: relative;
   z-index: 1;
   appearance: none;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  padding: 1px 4px;
-  border: 0;
+  padding: 2px 7px;
+  border: 1px solid #c7d2fe;
   border-radius: 999px;
-  background: #f1f5f9;
-  color: #334155;
+  background: #eef2ff;
+  color: #3730a3;
   font: inherit;
-  font-size: 0.6rem;
+  font-size: 0.66rem;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
   transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.offer-badge.is-removed {
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+  color: #334155;
 }
 
 .offer-badge:focus-visible {
@@ -2489,8 +2504,8 @@ h1 {
 .offer-badge:hover,
 .offer-badge:focus-visible {
   transform: translateY(-1px);
-  background: #e2e8f0;
-  box-shadow: 0 0 0 3px rgb(51 65 85 / 12%), 0 2px 5px rgb(51 65 85 / 18%);
+  background: #e0e7ff;
+  box-shadow: 0 0 0 3px rgb(55 48 163 / 12%), 0 2px 5px rgb(55 48 163 / 18%);
 }
 
 .offer-popover {
@@ -2499,11 +2514,29 @@ h1 {
 }
 
 .offer-popover-change {
-  color: #334155;
+  color: #3730a3;
   font-weight: 700;
 }
 
 .offer-note {
   color: #64748b;
   font-size: 0.67rem;
+}
+
+/* Bandeau des panneaux (jour, créneau) : toujours déplié. */
+.offer-notice {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-left: 3px solid #6366f1;
+  border-radius: 6px;
+  background: #eef2ff;
+  color: #334155;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  margin-bottom: 6px;
+}
+
+.offer-notice .panel-notice-title {
+  color: #3730a3;
 }

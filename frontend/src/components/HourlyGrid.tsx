@@ -32,7 +32,7 @@ interface HourlyGridProps {
   compareLoading?: boolean;
   /**
    * Journées sans statistique où la ligne a été retirée par un plan de transport adapté
-   * (`/api/offer`) : colonne vide avec le badge « ↓ retirée », au lieu d'une date absente.
+   * (`/api/offer`) : colonne vide avec l’étiquette « Ligne retirée », au lieu d'une date absente.
    */
   removedDays?: RemovedLineDay[];
 }
@@ -349,7 +349,7 @@ export default function HourlyGrid({
             <CollectionGapBadge stats={dayStats} tooltipsEnabled={tooltipsEnabled} />
           </span>
         ) : null}
-        {/* Offre réduite par un plan publié au dernier moment (grève) : badge ↓ −35 %. */}
+        {/* Offre réduite par un plan publié au dernier moment (grève) : « Offre −35 % », seule sur sa ligne. */}
         {dayOffer(dayStats).line ? (
           <span className="day-offer" onClick={(event) => event.preventDefault()}>
             <OfferBadge offer={dayOffer(dayStats)} tooltipsEnabled={tooltipsEnabled} />

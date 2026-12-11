@@ -1,6 +1,8 @@
+import { dayOffer, formatOfferChange } from '@/lib/offer';
 import type { HourlyStat } from '@/types';
 import { AlertList, collectAlerts } from './AlertBadge';
 import { CollectionGapList, collectGaps, formatGapDuration } from './CollectionGapBadge';
+import { OfferDetail } from './OfferBadge';
 
 interface PanelNoticesProps {
   stats: HourlyStat[];
@@ -17,11 +19,23 @@ export default function PanelNotices({ stats, scope }: PanelNoticesProps) {
   const alertCount = collectAlerts(stats).count;
   const gaps = collectGaps(stats);
   const gapCount = gaps.length;
-  if (alertCount === 0 && gapCount === 0) return null;
+  const offer = dayOffer(stats);
+  if (alertCount === 0 && gapCount === 0 && !offer.line) return null;
   const gapSeconds = gaps.reduce((total, gap) => total + gap.duration_seconds, 0);
 
   return (
     <div className="panel-notices">
+      {offer.line ? (
+        // Toujours déplié : la ponctualité du jour se lit autrement quand l'offre a été réduite.
+        <div className="panel-notice offer-notice" role="note">
+          <p className="panel-notice-title">
+            {offer.line.removed
+              ? 'Ligne retirée ce jour-là'
+              : `Offre réduite ce jour-là (${formatOfferChange(offer.line.change)})`}
+          </p>
+          <OfferDetail offer={offer} />
+        </div>
+      ) : null}
       {gapCount > 0 ? (
         <details className="panel-disclosure panel-notice collection-gap-popover">
           <summary className="panel-notice-title">
