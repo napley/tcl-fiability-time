@@ -78,6 +78,29 @@ class ReportedTotalTests(unittest.TestCase):
         self.assertEqual((len(alerts), total), (2, 380))
 
 
+class AlertNetworkFailureTests(unittest.TestCase):
+    """Une panne du flux d'alertes ne doit pas arrêter l'agrégation (11/12/2026 : délai de
+    lecture dépassé, `TimeoutError` hors de `URLError`, agrégation de 9h en échec)."""
+
+    def test_read_timeout_returns_no_alerts(self):
+        with patch("scripts.alerts_loader._fetch_alert_page",
+                   side_effect=TimeoutError("The read operation timed out")):
+            self.assertEqual(fetch_alerts("user", "password"), (None, None))
+
+    def test_dropped_connection_and_invalid_json_return_no_alerts(self):
+        from http.client import IncompleteRead, RemoteDisconnected
+        from json import JSONDecodeError
+
+        for error in (
+            RemoteDisconnected("Remote end closed connection without response"),
+            IncompleteRead(b"{"),
+            JSONDecodeError("Expecting value", "<html>", 0),
+        ):
+            with self.subTest(error=type(error).__name__), \
+                    patch("scripts.alerts_loader._fetch_alert_page", side_effect=error):
+                self.assertIsNone(load_alerts("user", "password"))
+
+
 class ServiceAlertExtractionTests(unittest.TestCase):
     def test_includes_alerts_of_the_civil_service_day_including_night(self):
         alert = {

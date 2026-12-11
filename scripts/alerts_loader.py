@@ -35,6 +35,7 @@ import hashlib
 import json
 import os
 from datetime import datetime, timedelta
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -163,6 +164,11 @@ def fetch_alerts(
         return None, None
     except URLError as e:
         print(f"  ⚠ Erreur réseau lors du téléchargement des alertes : {e.reason}")
+        return None, None
+    except (OSError, HTTPException, ValueError) as e:
+        # Délai de lecture dépassé (TimeoutError), connexion coupée ou réponse non JSON :
+        # hors de URLError, ces erreurs arrêtaient l'agrégation (11/12/2026).
+        print(f"  ⚠ Erreur lors du téléchargement des alertes : {type(e).__name__}: {e}")
         return None, None
 
 
