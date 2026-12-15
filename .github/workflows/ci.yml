@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.10 : version minimale (README, « Tests et vérifications ») ; 3.14 : serveur (Ubuntu 26.04).
+        # 3.10 : version minimale (README, « Tests et vérifications ») ; 3.14 : la plus récente testée.
         python: ["3.10", "3.14"]
     steps:
       - uses: actions/checkout@v7

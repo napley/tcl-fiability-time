@@ -1,6 +1,6 @@
 # Plan — droits sur le serveur et mise à jour automatique
 
-Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque étape est **petite, testable et commitable seule**, et ne passe à la suivante qu’une fois ses critères d’acceptation remplis. Il détaille l’étape 11 des prochaines étapes de [`ROADMAP.md`](../ROADMAP.md). Rédigé le 09/12/2026, à valider avant de coder.
+Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque étape est **petite, testable et commitable seule**, et ne passe à la suivante qu’une fois ses critères d’acceptation remplis. Il détaille l’étape 11 des prochaines étapes de [`ROADMAP.md`](../ROADMAP.md). Rédigé le 09/12/2026 ; **terminé le 15/12/2026** (étapes 1 à 3 en production, suites possibles dans la section 4).
 
 ## 0. Avant de commencer
 
@@ -32,14 +32,14 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
 2. **Un droit `sudo` sur un fichier modifiable vaut root** : si l’utilisateur qui met à jour le dépôt peut lancer `sudo deployment/install.sh`, il lui suffit de modifier `install.sh`. Aucune règle sudoers ni polkit ne désigne un script du dépôt. La règle polkit autorise seulement à **démarrer des unités définies par root** : le code qu’elles lancent est dans le dépôt, modifiable par `tcl`, mais il tourne sous `tcl`, jamais en root.
 3. **Ce qui touche à root reste manuel, et devient rare** : migration (commandes manuelles, une fois : étape 2, « Migration sur le serveur ») et modification des unités ou de la règle polkit (`deployment/*.service`, `*.timer`, `install.sh`, règle polkit) se font avec `sudo make install-units` en SSH ; la mise à jour automatique les signale et ne les applique pas.
 4. **Un tag n’est déployé que si la CI de son commit est passée** et s’il est sur `main`.
-5. **Docker équivaut à root** : un membre du groupe `docker` peut monter `/` dans un conteneur. `tcl` n’est donc **pas** dans le groupe `docker` : seules la sauvegarde et la mise à jour automatique le reçoivent, unité par unité (`SupplementaryGroups=docker`) ; les collecteurs, qui lisent des données venues d’Internet, et l’agrégation n’y ont pas accès. Compromis restant, documenté : la mise à jour automatique a, en pratique, les droits root via Docker (voir les points ouverts).
+5. **Docker équivaut à root** : un membre du groupe `docker` peut monter `/` dans un conteneur. `tcl` n’est donc **pas** dans le groupe `docker` : seules la sauvegarde et la mise à jour automatique le reçoivent, unité par unité (`SupplementaryGroups=docker`) ; les collecteurs, qui lisent des données venues d’Internet, et l’agrégation n’y ont pas accès. Compromis restant, documenté : la mise à jour automatique a, en pratique, les droits root via Docker (voir la section 4).
 6. **La confiance repose sur le compte GitHub** : quiconque peut pousser un tag sur le dépôt déploie du code sous `tcl`. Double authentification obligatoire sur le compte, protection de `main` et des tags `v*` (règles du dépôt GitHub).
 
 ## 3. Étapes
 
 ### Étape 1 — Intégration continue GitHub
 
-**Fait le 09/12/2026** : `.github/workflows/ci.yml` (lancée à chaque push, toutes les branches, pour pouvoir l’essayer sans pull request) ; premier passage réussi sur `main` (Python 3.10 et 3.12 en 11 à 13 s, frontend en 45 s ; matrice passée ensuite à 3.10 et 3.14, version du serveur sous Ubuntu 26.04) ; échec vérifié avec un test volontairement faux sur une branche temporaire, supprimée ensuite. Reste de votre côté : règles du dépôt GitHub du principe 6.
+**Fait le 09/12/2026** : `.github/workflows/ci.yml` (lancée à chaque push, toutes les branches, pour pouvoir l’essayer sans pull request) ; premier passage réussi sur `main` (Python 3.10 et 3.12 en 11 à 13 s, frontend en 45 s ; matrice passée ensuite à 3.10 et 3.14) ; échec vérifié avec un test volontairement faux sur une branche temporaire, supprimée ensuite. Reste de votre côté : règles du dépôt GitHub du principe 6.
 
 - `.github/workflows/ci.yml` : sur `push` (toutes les branches), sur les tags `v*` et sur les pull requests ; `permissions: contents: read` ; machines hébergées par GitHub uniquement (`runs-on: ubuntu-latest`).
 - Deux jobs :
@@ -53,10 +53,10 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
 
 **Faite** : migration le 10/12/2026, validée le 12/12/2026. Serveur redémarré le 11/12/2026 ; collecteurs relancés sous `tcl`, sans le groupe `docker` (`ps -C python,python3 -o user=,group=,supgrp=,args=`) ; agrégation de 05h30 et sauvegarde de 06h00 du 12/12/2026 réussies en `User=tcl` (`systemctl show -p User,Result,ExecMainStatus`) ; recalcul (`pipeline-background`) et `make update` vérifiés le 10/12/2026, `sudo make install-units` le 11/12/2026.
 
-**1. Essai sur le serveur — fait le 09/12/2026** (Ubuntu 26.04.1, systemd 259, `kernel.apparmor_restrict_unprivileged_userns = 1` ; utilisateur jetable supprimé ensuite) :
+**1. Essai sur le serveur — fait le 09/12/2026** (utilisateur jetable supprimé ensuite) :
 
-- **Unités utilisateur** : *linger*, démarrage sans session, `systemctl --user` piloté depuis l’administration, `NoNewPrivileges`, `Nice`, `IOSchedulingClass`, `EnvironmentFile` en `root:groupe` 640 et journal lisible par le compte d’exploitation sans `sudo` fonctionnent ; **`PrivateTmp` et `ProtectSystem=strict` sont ignorés sans erreur, même avec `PrivateUsers=yes`** (espaces de noms utilisateur bloqués par AppArmor). Décision : unités système (section 1).
-- Le même essai sur un poste en Ubuntu 22.04 (restriction absente) donnait des protections actives avec `PrivateUsers=yes` : le comportement dépend du système, d’où l’essai sur le serveur lui-même.
+- **Unités utilisateur** : *linger*, démarrage sans session, `systemctl --user` piloté depuis l’administration, `NoNewPrivileges`, `Nice`, `IOSchedulingClass`, `EnvironmentFile` en `root:groupe` 640 et journal lisible par le compte d’exploitation sans `sudo` fonctionnent ; **`PrivateTmp` et `ProtectSystem=strict` sont ignorés sans erreur, même avec `PrivateUsers=yes`** (espaces de noms utilisateur non privilégiés bloqués par le système). Décision : unités système (section 1).
+- Le même essai sur un système sans cette restriction donnait des protections actives avec `PrivateUsers=yes` : le comportement dépend du système, d’où l’essai sur le serveur lui-même.
 - À vérifier pendant la migration, dans des unités **système** : les protections ci-dessous (elles sont appliquées par le gestionnaire système, sans espace de noms utilisateur) et la règle polkit.
 
 **2. Code** — **écrit le 09/12/2026** sur la branche `deploiement-tcl`, puis fusionné et migré le 10/12/2026 : `deployment/{install,paths,run,update,uninstall}.sh`, unités, `tcl.rules`, `scripts/pipeline_request.py`, cibles `update`, `update-here`, `install-units`, `pipeline-background` ; `tcl-update.service` ajouté pour que `make update` tourne aussi sous `tcl`, avec Docker, sans `sudo` ; tests `tests/test_deployment.py` et `tests/test_pipeline_request.py`.
@@ -94,9 +94,9 @@ sudo setfacl -m u:tcl:x <parent>
 sudo -u tcl test -x <parent> && echo "traversée OK"
 ```
 
-Sur un montage FUSE comme **mergerfs** (`findmnt -no FSTYPE -T <parent>` → `fuse.mergerfs`), avec `default_permissions`, l’ACL est ignorée (constaté le 09/12/2026 : essai avec `nobody`, puis retiré). Repli : `sudo setfacl -x u:tcl <parent>`, puis `sudo chmod o+x <parent>` (traverser sans lister ; les sous-dossiers ouverts aux autres, en `r-x`, deviennent atteignables par tous les comptes du serveur : les vérifier avec `ls -l <parent>`). Sur ce type de montage, vérifier aussi en C que les protections systemd (`ProtectSystem=strict` puis `ReadWritePaths=`) laissent démarrer les unités : un échec `226/NAMESPACE` dans `journalctl -u tcl-collect` désignerait ce cas.
+Sur un montage FUSE (`findmnt -no FSTYPE -T <parent>` → `fuse.…`, par exemple mergerfs avec `default_permissions`), l’ACL peut être ignorée : vérifier avec `sudo -u nobody test -x <parent>` après un `setfacl` d’essai, puis le retirer. Repli : `sudo setfacl -x u:tcl <parent>`, puis `sudo chmod o+x <parent>` (traverser sans lister ; les sous-dossiers ouverts aux autres, en `r-x`, deviennent atteignables par tous les comptes du serveur : les vérifier avec `ls -l <parent>`). Sur ce type de montage, vérifier aussi en C que les protections systemd (`ProtectSystem=strict` puis `ReadWritePaths=`) laissent démarrer les unités : un échec `226/NAMESPACE` dans `journalctl -u tcl-collect` désignerait ce cas.
 
-*B. Migration* — à un moment calme : **ni entre 07:15 et 07:50** (archive des tracés), **ni entre 08:45 et 10:00** (import, puis sauvegarde).
+*B. Migration* — à un moment calme : **ni entre 05:15 et 06:30** (agrégation, puis sauvegarde), **ni entre 07:15 et 07:50** (archive des tracés), **ni entre 11:45 et 12:15** (seconde tentative d’agrégation).
 
 1. Sauvegarde et repère :
    ```bash
@@ -200,12 +200,19 @@ Les fichiers appartenant à `tcl` restent utilisables par les anciennes unités 
 
 **Critères d’acceptation** : un tag poussé sur un commit dont la CI est passée est déployé en moins de 20 min ; un changement de réglage (par exemple un intervalle de collecte, dans `run.sh`) est appliqué sans `sudo` ; un tag sur un commit en échec, hors de `main` ou qui modifie une unité ne l’est pas et le journal dit pourquoi ; `make update` sous `tcl` reste possible à tout moment ; README (« Mise à jour ») décrit les deux chemins.
 
-## 4. Points ouverts
+## 4. Bilan et suites possibles
 
-- **Docker sans root** (Docker rootless ou Podman) pour supprimer le compromis restant du principe 5 (mise à jour automatique et sauvegarde avec accès à Docker) ; à évaluer après l’étape 3 (volumes de PostgreSQL, ports, redémarrage au boot).
-- **Fichiers créés par les conteneurs** dans `frontend/` (`node_modules`, `.next`) : vérifier leur propriétaire une fois le dépôt à `tcl`.
-- **Emplacement du dépôt** : s’il est dans le dossier personnel du compte d’exploitation, `tcl` doit pouvoir traverser ce dossier, et `ProtectHome=` ne peut pas le masquer ; le déplacer hors de `/home` (par exemple `/srv/tcl/app`) simplifierait les droits et les protections. À trancher avant la migration de l’étape 2.
+Plan terminé le 15/12/2026. Reste à vérifier en conditions réelles, au premier changement de réglage : l’application d’une modification de `run.sh` sans `sudo` (étape 3) ; les refus de déploiement ne sont vérifiés que par les tests.
+
+**Améliorations possibles, hors de ce plan** :
+
+- **Docker sans root** (Docker rootless ou Podman) pour supprimer le compromis restant du principe 5 (mise à jour automatique et sauvegarde avec accès à Docker) : volumes de PostgreSQL, ports, redémarrage au boot.
+- **Emplacement du dépôt** : sous `/home`, `tcl` doit pouvoir traverser le dossier parent et `ProtectHome=` passe en `read-only` au lieu de masquer `/home` (`deployment/paths.sh`) ; un dépôt hors de `/home` (par exemple `/srv/tcl/app`) simplifie les droits et les protections. Déplacement : étape 2, B3 (même nom de dossier).
+
+**Points réglés** :
+
+- **Fichiers créés par les conteneurs** dans `frontend/` (`node_modules`, `.next`) : propriétaire `tcl` après la migration (vérifié le 15/12/2026).
 - **Prévenir d’un refus ou d’un échec** autrement que par le journal : fait le 10/12/2026 par courriel (`tcl-notify-failure@.service`, `OnFailure=` de chaque service, README « Alertes d’échec »), après deux jours d’agrégation en échec passés inaperçus. Une mise à jour en échec (`git pull --ff-only` refusé, migration en erreur) déclenche aussi l’alerte ; des unités modifiées non appliquées ne sont qu’un message dans le journal. La page d’état en lecture seule (ROADMAP, étape 11) pourra afficher le fichier d’état.
-- **Format des tags** : `vAAAA.MM.JJ` (date, `.n` pour un second déploiement le même jour) proposé ; tags non signés (pas de signature GPG ou SSH dans ce dépôt), d’où le principe 6.
-- **Unités utilisateur** : écartées après l’essai du 09/12/2026 (étape 2, point 1). À reconsidérer seulement si Ubuntu permet les protections dans une unité utilisateur sans changer la politique AppArmor du système.
+- **Format des tags** : `vAAAA.MM.JJ` (date, `.n` pour un second déploiement le même jour), en service depuis le 10/12/2026 ; tags non signés (pas de signature GPG ou SSH dans ce dépôt), d’où le principe 6.
+- **Unités utilisateur** : écartées après l’essai du 09/12/2026 (étape 2, point 1). À reconsidérer seulement si le système permet les protections dans une unité utilisateur sans assouplir sa politique de sécurité.
 - **Redémarrer la collecte automatiquement** fait perdre une capture à chaque mise à jour de `scripts/` ; acceptable avec la collecte à 30 s, sinon limiter ces redémarrages à un créneau (la nuit).
