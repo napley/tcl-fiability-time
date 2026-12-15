@@ -13,7 +13,7 @@ Le lecteur du site (et le mainteneur, sans SSH ni `journalctl`) doit voir d'un c
 
   | Tâche | Unité | Rythme |
   |---|---|---|
-  | Collecte des annonces (passages et alertes) | `tcl-collect` | en continu, toutes les 2 min |
+  | Collecte des annonces (passages et alertes), affichée « Horaires temps réel aux arrêts » | `tcl-collect` | en continu, toutes les 2 min |
   | Collecte des positions GPS | `tcl-collect-vehicles` | en continu, toutes les 30 s |
   | Calcul de la veille | `tcl-aggregate` | 05h30, seconde tentative à 12h00 |
 

@@ -6,7 +6,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Site
 
-- Nouveau bloc **« Statut : collecte et calcul »**, au-dessus des données du projet : dernière réussite et prochaine exécution des annonces, des positions GPS et du calcul de la veille, avec un état (à jour, en retard, interrompue, en échec) (README, « Frontend »).
+- Nouveau bloc **« Statut : collecte et calcul »**, au-dessus des données du projet : dernière réussite et prochaine exécution des horaires temps réel aux arrêts, des positions GPS et du calcul de la veille, avec un état (à jour, en retard, interrompue, en échec) (README, « Frontend »).
 - Encart **« Les données du projet »** remis en forme : un panneau à trois lignes (Données, Version, Changements), chiffres clés en tête, journées à offre réduite et coupures en étiquettes, une carte par journée de changements (README, « Frontend »).
 
 ### Données

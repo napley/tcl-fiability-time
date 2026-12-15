@@ -7,7 +7,7 @@ import type { StatusResponse } from '@/types';
 const REFRESH_MS = 60_000;
 
 const TASKS: { id: TaskId; title: string }[] = [
-  { id: 'collect', title: 'Annonces' },
+  { id: 'collect', title: 'Horaires temps réel aux arrêts' },
   { id: 'collect-vehicles', title: 'Positions GPS' },
   { id: 'aggregate', title: 'Calcul de la veille' },
 ];
