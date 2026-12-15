@@ -4,6 +4,10 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ## 15/12/2026
 
+### Site
+
+- Encart **« Les données du projet »** remis en forme : un panneau à trois lignes (Données, Version, Changements), chiffres clés en tête, journées à offre réduite et coupures en étiquettes, une carte par journée de changements (README, « Frontend »).
+
 ### Données
 
 - Le flux des positions refuse parfois des identifiants valides pendant quelques minutes (10 min dans la nuit du 15/12) ; la collecte passe ces refus sans s’arrêter, la journée ne perd que ces minutes (README, « Collecte »).

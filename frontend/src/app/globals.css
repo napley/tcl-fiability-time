@@ -2399,63 +2399,131 @@ h1 {
   margin-top: 24px;
 }
 
+/* Encart « Les données du projet » : un panneau teinté, une ligne par thème
+   (titre à gauche, contenu à droite ; titre au-dessus sur mobile). */
 .project-info-body {
+  margin-top: 8px;
+  padding: 2px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
   color: #334155;
-}
-
-.project-info-body h3 {
-  margin: 14px 0 6px;
-  color: #0f172a;
-  font-size: 0.9rem;
-}
-
-.project-info-list {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 4px 14px;
-  margin: 0;
   line-height: 1.45;
 }
 
-.project-info-list dt {
-  font-weight: 600;
+.project-info-row {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid #e2e8f0;
 }
 
-.project-info-list dd {
-  margin: 0;
+.project-info-row:last-child {
+  border-bottom: 0;
 }
 
-.project-info-list ul {
+.project-info-row h3 {
   margin: 2px 0 0;
+  color: #0f172a;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.project-info-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-bottom: 4px;
+}
+
+.project-info-stat b {
+  color: #0f172a;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.project-info-meta,
+.project-info-note {
+  margin: 4px 0 0;
+  color: #64748b;
 }
 
 .project-info-note {
-  margin: 6px 0 0;
+  font-style: italic;
 }
 
-.project-info-changelog h4 {
-  margin: 10px 0 2px;
-  font-size: 0.85rem;
+.project-info-line {
+  margin: 0;
 }
 
-.project-info-changelog h5 {
-  margin: 6px 0 0;
-  color: #536176;
-  font-size: 0.8rem;
+.project-info-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 8px 0 0;
+}
+
+.project-info-detail-label {
+  margin-right: 2px;
+  color: #475569;
   font-weight: 600;
 }
 
-.project-info-changelog ul {
-  margin-top: 4px;
+.project-info-chip {
+  padding: 1px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #fff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.project-info-chip.is-offer {
+  border-color: #c7d2fe;
+  background: #eef2ff;
+  color: #3730a3;
+  font-weight: 700;
+}
+
+.project-info-day {
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.project-info-day h4 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 0.85rem;
+}
+
+.project-info-day h5 {
+  margin: 6px 0 0;
+  color: #536176;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.project-info-day ul {
+  margin: 2px 0 0;
 }
 
 @media (max-width: 640px) {
-  .project-info-list {
-    grid-template-columns: 1fr;
+  .project-info-body {
+    padding: 2px 12px;
   }
 
-  .project-info-list dd {
-    margin-bottom: 6px;
+  .project-info-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
   }
 }
 
