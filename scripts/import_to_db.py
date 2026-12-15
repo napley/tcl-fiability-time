@@ -224,6 +224,15 @@ SERVICE_DATE_IMPORT_CREATE = """
         gtfs_sha256 TEXT
     )
 """
+# Dernier passage de chaque tâche, pour le bloc « Statut » (scripts/task_status.py).
+TASK_RUNS_CREATE = """
+    CREATE TABLE IF NOT EXISTS task_runs (
+        task TEXT PRIMARY KEY CHECK (task IN ('collect', 'collect-vehicles', 'aggregate')),
+        last_success_at TIMESTAMPTZ,
+        last_attempt_at TIMESTAMPTZ,
+        last_attempt_ok BOOLEAN
+    )
+"""
 SERVICE_DATE_IMPORT_UPSERT = """
     INSERT INTO service_date_imports (service_date, imported_at, gtfs_first_seen, gtfs_sha256)
     VALUES (%(service_date)s, %(imported_at)s, %(gtfs_first_seen)s, %(gtfs_sha256)s)
@@ -266,7 +275,7 @@ SCHEMA_STATE_QUERY = f"""
     SELECT 'column', table_name || '.' || column_name
     FROM information_schema.columns
     WHERE table_schema = current_schema()
-      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts', 'planned_offer', 'service_date_imports')
+      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts', 'planned_offer', 'service_date_imports', 'task_runs')
     UNION ALL
     SELECT 'index', indexname
     FROM pg_indexes
@@ -341,6 +350,8 @@ def pending_schema_migrations(state_rows) -> list[str]:
         pending.append(PLANNED_OFFER_CREATE)
     if not has_table("service_date_imports"):
         pending.append(SERVICE_DATE_IMPORT_CREATE)
+    if not has_table("task_runs"):
+        pending.append(TASK_RUNS_CREATE)
     if has_table("service_alerts") and "service_alerts.message" not in columns:
         pending.append(SERVICE_ALERT_MESSAGE_MIGRATION)
     return pending

@@ -15,6 +15,7 @@ from scripts.import_to_db import (
     PLANNED_OFFER_INSERT,
     SERVICE_DATE_IMPORT_CREATE,
     SERVICE_DATE_IMPORT_UPSERT,
+    TASK_RUNS_CREATE,
     SERVICE_ALERT_MESSAGE_MIGRATION,
     TRIP_JOURNEY_DELAY_SOURCE_MIGRATION,
     SCHEMA_STATE_QUERY,
@@ -55,6 +56,7 @@ COMPLETE_SCHEMA_STATE = [
     ("column", "service_alerts.message"),
     ("column", "planned_offer.service_date"),
     ("column", "service_date_imports.service_date"),
+    ("column", "task_runs.task"),
     ("index", "idx_trip_journeys_lookup"),
     (
         "constraint",
@@ -604,6 +606,11 @@ class SchemaMigrationTests(unittest.TestCase):
     def test_service_date_imports_table_is_created_once(self):
         state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "service_date_imports.service_date")]
         self.assertEqual(pending_schema_migrations(state), [SERVICE_DATE_IMPORT_CREATE])
+
+    def test_task_runs_table_is_created_once(self):
+        state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "task_runs.task")]
+        self.assertEqual(pending_schema_migrations(state), [TASK_RUNS_CREATE])
+        self.assertNotIn(TASK_RUNS_CREATE, pending_schema_migrations(COMPLETE_SCHEMA_STATE))
 
     def test_service_date_import_keeps_the_last_calculation_of_each_date(self):
         database = FakeDatabase()

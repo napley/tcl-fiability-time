@@ -117,3 +117,10 @@ CREATE TABLE IF NOT EXISTS service_date_imports (
     gtfs_first_seen DATE,
     gtfs_sha256 TEXT
 );
+
+CREATE TABLE IF NOT EXISTS task_runs (
+    task TEXT PRIMARY KEY CHECK (task IN ('collect', 'collect-vehicles', 'aggregate')),
+    last_success_at TIMESTAMPTZ,
+    last_attempt_at TIMESTAMPTZ,
+    last_attempt_ok BOOLEAN
+);
