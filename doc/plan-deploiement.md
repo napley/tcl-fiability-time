@@ -51,13 +51,15 @@ Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque ét
 
 ### Étape 2 — Utilisateur `tcl` et unités système stables
 
+**Faite** : migration le 10/12/2026, validée le 12/12/2026. Serveur redémarré le 11/12/2026 ; collecteurs relancés sous `tcl`, sans le groupe `docker` (`ps -C python,python3 -o user=,group=,supgrp=,args=`) ; agrégation de 05h30 et sauvegarde de 06h00 du 12/12/2026 réussies en `User=tcl` (`systemctl show -p User,Result,ExecMainStatus`) ; recalcul (`pipeline-background`) et `make update` vérifiés le 10/12/2026, `sudo make install-units` le 11/12/2026.
+
 **1. Essai sur le serveur — fait le 09/12/2026** (Ubuntu 26.04.1, systemd 259, `kernel.apparmor_restrict_unprivileged_userns = 1` ; utilisateur jetable supprimé ensuite) :
 
 - **Unités utilisateur** : *linger*, démarrage sans session, `systemctl --user` piloté depuis l’administration, `NoNewPrivileges`, `Nice`, `IOSchedulingClass`, `EnvironmentFile` en `root:groupe` 640 et journal lisible par le compte d’exploitation sans `sudo` fonctionnent ; **`PrivateTmp` et `ProtectSystem=strict` sont ignorés sans erreur, même avec `PrivateUsers=yes`** (espaces de noms utilisateur bloqués par AppArmor). Décision : unités système (section 1).
 - Le même essai sur un poste en Ubuntu 22.04 (restriction absente) donnait des protections actives avec `PrivateUsers=yes` : le comportement dépend du système, d’où l’essai sur le serveur lui-même.
 - À vérifier pendant la migration, dans des unités **système** : les protections ci-dessous (elles sont appliquées par le gestionnaire système, sans espace de noms utilisateur) et la règle polkit.
 
-**2. Code** — **écrit le 09/12/2026** sur la branche `deploiement-tcl`, en attente de relecture et de migration : `deployment/{install,paths,run,update,uninstall}.sh`, unités, `tcl.rules`, `scripts/pipeline_request.py`, cibles `update`, `update-here`, `install-units`, `pipeline-background` ; `tcl-update.service` ajouté pour que `make update` tourne aussi sous `tcl`, avec Docker, sans `sudo` ; tests `tests/test_deployment.py` et `tests/test_pipeline_request.py`.
+**2. Code** — **écrit le 09/12/2026** sur la branche `deploiement-tcl`, puis fusionné et migré le 10/12/2026 : `deployment/{install,paths,run,update,uninstall}.sh`, unités, `tcl.rules`, `scripts/pipeline_request.py`, cibles `update`, `update-here`, `install-units`, `pipeline-background` ; `tcl-update.service` ajouté pour que `make update` tourne aussi sous `tcl`, avec Docker, sans `sudo` ; tests `tests/test_deployment.py` et `tests/test_pipeline_request.py`.
 
 - **Création de `tcl` et propriétaires** : commandes manuelles, une seule fois (point 3 ci-dessous) ; un script `bootstrap.sh`, écrit d’abord, a été retiré le 09/12/2026 : ces opérations ne resservent pas, et les lancer à la main permet de voir chaque résultat.
 - **`deployment/install.sh`** (root, `sudo make install-units`) : installe les unités et la règle polkit (`/etc/polkit-1/rules.d/`), `daemon-reload`, crée les dossiers des données s’ils manquent, active les unités et ne relance la collecte que si son unité a changé. Ne change pas le propriétaire des fichiers existants (migration manuelle).
@@ -177,7 +179,7 @@ sudo rm -f /etc/polkit-1/rules.d/50-tcl.rules
 
 Les fichiers appartenant à `tcl` restent utilisables par les anciennes unités en root : rien d’autre à défaire.
 
-**Critères d’acceptation** : plus aucun processus du projet en root (`ps -o user= -C python3`) ; collecteurs sans accès à Docker (`id` dans l’unité) ; collecte, agrégation du matin, sauvegarde et recalcul fonctionnent un jour complet et après un redémarrage ; démarrage, arrêt, journaux et `pipeline-background` sans `sudo` ; README (déploiement, mise à jour, identifiants, journaux) à jour.
+**Critères d’acceptation** : plus aucun processus du projet en root (`ps -C python,python3 -o user=,args=` : les collecteurs tournent sous le nom `python` du venv, que `-C python3` ne trouve pas) ; collecteurs sans accès à Docker (colonne `supgrp=` de `ps`) ; collecte, agrégation du matin, sauvegarde et recalcul fonctionnent un jour complet et après un redémarrage ; démarrage, arrêt, journaux et `pipeline-background` sans `sudo` ; README (déploiement, mise à jour, identifiants, journaux) à jour.
 
 ### Étape 3 — Mise à jour automatique par tag
 
