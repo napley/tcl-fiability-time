@@ -2,6 +2,12 @@
 
 Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres), **site** (affichage), **collecte** (données relevées) et **données** (constats sur le réseau ou les sources). Une ligne par changement ; le fonctionnement détaillé est dans le [README](README.md). Le serveur et le déploiement n’y figurent pas.
 
+## 15/12/2026
+
+### Données
+
+- Le flux des positions refuse parfois des identifiants valides pendant quelques minutes (10 min dans la nuit du 15/12) ; la collecte passe ces refus sans s’arrêter, la journée ne perd que ces minutes (README, « Collecte »).
+
 ## 11/12/2026
 
 ### Calculs
