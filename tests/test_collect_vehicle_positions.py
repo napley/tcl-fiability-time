@@ -5,17 +5,20 @@ import lzma
 import os
 import tarfile
 import tempfile
+import threading
+import time
 import unittest
 from contextlib import redirect_stdout
 from datetime import date, datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
 from scripts.collect_tcl_passages import AUTH_FAILURE_EXIT_CODE, AuthFailureTracker
 from scripts.collect_vehicle_positions import (
     archive_completed_vehicle_days,
+    collect_vehicles,
     convert_legacy_vehicle_archive,
     convert_legacy_vehicle_archives,
     fetch_vehicles_once,
@@ -176,6 +179,77 @@ class VehicleSnapshotTests(unittest.TestCase):
             self.assertIn("conversion en cours dans un autre processus", output.getvalue())
             self.assertTrue(legacy.exists())
             self.assertFalse((output_dir / "2026-12-04.vm.tar.xz").exists())
+
+class _StopLoop(Exception):
+    """Sort de la boucle infinie de `collect_vehicles` après le nombre de cycles voulu."""
+
+
+class CollectVehiclesStatusTests(unittest.TestCase):
+    def _run(self, output_dir, recorder, outcomes, on_sleep=None):
+        pending = list(outcomes)
+
+        def urlopen(*_args, **_kwargs):
+            outcome = pending.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return FakeResponse(outcome)
+
+        def sleep(_seconds):
+            if on_sleep and not pending:  # appelé au dernier cycle seulement
+                on_sleep()
+            if not pending:
+                raise _StopLoop
+
+        with (
+            patch("scripts.collect_vehicle_positions.urlopen", side_effect=urlopen),
+            patch("scripts.collect_vehicle_positions.time.sleep", side_effect=sleep),
+            patch("scripts.collect_vehicle_positions.archive_completed_vehicle_days", return_value=[]),
+            redirect_stdout(io.StringIO()),
+            self.assertRaises(_StopLoop),
+        ):
+            collect_vehicles(output_dir, 30, "u", "p", status_recorder=recorder)
+
+    def test_snapshot_success_submits_status_record(self):
+        body = json.dumps(SIRI_RESPONSE).encode("utf-8")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            recorder = MagicMock()
+            self._run(Path(temp_dir), recorder, [body])
+            recorder.success.assert_called_once_with()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            recorder = MagicMock()
+            error = HTTPError("https://example.invalid", 503, "Service Unavailable", {}, None)
+            self._run(Path(temp_dir), recorder, [error])
+            recorder.success.assert_not_called()
+
+    def test_status_recorder_blocked_does_not_delay_the_snapshot(self):
+        body = json.dumps(SIRI_RESPONSE).encode("utf-8")
+        release = threading.Event()
+        recorder = MagicMock()
+        recorder.success.side_effect = lambda: release.wait(5)
+        seen = {}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+            started = time.monotonic()
+
+            def on_sleep():
+                seen["elapsed"] = time.monotonic() - started
+                seen["snapshots"] = len(list(output_dir.glob("*.vm.json.xz")))
+                release.set()
+
+            self._run(output_dir, recorder, [body], on_sleep)
+        self.assertEqual(seen["snapshots"], 1)
+        self.assertLess(seen["elapsed"], 1)
+
+    def test_blocked_status_write_is_never_queued_twice(self):
+        body = json.dumps(SIRI_RESPONSE).encode("utf-8")
+        release = threading.Event()
+        recorder = MagicMock()
+        recorder.success.side_effect = lambda: release.wait(5)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            self._run(Path(temp_dir), recorder, [body, body], release.set)
+        self.assertEqual(recorder.success.call_count, 1)
+
 
 class VehiclesDirTests(unittest.TestCase):
     def test_default_is_next_to_the_data_dir_never_inside(self):

@@ -44,9 +44,11 @@ try:
         _write_atomically,
         fsync_path,
         handle_auth_failure,
+        submit_status_success,
         write_failure_marker,
     )
     from scripts.env_files import load_env_files, vehicles_dir
+    from scripts.task_status import ThrottledSuccess
 except ImportError:  # lancement direct : python3 scripts/collect_vehicle_positions.py
     from collect_tcl_passages import (
         ARCHIVE_PRESET,
@@ -57,9 +59,11 @@ except ImportError:  # lancement direct : python3 scripts/collect_vehicle_positi
         _write_atomically,
         fsync_path,
         handle_auth_failure,
+        submit_status_success,
         write_failure_marker,
     )
     from env_files import load_env_files, vehicles_dir
+    from task_status import ThrottledSuccess
 
 
 VEHICLE_MONITORING_URL = "https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json"
@@ -284,7 +288,11 @@ def fetch_vehicles_once(
     return path
 
 
-def collect_vehicles(output_dir: Path, interval: float, username: str, password: str) -> None:
+def collect_vehicles(
+    output_dir: Path, interval: float, username: str, password: str,
+    status_recorder: ThrottledSuccess | None = None,
+) -> None:
+    status_recorder = status_recorder or ThrottledSuccess("collect-vehicles")
     output_dir.mkdir(parents=True, exist_ok=True)
     credentials = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
     request = Request(VEHICLE_MONITORING_URL, headers={"Authorization": f"Basic {credentials}"})
@@ -293,7 +301,10 @@ def collect_vehicles(output_dir: Path, interval: float, username: str, password:
     archive_future: Future[list[Path]] | None = None
     archived_until: date | None = None
     auth_failures = AuthFailureTracker()
-    with ThreadPoolExecutor(max_workers=1) as archive_executor:
+    status_future: Future | None = None
+    # Fil dédié au statut, distinct de l'archivage : la collecte ne dépend jamais de la base.
+    with ThreadPoolExecutor(max_workers=1) as archive_executor, \
+            ThreadPoolExecutor(max_workers=1) as status_executor:
         while True:
             started_at = time.monotonic()
             today = datetime.now(timezone.utc).date()
@@ -308,7 +319,8 @@ def collect_vehicles(output_dir: Path, interval: float, username: str, password:
             if archive_future is None and archived_until != today:
                 archive_future = archive_executor.submit(archive_completed_vehicle_days, output_dir, today)
                 archived_until = today
-            fetch_vehicles_once(request, output_dir, auth_failures)
+            if fetch_vehicles_once(request, output_dir, auth_failures) is not None:
+                status_future = submit_status_success(status_executor, status_recorder, status_future)
             time.sleep(max(0, interval - (time.monotonic() - started_at)))
 
 

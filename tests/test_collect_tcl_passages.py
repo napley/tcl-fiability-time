@@ -1,15 +1,21 @@
+import io
 import json
 import tarfile
 import tempfile
+import threading
+import time
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
 
 from scripts.collect_tcl_passages import (
     archive_completed_days,
+    collect,
     collect_alerts,
+    submit_status_success,
     write_alerts_snapshot,
     write_failure_marker,
     write_snapshot,
@@ -229,3 +235,101 @@ class ArchiveCompletedDaysTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _Response(io.BytesIO):
+    def getheader(self, name, default=None):
+        return default
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
+class _StopLoop(Exception):
+    """Sort de la boucle infinie de `collect` après le nombre de cycles voulu."""
+
+
+class CollectStatusTests(unittest.TestCase):
+    BODY = b'{"values": [], "nb_results": 0}'
+
+    def _run(self, output_dir, recorder, outcomes, on_sleep=None):
+        """Joue un cycle par élément de `outcomes` (corps ou erreur HTTP), puis sort de la boucle."""
+        pending = list(outcomes)
+
+        def urlopen(*_args, **_kwargs):
+            outcome = pending.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return _Response(outcome)
+
+        def sleep(_seconds):
+            if on_sleep and not pending:  # appelé au dernier cycle seulement
+                on_sleep()
+            if not pending:
+                raise _StopLoop
+
+        with (
+            patch("scripts.collect_tcl_passages.urlopen", side_effect=urlopen),
+            patch("scripts.collect_tcl_passages.time.sleep", side_effect=sleep),
+            self.assertRaises(_StopLoop),
+        ):
+            collect(output_dir, 120, "u", "p", alerts_interval=0, status_recorder=recorder)
+
+    def test_snapshot_success_submits_status_record(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            recorder = MagicMock()
+            self._run(Path(temp_dir), recorder, [self.BODY])
+            recorder.success.assert_called_once_with()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            recorder = MagicMock()
+            error = HTTPError("https://example.invalid", 503, "Service Unavailable", {}, None)
+            self._run(Path(temp_dir), recorder, [error])
+            recorder.success.assert_not_called()
+
+    def test_status_recorder_blocked_does_not_delay_the_snapshot(self):
+        release = threading.Event()
+        recorder = MagicMock()
+        recorder.success.side_effect = lambda: release.wait(5)
+        seen = {}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+            started = time.monotonic()
+
+            def on_sleep():
+                seen["elapsed"] = time.monotonic() - started
+                seen["snapshots"] = len(list(output_dir.glob("*.json")))
+                release.set()
+
+            self._run(output_dir, recorder, [self.BODY], on_sleep)
+        self.assertEqual(seen["snapshots"], 1)
+        self.assertLess(seen["elapsed"], 1)
+
+    def test_blocked_status_write_is_never_queued_twice(self):
+        release = threading.Event()
+        recorder = MagicMock()
+        recorder.success.side_effect = lambda: release.wait(5)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            self._run(Path(temp_dir), recorder, [self.BODY, self.BODY], release.set)
+        # Le premier appel est bloqué pendant le second cycle : une seule soumission.
+        self.assertEqual(recorder.success.call_count, 1)
+
+    def test_submit_status_success_skips_while_previous_write_is_pending(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        release = threading.Event()
+        recorder = MagicMock()
+        recorder.success.side_effect = lambda: release.wait(5)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            first = submit_status_success(executor, recorder, None)
+            second = submit_status_success(executor, recorder, first)
+            self.assertIs(second, first)
+            release.set()
+            first.result()
+            third = submit_status_success(executor, recorder, first)
+            self.assertIsNot(third, first)
+            third.result()
+        self.assertEqual(recorder.success.call_count, 2)

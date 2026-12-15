@@ -21,10 +21,12 @@ try:
     from scripts.alerts_loader import fetch_alerts
     from scripts.env_files import captures_dir, load_env_files
     from scripts.snapshot_lock import snapshot_directory_lock
+    from scripts.task_status import ThrottledSuccess
 except ImportError:  # lancement direct : python3 scripts/collect_tcl_passages.py
     from alerts_loader import fetch_alerts
     from env_files import captures_dir, load_env_files
     from snapshot_lock import snapshot_directory_lock
+    from task_status import ThrottledSuccess
 
 
 API_URL = (
@@ -335,13 +337,28 @@ def _archive_completed_days_unlocked(output_dir: Path, today: date) -> list[Path
     return created_archives
 
 
+def submit_status_success(
+    executor: ThreadPoolExecutor, status_recorder: ThrottledSuccess, pending: Future | None
+) -> Future | None:
+    """Soumet l'enregistrement de la réussite sans jamais en empiler plus d'un.
+
+    Une écriture bloquée (verrou en base) ne doit ni retarder la collecte ni accumuler de tâches :
+    tant que la précédente n'est pas terminée, cette réussite n'est pas soumise.
+    """
+    if pending is not None and not pending.done():
+        return pending
+    return executor.submit(status_recorder.success)
+
+
 def collect(
     output_dir: Path,
     interval: float,
     username: str,
     password: str,
     alerts_interval: float = DEFAULT_ALERTS_INTERVAL,
+    status_recorder: ThrottledSuccess | None = None,
 ) -> None:
+    status_recorder = status_recorder or ThrottledSuccess("collect")
     output_dir.mkdir(parents=True, exist_ok=True)
     credentials = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
     request = Request(API_URL, headers={"Authorization": f"Basic {credentials}"})
@@ -352,7 +369,10 @@ def collect(
     last_alerts_check: float | None = None
     last_alerts_written: dict = {}
     auth_failures = AuthFailureTracker()
-    with ThreadPoolExecutor(max_workers=1) as archive_executor:
+    status_future: Future | None = None
+    # Fil dédié au statut, distinct de l'archivage : la collecte ne dépend jamais de la base.
+    with ThreadPoolExecutor(max_workers=1) as archive_executor, \
+            ThreadPoolExecutor(max_workers=1) as status_executor:
         while True:
             if archive_future is not None and archive_future.done():
                 try:
@@ -399,6 +419,7 @@ def collect(
                 timestamp = datetime.now(timezone.utc)
                 destination = write_snapshot(output_dir, timestamp, body)
                 print(f"{timestamp.isoformat()} — {len(body)} octets enregistrés dans {destination}")
+                status_future = submit_status_success(status_executor, status_recorder, status_future)
 
             if alerts_interval > 0 and (
                 last_alerts_check is None or time.monotonic() - last_alerts_check >= alerts_interval
