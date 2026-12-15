@@ -1,6 +1,6 @@
 # Plan — bloc « Statut » des tâches qui produisent les données du site
 
-Rédigé le 15/12/2026, à valider avant de coder. Complète l'encart « Les données du projet » (README, « Frontend ») et remplace, pour le public, la « page d'état en lecture seule » de la ROADMAP (étape 11).
+Rédigé le 15/12/2026, fait le 15/12/2026. Complète l'encart « Les données du projet » (README, « Frontend ») et remplace, pour le public, la « page d'état en lecture seule » de la ROADMAP (étape 11).
 
 ## 1. Intention
 
@@ -55,15 +55,15 @@ Nouvelle route `GET /api/status` (une requête sur `task_runs`), réponse gardé
 
 ### Prochaine exécution
 
-Calculée côté site (`frontend/src/lib/taskSchedule.ts`), heure de Paris :
+Calculée côté site (`frontend/src/lib/taskStatus.ts`), heure de Paris :
 
 - **Collectes** : « en continu, toutes les 2 min » / « toutes les 30 s ». La dernière réussite est enregistrée au plus une fois par minute : état **« en retard »** (orange) au-delà de 10 min pour les annonces et de 5 min pour les positions, **« interrompue »** (rouge) au-delà de 30 min (tolérance des refus HTTP 401 des collecteurs) ; sinon « il y a N min ».
 - **Calcul** : la prochaine exécution utile. Après une réussite : « demain à 05h30 » (le passage de 12h00 ne fait rien). Après un échec de 05h30 : « en échec, nouvel essai à 12h00 » ; après un échec de 12h00 : « en échec, prochain essai demain à 05h30 ». Avant 05h30 sans calcul du jour : « aujourd'hui à 05h30 ».
-- Les horaires et intervalles sont recopiés dans `taskSchedule.ts` ; **un test Python** (`tests/test_deployment.py`) vérifie qu'ils restent identiques à `deployment/tcl-aggregate.timer` et aux `--interval` de `deployment/run.sh`.
+- Les horaires et intervalles sont recopiés dans `taskStatus.ts` ; **un test Python** (`tests/test_deployment.py`) vérifie qu'ils restent identiques à `deployment/tcl-aggregate.timer` et aux `--interval` de `deployment/run.sh`.
 
 ### Affichage
 
-Bloc `<details>` replié, à part, juste au-dessus de « Les données du projet », titre « Statut : collecte et calcul ». Même panneau teinté ; une ligne par tâche, titre à gauche (au-dessus sur mobile), puis « dernière réussite » et « prochaine » ; une pastille d'état discrète (vert : à jour, orange : en retard ou interrompue, rouge : en échec). Chargé à l'ouverture, puis rechargé chaque minute tant qu'il est ouvert.
+Bloc `<details>` replié, à part, juste au-dessus de « Les données du projet », titre « Statut : collecte et calcul ». Même panneau teinté ; une ligne par tâche, titre à gauche (au-dessus sur mobile), puis « dernière réussite » et « prochaine » ; une pastille d'état discrète (vert : à jour, orange : en retard, rouge : interrompue ou en échec, gris : en cours ou inconnu). Chargé à l'ouverture, puis rechargé chaque minute tant qu'il est ouvert.
 
 ## 5. Laissé au développeur
 

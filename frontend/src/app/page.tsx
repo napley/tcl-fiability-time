@@ -1,5 +1,6 @@
 import Dashboard from '@/components/Dashboard';
 import ProjectInfo from '@/components/ProjectInfo';
+import StatusInfo from '@/components/StatusInfo';
 import { DAY_ON_TIME_GREEN_MIN, DAY_ON_TIME_ORANGE_MIN, ON_TIME_MAX_SEC, PARTIAL_ARRIVAL_COVERAGE } from '@/lib/delays';
 
 const percent = (share: number) => `${Math.round(share * 100)} %`;
@@ -63,6 +64,7 @@ export default function HomePage() {
         </details>
       </header>
       <Dashboard />
+      <StatusInfo />
       <ProjectInfo />
       <footer className="page-footer">
         Données : SYTRAL Mobilités et Métropole de Lyon,{' '}

@@ -2527,6 +2527,41 @@ h1 {
   }
 }
 
+/* Bloc « Statut » (StatusInfo) : même panneau que « Les données du projet », pastille d'état par tâche. */
+.status-info {
+  margin-top: 16px;
+}
+
+.status-pill {
+  display: inline-block;
+  padding: 1px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.status-pill.is-ok {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.status-pill.is-late {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.status-pill.is-stopped,
+.status-pill.is-failed {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.status-pill.is-running,
+.status-pill.is-unknown {
+  background: #f1f5f9;
+  color: #475569;
+}
+
 /* Offre réduite de la journée (OfferBadge) : plan de transport publié au dernier moment.
    Étiquette seule sur sa ligne, sous la date, la pastille et les badges. */
 .day-heading .day-offer,
