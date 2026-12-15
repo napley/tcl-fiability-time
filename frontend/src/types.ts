@@ -91,7 +91,7 @@ export interface TripJourney {
   is_suspect: boolean;
   is_observed: boolean;
   /** V2 : retard mesuré par la position GPS du véhicule ou estimé par le flux (null : aucun, ou fiche antérieure). */
-  start_delay_source: DelaySource | null;
+  start_delay_source: Exclude<DelaySource, 'repli_gps'> | null;
   end_delay_source: DelaySource | null;
   /**
    * Trajet modifié (demi-tour avant le terminus, ou départ en cours de route), constaté par
@@ -102,7 +102,12 @@ export interface TripJourney {
   served_start_offset_sec: number;
 }
 
-export type DelaySource = 'mesure' | 'estimation';
+/**
+ * Source d'un retard : `mesure` (position GPS), `estimation` (annonce `E` du flux) ou, à
+ * l'arrivée seulement, `repli_gps` (arrivée estimée d'après la dernière position GPS, sans
+ * mesure ni annonce : README, « Calculs »). `repli_gps` compte comme une estimation.
+ */
+export type DelaySource = 'mesure' | 'estimation' | 'repli_gps';
 /** Morceau d'une ligne du journal des changements (`lib/changelog.ts`). */
 export type ChangelogInline =
   | { kind: 'text' | 'strong' | 'code'; text: string }

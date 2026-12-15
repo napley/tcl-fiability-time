@@ -105,7 +105,7 @@ def load_gtfs(
     - trips: dict[trip_id, {route_id, direction_id, service_id}]
     - trip_schedules: dict[trip_id, {premier/dernier arrêt, départ, arrivée, durée, service_id}]
     - trip_stop_times: dict[trip_id, (arrêts dans l'ordre, heures d'arrivée, heures de départ)] en secondes
-    - routes: dict[route_id, {route_short_name, route_long_name}]
+    - routes: dict[route_id, {route_short_name, route_long_name, route_type}]
     - stops: dict[stop_id, {stop_name}]
     - calendar, calendar_dates: lignes brutes des fichiers GTFS
     
@@ -232,6 +232,8 @@ def load_gtfs_file(gtfs_zip_path: Path) -> dict | None:
                 row["route_id"]: {
                     "route_short_name": row.get("route_short_name", ""),
                     "route_long_name": row.get("route_long_name", ""),
+                    # 0 tramway, 3 bus (correction du repli GPS, aggregation/positions.py).
+                    "route_type": row.get("route_type", ""),
                 }
                 for row in parse_gtfs_csv(zf, "routes.txt")
                 if row.get("route_id")

@@ -36,18 +36,24 @@ const DELTA_SUBJECTS: Record<DeltaSubject, { missing: string; noun: string; femi
 
 /**
  * Infobulle d'un écart du tableau : sens de l'écart en toutes lettres et sa nature, mesure
- * GPS (V2) ou estimation du flux (« Arrivée mesurée par GPS 3 min après l’heure prévue »).
+ * GPS (V2) ou estimation du flux (« Arrivée mesurée par GPS 3 min après l’heure prévue »),
+ * ou repli GPS de l'arrivée (« Arrivée estimée d’après la dernière position GPS, 3 min après
+ * l’heure prévue »).
  */
 export function describeDelta(
   subject: DeltaSubject,
   seconds: number | null,
   isSuspect = false,
   measured = false,
+  gpsFallback = false,
 ): string {
   const prefix = isSuspect ? 'Annonce incohérente, hors statistiques. ' : '';
   const { missing, noun, feminine } = DELTA_SUBJECTS[subject];
   if (seconds === null) return prefix + missing;
-  const nature = measured ? `mesuré${feminine ? 'e' : ''} par GPS` : `estimé${feminine ? 'e' : ''}`;
+  const estimated = `estimé${feminine ? 'e' : ''}`;
+  const nature = measured
+    ? `mesuré${feminine ? 'e' : ''} par GPS`
+    : gpsFallback ? `${estimated} d’après la dernière position GPS,` : estimated;
   const minutes = Math.round(seconds / 60);
   if (subject === 'duration') {
     if (minutes === 0) return `${prefix}${noun} ${nature} de la durée prévue`;
@@ -62,6 +68,21 @@ export function measuredDeltas(journey: TripJourney): Record<DeltaSubject, boole
   const departure = journey.start_delay_source === 'mesure';
   const arrival = journey.end_delay_source === 'mesure';
   return { departure, arrival, duration: departure && arrival };
+}
+
+/**
+ * Arrivée estimée d'après la dernière position GPS du véhicule (repli de dernière chance,
+ * sans mesure ni annonce temps réel près du terminus) : une estimation, sans ◉.
+ */
+export function isGpsFallbackArrival(journey: TripJourney): boolean {
+  return journey.end_delay_source === 'repli_gps';
+}
+
+/** « arrivée estimée d’après la dernière position GPS, 12 min avant le terminus » (détail d'une course). */
+export function gpsFallbackArrivalPlace(leadSec: number | null): string {
+  return leadSec !== null
+    ? `arrivée estimée d’après la dernière position GPS, ${Math.round(leadSec / 60)} min avant le terminus`
+    : 'arrivée estimée d’après la dernière position GPS, peu avant le terminus';
 }
 
 /** Écart compact pour le tableau : minutes arrondies et signées (« +3 », « −91 », « 0 »), « — » sans estimation. */
@@ -123,7 +144,8 @@ export function journeyDataStatus(journey: TripJourney): string {
 /**
  * Côtés modifiés d'un trajet (README, « Calculs ») : départ en cours de route (premier arrêt
  * desservi après le premier arrêt prévu), fin avant le terminus (dernier arrêt desservi,
- * mesuré ou non, avant le terminus ; une estimation près du terminus n'en est pas une).
+ * mesuré ou non, avant le terminus ; une estimation près du terminus, annonce `E` ou repli
+ * GPS, n'en est pas une).
  */
 export function routeModification(journey: TripJourney): { start: boolean; end: boolean } {
   if (!journey.route_modified) return { start: false, end: false };
@@ -131,7 +153,8 @@ export function routeModification(journey: TripJourney): { start: boolean; end: 
     start: journey.served_start_offset_sec > 0,
     end: journey.end_delay_stop_id !== null
       && journey.end_delay_stop_id !== journey.end_stop_id
-      && journey.end_delay_source !== 'estimation',
+      && journey.end_delay_source !== 'estimation'
+      && journey.end_delay_source !== 'repli_gps',
   };
 }
 

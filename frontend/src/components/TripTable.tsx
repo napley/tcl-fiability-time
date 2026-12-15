@@ -7,6 +7,7 @@ import {
   formatCompactDuration,
   formatJourneyTime,
   getDifferenceClass,
+  isGpsFallbackArrival,
   JOURNEY_DATA_LABELS,
   journeyDataKind,
   measuredDeltas,
@@ -66,7 +67,8 @@ export function TripStateLegend() {
       </details>
       <p className="trips-panel-note">
         Écarts en minutes par rapport à l’horaire prévu : <MeasuredMark /> mesurés par la position GPS
-        du véhicule, sinon estimés d’après les annonces temps réel de TCL. Cliquez une course pour son détail.
+        du véhicule, sinon estimés d’après les annonces temps réel de TCL ou, à défaut pour l’arrivée,
+        d’après la dernière position GPS. Cliquez une course pour son détail.
       </p>
     </>
   );
@@ -155,7 +157,10 @@ export default function TripTable({ journeys, stats = [] }: TripTableProps) {
                       {formatJourneyTime(journey.scheduled_arrival_time_sec)}
                       <span
                         className={`trip-table-delta${deltaClass(journey.end_delay_sec)}`}
-                        title={describeDelta('arrival', journey.end_delay_sec, kind === 'suspect', measured.arrival)}
+                        title={describeDelta(
+                          'arrival', journey.end_delay_sec, kind === 'suspect', measured.arrival,
+                          isGpsFallbackArrival(journey),
+                        )}
                       >
                         {formatCompactDelta(journey.end_delay_sec)}
                         {measured.arrival ? <MeasuredMark /> : null}

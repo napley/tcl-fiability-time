@@ -27,3 +27,15 @@ ARRIVAL_FALLBACK_WINDOW = timedelta(minutes=20)
 IMPLAUSIBLE_EARLY_SEC = -20 * 60
 ENDPOINT_ESTIMATE_MAX_LEAD = timedelta(minutes=10)
 ENDPOINT_ESTIMATE_MAX_LAG = timedelta(minutes=10)
+# Repli GPS (15/12/2026, `positions.gps_fallback_arrival`) : arrivée de dernière chance,
+# quand une course suivie par GPS n'a ni arrivée mesurée ni estimation `E`. Retard au
+# dernier relevé situé sur le parcours, supposé conservé jusqu'au terminus. Simulé sur
+# 4 journées (10, 11, 13 et 14/12/2026) en retirant les derniers relevés d'arrivées
+# mesurées : P90 de l'erreur ≈ 2 min à 0–5 min prévues du terminus, 3,4 min à 5–10,
+# 3,8 min à 10–15, 4,6 min à 15–20 ; même fenêtre que le repli `E` (ARRIVAL_FALLBACK_WINDOW).
+GPS_FALLBACK_WINDOW = timedelta(minutes=20)
+# Bus seulement (`route_type` 3 du GTFS) : le repli GPS surestime le retard d'environ
+# +0,8 min, de façon constante de 0 à 25 min restantes (mêmes 4 journées) ; biais ≈ 0 pour
+# le tram. Probablement la marge des horaires en fin de parcours : à revérifier si les
+# horaires changent.
+GPS_FALLBACK_BUS_CORRECTION_SEC = -48

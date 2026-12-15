@@ -261,6 +261,12 @@ def apply_measured_endpoints(journeys: Iterable[dict], measured: dict[tuple[str,
     lieu, elle reste dans `*_delay_estimate_sec`) ; `scheduled_duration_sec` devient la durée
     prévue de la partie desservie, `served_start_offset_sec` le décalage prévu de son premier
     arrêt. `route_modified` marque la fiche.
+
+    Repli GPS (`gps_fallback` de la mesure, `positions.gps_fallback_arrival`) : en dernier
+    recours, pour une course sans arrivée mesurée ni estimation `E`, hors trajet modifié côté
+    arrivée. Source `repli_gps`, compté comme une arrivée estimée ; `end_delay_stop_id` =
+    arrêt suivant le dernier relevé situé, `end_delay_lead_sec` = temps prévu restant
+    jusqu'au terminus, `end_delay_estimate_sec` reste None.
     """
     measured = measured or {}
     for journey in journeys:
@@ -292,6 +298,12 @@ def apply_measured_endpoints(journeys: Iterable[dict], measured: dict[tuple[str,
             journey["end_delay_lead_sec"] = (
                 (measure["served_end_lead_sec"] if end_modified else 0) if measured_end is not None else None
             )
+        fallback = measure.get("gps_fallback")
+        if fallback and journey["end_delay_sec"] is None and not end_modified:
+            journey["end_delay_sec"] = fallback["end_delay_sec"]
+            journey["end_delay_source"] = "repli_gps"
+            journey["end_delay_stop_id"] = fallback["stop_id"]
+            journey["end_delay_lead_sec"] = fallback["lead_sec"]
         journey["is_observed"] = True
         journey["is_suspect"] = any(
             journey[f"{side}_delay_source"] == "estimation"

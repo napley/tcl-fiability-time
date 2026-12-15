@@ -4,8 +4,13 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ## 15/12/2026
 
+### Calculs
+
+- **Repli GPS de l’arrivée** : une course suivie par GPS sans arrivée mesurée ni estimée par TCL reçoit une arrivée estimée d’après sa dernière position sur le parcours, à 20 min prévues au plus du terminus (−48 s pour les bus) ; environ 150 à 300 courses de plus par jour, moins de 1 % des courses suivies (README, « Retards au départ et à l’arrivée »).
+
 ### Site
 
+- Une arrivée estimée d’après la dernière position GPS l’indique au survol du tableau et dans le détail de la course (« arrivée estimée d’après la dernière position GPS, N min avant le terminus »), sans ◉ (README, « Frontend »).
 - Nouveau bloc **« Statut : collecte et calcul »**, au-dessus des données du projet : dernière réussite et prochaine exécution des horaires temps réel aux arrêts, des positions GPS et du calcul de la veille, avec un état (à jour, en retard, interrompue, en échec) (README, « Frontend »).
 - Encart **« Les données du projet »** remis en forme : un panneau à trois lignes (Données, Version, Changements), chiffres clés en tête, journées à offre réduite et coupures en étiquettes, une carte par journée de changements (README, « Frontend »).
 

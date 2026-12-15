@@ -168,6 +168,15 @@ def aggregate_and_import_by_service_date(
                 complete_service_dates=[service_date],
                 measured_endpoints={(service_date, trip_id): value for trip_id, value in measured.items()},
             )
+            if vehicle_tracks_for:
+                # Repli GPS : retenu seulement sans arrivée mesurée ni estimation `E`.
+                measure_counts["arrivees_repli_gps"] = sum(
+                    journey.get("end_delay_source") == "repli_gps" for journey in trip_journeys
+                )
+                print(
+                    f"  Repli GPS : {measure_counts['arrivees_repli_gps']} arrivée(s) estimée(s) "
+                    "d'après la dernière position du véhicule"
+                )
             if not stats_list:
                 print(f"⚠ Aucune statistique exploitable pour le {service_date}; lot non importé")
                 return

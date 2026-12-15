@@ -139,14 +139,25 @@ TRIP_JOURNEY_SUSPECT_MIGRATION = """
 # V2 : départ et arrivée mesurés par la position des véhicules ou estimés par le flux
 # (source de chaque valeur), avec l'estimation gardée à côté de la mesure.
 DELAY_SOURCES = ("mesure", "estimation")
+# Arrivée seulement : repli GPS (15/12/2026), arrivée estimée d'après la dernière position.
+END_DELAY_SOURCES = (*DELAY_SOURCES, "repli_gps")
 TRIP_JOURNEY_DELAY_SOURCE_MIGRATION = """
     ALTER TABLE trip_journeys
     ADD COLUMN IF NOT EXISTS start_delay_source TEXT
         CHECK (start_delay_source IN ('mesure', 'estimation')),
     ADD COLUMN IF NOT EXISTS end_delay_source TEXT
-        CHECK (end_delay_source IN ('mesure', 'estimation')),
+        CHECK (end_delay_source IN ('mesure', 'estimation', 'repli_gps')),
     ADD COLUMN IF NOT EXISTS start_delay_estimate_sec INTEGER,
     ADD COLUMN IF NOT EXISTS end_delay_estimate_sec INTEGER
+"""
+# Repli GPS (15/12/2026) : source `repli_gps` admise à l'arrivée. Nom donné par PostgreSQL
+# à la contrainte de colonne de TRIP_JOURNEY_DELAY_SOURCE_MIGRATION et de postgres/init.sql.
+END_DELAY_SOURCE_CONSTRAINT_NAME = "trip_journeys_end_delay_source_check"
+END_DELAY_SOURCE_CHECK_MIGRATION = f"""
+    ALTER TABLE trip_journeys
+    DROP CONSTRAINT IF EXISTS {END_DELAY_SOURCE_CONSTRAINT_NAME},
+    ADD CONSTRAINT {END_DELAY_SOURCE_CONSTRAINT_NAME}
+    CHECK (end_delay_source IN ('mesure', 'estimation', 'repli_gps'))
 """
 # Trajet modifié (demi-tour avant le terminus ou départ en cours de route) : la fiche
 # décrit la partie desservie (README, section Calculs).
@@ -290,6 +301,11 @@ SCHEMA_STATE_QUERY = f"""
     FROM pg_constraint
     WHERE conname = '{COLLECTION_GAP_CAUSE_CONSTRAINT_NAME}'
       AND conrelid = to_regclass('collection_gaps')
+    UNION ALL
+    SELECT 'end_source_constraint', pg_get_constraintdef(oid)
+    FROM pg_constraint
+    WHERE conname = '{END_DELAY_SOURCE_CONSTRAINT_NAME}'
+      AND conrelid = to_regclass('trip_journeys')
 """
 
 
@@ -333,6 +349,11 @@ def pending_schema_migrations(state_rows) -> list[str]:
         "trip_journeys.start_delay_estimate_sec", "trip_journeys.end_delay_estimate_sec",
     } <= columns:
         pending.append(TRIP_JOURNEY_DELAY_SOURCE_MIGRATION)
+    end_source_constraints = [
+        definition for kind, definition in state_rows if kind == "end_source_constraint"
+    ]
+    if not any("repli_gps" in definition for definition in end_source_constraints):
+        pending.append(END_DELAY_SOURCE_CHECK_MIGRATION)
     if not {"trip_journeys.route_modified", "trip_journeys.served_start_offset_sec"} <= columns:
         pending.append(TRIP_JOURNEY_ROUTE_MODIFIED_MIGRATION)
     if TRIP_JOURNEY_INDEX_NAME not in indexes:
@@ -655,8 +676,12 @@ def _validate_trip_journeys(records):
         sources = []
         for side, delay in (("start", start_delay_sec), ("end", end_delay_sec)):
             source = record.get(f"{side}_delay_source")
-            if source is not None and source not in DELAY_SOURCES:
-                raise ValueError(f"{location}.{side}_delay_source must be 'mesure', 'estimation' or null")
+            allowed = END_DELAY_SOURCES if side == "end" else DELAY_SOURCES
+            if source is not None and source not in allowed:
+                raise ValueError(
+                    f"{location}.{side}_delay_source must be "
+                    + ", ".join(f"'{value}'" for value in allowed) + " or null"
+                )
             if source is not None and delay is None:
                 raise ValueError(f"{location}.{side}_delay_source requires a {side} delay")
             sources.append(source)

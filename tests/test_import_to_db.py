@@ -9,6 +9,7 @@ from scripts.import_to_db import (
     ALERT_DELETE,
     ALERT_UPSERT,
     COLLECTION_GAP_UPSERT,
+    END_DELAY_SOURCE_CHECK_MIGRATION,
     LEGACY_ALERT_DELETE,
     PLANNED_OFFER_CREATE,
     PLANNED_OFFER_DELETE,
@@ -66,6 +67,10 @@ COMPLETE_SCHEMA_STATE = [
     (
         "gap_cause_constraint",
         "CHECK ((cause = ANY (ARRAY['collecte'::text, 'api'::text, 'flux_vide'::text])))",
+    ),
+    (
+        "end_source_constraint",
+        "CHECK ((end_delay_source = ANY (ARRAY['mesure'::text, 'estimation'::text, 'repli_gps'::text])))",
     ),
 ]
 
@@ -427,6 +432,23 @@ class ImportValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "start_delay_source requires a start delay"):
             validate_data(document)
 
+    def test_gps_fallback_source_is_accepted_for_the_arrival_only(self):
+        # Repli GPS (15/12/2026) : arrivée estimée d'après la dernière position, sans estimation E.
+        document = sample_document()
+        journey = document["trip_journeys"][0]
+        journey.update(start_delay_source="mesure", end_delay_source="repli_gps",
+                       end_delay_estimate_sec=None)
+        self.assertEqual(validate_data(document)[2][0][-6:-2],
+                         ("mesure", "repli_gps", None, None))
+        journey["start_delay_source"] = "repli_gps"
+        with self.assertRaisesRegex(ValueError, "start_delay_source must be 'mesure', 'estimation' or null"):
+            validate_data(document)
+        journey["start_delay_source"] = "mesure"
+        journey["end_delay_sec"] = None
+        journey["effective_duration_sec"] = journey["duration_delta_sec"] = None
+        with self.assertRaisesRegex(ValueError, "end_delay_source requires a end delay"):
+            validate_data(document)
+
     def test_rejects_duplicate_trip_journey_keys(self):
         document = sample_document()
         document["trip_journeys"].append(document["trip_journeys"][0].copy())
@@ -598,6 +620,30 @@ class SchemaMigrationTests(unittest.TestCase):
                  if not (row[0] == "column" and row[1].split(".")[-1] in v2_columns)]
         self.assertEqual(pending_schema_migrations(state), [TRIP_JOURNEY_DELAY_SOURCE_MIGRATION])
         self.assertEqual(pending_schema_migrations(COMPLETE_SCHEMA_STATE), [])
+
+    def test_end_delay_source_constraint_admits_the_gps_fallback_once(self):
+        # Base antérieure au repli GPS (15/12/2026) : contrainte nommée par PostgreSQL d'après
+        # la colonne, remplacée une fois, puis plus rien.
+        outdated = [row for row in COMPLETE_SCHEMA_STATE if row[0] != "end_source_constraint"] + [(
+            "end_source_constraint",
+            "CHECK ((end_delay_source = ANY (ARRAY['mesure'::text, 'estimation'::text])))",
+        )]
+        self.assertEqual(ensure_schema(FakeDatabase(schema_state=outdated).connect()),
+                         [END_DELAY_SOURCE_CHECK_MIGRATION])
+        self.assertEqual(ensure_schema(FakeDatabase().connect()), [])
+        # Idempotente : supprime la contrainte si elle existe avant de la recréer.
+        self.assertIn("DROP CONSTRAINT IF EXISTS trip_journeys_end_delay_source_check",
+                      END_DELAY_SOURCE_CHECK_MIGRATION)
+        self.assertIn("'repli_gps'", END_DELAY_SOURCE_CHECK_MIGRATION)
+        # Le départ n'admet pas le repli GPS.
+        self.assertNotIn("start_delay_source", END_DELAY_SOURCE_CHECK_MIGRATION)
+        # Contrainte absente (colonne créée par une ancienne migration puis contrainte perdue) :
+        # recréée aussi, après l'ajout des colonnes.
+        missing = [row for row in COMPLETE_SCHEMA_STATE if row[0] != "end_source_constraint"]
+        self.assertEqual(pending_schema_migrations(missing), [END_DELAY_SOURCE_CHECK_MIGRATION])
+        no_sources = [row for row in missing if row != ("column", "trip_journeys.end_delay_source")]
+        pending = pending_schema_migrations(no_sources)
+        self.assertEqual(pending, [TRIP_JOURNEY_DELAY_SOURCE_MIGRATION, END_DELAY_SOURCE_CHECK_MIGRATION])
 
     def test_planned_offer_table_is_created_once(self):
         state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "planned_offer.service_date")]

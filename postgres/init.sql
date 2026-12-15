@@ -62,9 +62,10 @@ CREATE TABLE IF NOT EXISTS trip_journeys (
     -- Annonce incohérente (avance de plus de 20 min) : conservée, hors statistiques
     is_suspect BOOLEAN NOT NULL DEFAULT FALSE,
     -- V2 : source des retards (position des véhicules ou estimation du flux) et
-    -- estimation gardée à côté de la mesure ; NULL avant le recalcul (estimation)
+    -- estimation gardée à côté de la mesure ; NULL avant le recalcul (estimation) ;
+    -- repli_gps : arrivée estimée d'après la dernière position GPS (repli de dernière chance)
     start_delay_source TEXT CHECK (start_delay_source IN ('mesure', 'estimation')),
-    end_delay_source TEXT CHECK (end_delay_source IN ('mesure', 'estimation')),
+    end_delay_source TEXT CHECK (end_delay_source IN ('mesure', 'estimation', 'repli_gps')),
     start_delay_estimate_sec INTEGER,
     end_delay_estimate_sec INTEGER,
     -- Trajet modifié (demi-tour avant le terminus ou départ en cours de route, mesuré par

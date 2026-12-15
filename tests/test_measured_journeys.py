@@ -7,7 +7,7 @@ from scripts.aggregation.hourly import aggregate_by_hour
 
 DAY = "2026-12-04"
 # Course prévue (départ, heure) → 30 min de trajet, du premier arrêt « start » au terminus « end ».
-TRIPS = {"mesuree": 8, "mixte": 9, "estimee": 10, "gps_seule": 11, "suspecte": 12}
+TRIPS = {"mesuree": 8, "mixte": 9, "estimee": 10, "gps_seule": 11, "suspecte": 12, "repli": 13}
 
 
 def gtfs() -> dict:
@@ -50,6 +50,8 @@ PASSAGES = [
     estimate("estimee", "start", at(10, 0)), estimate("estimee", "end", at(10, 31)),
     # Annonce sous l'identifiant d'une autre course : 30 min d'avance au départ.
     estimate("suspecte", "start", at(11, 30)), estimate("suspecte", "end", at(12, 32)),
+    # Départ estimé, aucune estimation d'arrivée (derniers arrêts en théorique seulement).
+    estimate("repli", "start", at(13, 0)),
 ]
 MEASURED = {
     (DAY, "mesuree"): {"start_delay_sec": 150, "end_delay_sec": 120, "rejected": []},
@@ -157,6 +159,58 @@ class MeasuredJourneyTests(unittest.TestCase):
         by_hour = {stat["hour_slot"]: stat for stat in stats}
         self.assertEqual(by_hour[8]["median_delay_sec"], 150)
         self.assertEqual(by_hour[11]["estimated_trip_count"], 1)  # course vue par GPS seulement
+
+
+# Repli GPS (positions.gps_fallback_arrival) : dernier relevé situé 10 min prévues avant le terminus.
+FALLBACK = {"end_delay_sec": 180, "lead_sec": 600, "stop_id": "avant"}
+
+
+def with_fallback(trip_id: str, **measure) -> dict:
+    base = {"start_delay_sec": None, "end_delay_sec": None, "rejected": [], "relayed": False}
+    return {(DAY, trip_id): {**base, **measure, "gps_fallback": dict(FALLBACK)}}
+
+
+class GpsFallbackJourneyTests(unittest.TestCase):
+    def test_fallback_is_used_when_the_trip_has_no_other_arrival(self):
+        journey = journeys(with_fallback("repli", start_delay_sec=60))["repli"]
+        self.assertEqual((journey["end_delay_sec"], journey["end_delay_source"]), (180, "repli_gps"))
+        self.assertEqual((journey["end_delay_stop_id"], journey["end_delay_lead_sec"]), ("avant", 600))
+        self.assertIsNone(journey["end_delay_estimate_sec"])  # pas d'estimation E
+        self.assertEqual((journey["start_delay_sec"], journey["start_delay_source"]), (60, "mesure"))
+        self.assertEqual((journey["effective_duration_sec"], journey["duration_delta_sec"]), (1920, 120))
+        self.assertFalse(journey["is_suspect"])
+        # Sans positions : ni arrivée, ni durée.
+        self.assertEqual((journeys()["repli"]["end_delay_sec"], journeys()["repli"]["end_delay_source"]),
+                         (None, None))
+
+    def test_fallback_alone_with_the_estimated_departure(self):
+        journey = journeys(with_fallback("repli"))["repli"]
+        self.assertEqual((journey["start_delay_source"], journey["end_delay_source"]), ("estimation", "repli_gps"))
+        self.assertEqual(journey["duration_delta_sec"], 180)
+
+    def test_fallback_is_not_used_when_an_estimate_or_a_measure_exists(self):
+        # Estimation E au terminus (+4 min) : elle l'emporte.
+        journey = journeys(with_fallback("mixte", start_delay_sec=120))["mixte"]
+        self.assertEqual((journey["end_delay_sec"], journey["end_delay_source"]), (240, "estimation"))
+        # Arrivée mesurée : la mesure l'emporte.
+        journey = journeys(with_fallback("mesuree", start_delay_sec=150, end_delay_sec=120))["mesuree"]
+        self.assertEqual((journey["end_delay_sec"], journey["end_delay_source"]), (120, "mesure"))
+
+    def test_fallback_is_not_used_on_a_route_cut_short(self):
+        measured = with_fallback(
+            "repli", start_delay_sec=60, served_start_stop_id=None, served_end_stop_id="avant",
+            served_start_offset_sec=0, served_end_lead_sec=480, served_duration_sec=1320,
+        )
+        journey = journeys(measured)["repli"]
+        self.assertTrue(journey["route_modified"])
+        self.assertEqual((journey["end_delay_sec"], journey["end_delay_source"]), (None, None))
+
+    def test_fallback_counts_as_an_estimated_arrival_in_the_statistics(self):
+        stats, _, _ = aggregate_by_hour(PASSAGES, gtfs=gtfs(), complete_service_dates=[DAY],
+                                        measured_endpoints=with_fallback("repli", start_delay_sec=60))
+        by_hour = {stat["hour_slot"]: stat for stat in stats}
+        self.assertEqual(by_hour[13]["estimated_trip_count"], 1)
+        self.assertEqual(by_hour[13]["median_duration_delta_sec"], 120)
 
 
 if __name__ == "__main__":

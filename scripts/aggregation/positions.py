@@ -30,7 +30,11 @@ from collections.abc import Iterator
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from scripts.aggregation.constants import PARIS_TIMEZONE
+from scripts.aggregation.constants import (
+    GPS_FALLBACK_BUS_CORRECTION_SEC,
+    GPS_FALLBACK_WINDOW,
+    PARIS_TIMEZONE,
+)
 from scripts.aggregation.journeys import trip_stop_schedule
 from scripts.aggregation.service_dates import (
     gtfs_calendar_date_for_service_date,
@@ -254,6 +258,93 @@ def measured_endpoints(
     return result
 
 
+# Repli GPS (`gps_fallback_arrival`) : parcours approché par des segments droits entre arrêts
+# consécutifs ; un relevé à plus de GPS_OFF_ROUTE_M de tout segment est hors parcours. Parmi
+# les segments à au plus GPS_ORDER_TOLERANCE_M du plus proche, le premier l'emporte (une
+# ligne qui repasse près d'un arrêt déjà desservi ne fait pas sauter la progression).
+GPS_OFF_ROUTE_M = 150
+GPS_ORDER_TOLERANCE_M = 30
+
+
+def _project(point: Point, a: Point, b: Point) -> tuple[float, float]:
+    """(distance en m, fraction 0..1) du point projeté sur le segment a-b (plan local)."""
+    k = math.cos(math.radians(a[0]))
+    ax, ay, bx, by = a[1] * k, a[0], b[1] * k, b[0]
+    px, py = point[1] * k, point[0]
+    dx, dy = bx - ax, by - ay
+    norm = dx * dx + dy * dy
+    fraction = 0.0 if norm == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / norm))
+    projected = (a[0] + fraction * (b[0] - a[0]), a[1] + fraction * (b[1] - a[1]))
+    return distance_m(point, projected), fraction
+
+
+def locate_track(
+    track: list[tuple[datetime, Point]], stop_points: list[Point | None],
+) -> list[tuple[datetime, Point, int, float] | None]:
+    """Situe chaque relevé sur le parcours : (heure, position, rang du segment, fraction), ou
+    None hors du parcours. Progression monotone : jamais avant le segment du relevé précédent."""
+    current = 0
+    located: list[tuple[datetime, Point, int, float] | None] = []
+    for moment, point in track:
+        candidates = [
+            (index, *_project(point, stop_points[index], stop_points[index + 1]))
+            for index in range(current, len(stop_points) - 1)
+            if stop_points[index] is not None and stop_points[index + 1] is not None
+        ]
+        best = min((distance for _, distance, _ in candidates), default=None)
+        if best is None or best > GPS_OFF_ROUTE_M:
+            located.append(None)
+            continue
+        index, _, fraction = next(c for c in candidates if c[1] <= best + GPS_ORDER_TOLERANCE_M)
+        current = index
+        located.append((moment, point, index, fraction))
+    return located
+
+
+def gps_fallback_arrival(
+    track: list[tuple[datetime, Point]],
+    stops: tuple[tuple[str, ...], list[int], list[int]],
+    coordinates: dict[str, Point],
+    calendar_day: date,
+    departed: datetime | None = None,
+    correction_sec: int = 0,
+) -> dict | None:
+    """Arrivée estimée d'après le dernier relevé de la course situé sur le parcours (repli GPS).
+
+    Retard = heure du relevé − horaire prévu interpolé à cet endroit (départ prévu de l'arrêt
+    du segment + fraction × durée prévue du segment), supposé conservé jusqu'au terminus, plus
+    `correction_sec` (biais des bus, `GPS_FALLBACK_BUS_CORRECTION_SEC`). Un relevé encore dans
+    le rayon de départ est ignoré. Rien si le temps prévu restant dépasse `GPS_FALLBACK_WINDOW`,
+    si le relevé n'est pas postérieur au départ mesuré (`departed`) ou si le retard sort des
+    garde-fous de l'arrivée mesurée. Renvoie `{"end_delay_sec", "lead_sec", "stop_id"}`
+    (`stop_id` : arrêt suivant le relevé, fin du segment) ou None.
+    """
+    stop_ids, arrivals, departures = stops
+    if len(stop_ids) < 2:
+        return None
+    stop_points = [coordinates.get(stop_id) for stop_id in stop_ids]
+    first = stop_points[0]
+    midnight = datetime.combine(calendar_day, datetime.min.time())
+    for found in reversed(locate_track(sorted(track), stop_points)):
+        if found is None:
+            continue
+        moment, point, index, fraction = found
+        if index == 0 and first is not None and distance_m(first, point) <= DEPARTURE_RADIUS_M:
+            continue
+        if departed is not None and moment <= departed:
+            return None
+        scheduled = departures[index] + fraction * (arrivals[index + 1] - departures[index])
+        lead = arrivals[-1] - scheduled
+        if lead > GPS_FALLBACK_WINDOW.total_seconds():
+            return None
+        delay = round((moment - midnight).total_seconds() - scheduled) + correction_sec
+        low, high = MEASURED_END_DELAY_RANGE
+        if not low <= delay <= high:
+            return None
+        return {"end_delay_sec": delay, "lead_sec": round(lead), "stop_id": stop_ids[index + 1]}
+    return None
+
+
 # Positions d'une date de service, par course : tableau plat [t, lat, lon, t, lat, lon…]
 # (t en secondes, heure de Paris sans fuseau) : environ 860 000 positions un jour de
 # semaine, trop pour des tuples de datetime.
@@ -460,9 +551,15 @@ def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: dat
     prévu du premier arrêt desservi (`served_start_offset_sec`), la durée prévue restante
     après le dernier (`served_end_lead_sec`) et la durée prévue de la partie desservie
     (`served_duration_sec`).
+
+    Repli GPS : sans arrivée mesurée, et hors trajet modifié côté arrivée, le résultat porte
+    `gps_fallback` (`gps_fallback_arrival`), retenu seulement si la course n'a pas non plus
+    d'estimation `E` d'arrivée (`journeys.apply_measured_endpoints`). Correction des bus
+    (`route_type` 3 du GTFS) : `GPS_FALLBACK_BUS_CORRECTION_SEC`.
     """
     coordinates = stop_coordinates(gtfs)
     schedules = gtfs.get("trip_schedules", {})
+    routes = gtfs.get("routes", {})
     relays = getattr(tracks, "relays", {})
     turns = getattr(tracks, "turns", {})
     measured: dict[str, dict] = {}
@@ -490,7 +587,27 @@ def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: dat
             )
             counts["trajets_modifies"] += 1
         counts["ecartes"] += len(result["rejected"])
-        if result["start_delay_sec"] is None and result["end_delay_sec"] is None and not modified:
+        if (
+            result["end_delay_sec"] is None and "arrivee" not in result["rejected"]
+            and "end" not in turn and result.get("served_end_stop_id") is None
+        ):
+            served_departures = served[2]
+            departed = (
+                datetime.combine(calendar_day, datetime.min.time())
+                + timedelta(seconds=served_departures[0] + result["start_delay_sec"])
+                if result["start_delay_sec"] is not None else None
+            )
+            route_type = routes.get(schedule.get("route_id"), {}).get("route_type")
+            fallback = gps_fallback_arrival(
+                track_points(track), served, coordinates, calendar_day, departed,
+                GPS_FALLBACK_BUS_CORRECTION_SEC if route_type == "3" else 0,
+            )
+            if fallback is not None:
+                result["gps_fallback"] = fallback
+        if (
+            result["start_delay_sec"] is None and result["end_delay_sec"] is None
+            and not modified and "gps_fallback" not in result
+        ):
             continue
         counts["departs"] += result["start_delay_sec"] is not None
         counts["arrivees"] += result["end_delay_sec"] is not None

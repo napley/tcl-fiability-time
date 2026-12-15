@@ -3,6 +3,8 @@ import {
   formatDurationDelta,
   formatJourneyTime,
   getDifferenceClass,
+  gpsFallbackArrivalPlace,
+  isGpsFallbackArrival,
   journeyDataStatus,
   measuredDeltas,
   measurementPlace,
@@ -16,7 +18,8 @@ import { MeasuredMark } from './TripTable';
  * Détail complet d'une course : horaires prévus et estimés, arrêts de mesure, durées.
  * Titre lisible (heure de départ prévue et terminus), identifiant GTFS en petit dessous ;
  * sans aucune estimation, seule la durée prévue est affichée (les autres valeurs seraient vides).
- * V2 : une heure mesurée par la position GPS du véhicule est suivie de ◉.
+ * V2 : une heure mesurée par la position GPS du véhicule est suivie de ◉ ; une arrivée
+ * estimée d'après sa dernière position (repli GPS) n'en a pas.
  */
 export default function TripDetail({ journey }: { journey: TripJourney }) {
   const hasEstimate = journey.effective_departure_time_sec !== null
@@ -82,6 +85,7 @@ export default function TripDetail({ journey }: { journey: TripJourney }) {
                 'Départ estimé au premier arrêt', 'Départ estimé à un arrêt proche du départ'),
             measured.arrival
               ? (modified.end ? 'arrivée mesurée par GPS au dernier arrêt desservi' : 'arrivée mesurée par GPS au terminus')
+              : isGpsFallbackArrival(journey) ? gpsFallbackArrivalPlace(journey.end_delay_lead_sec)
               : modified.end ? null : measurementPlace(journey.end_delay_stop_id, journey.end_stop_id,
                 'arrivée estimée au terminus', journey.end_delay_lead_sec !== null
                   ? `arrivée estimée ${Math.round(journey.end_delay_lead_sec / 60)} min avant le terminus`

@@ -34,7 +34,8 @@ export default function HomePage() {
             </li>
             <li>
               Une course est <strong>suivie</strong> quand son départ et son arrivée sont mesurés ou estimés
-              (l’arrivée peut être estimée jusqu’à 20 min avant le terminus). Les courses sans
+              (l’arrivée peut être estimée jusqu’à 20 min avant le terminus, par TCL ou, à défaut,
+              d’après la dernière position GPS du véhicule). Les courses sans
               temps réel ne comptent ni à l’heure ni en retard.
             </li>
             <li>

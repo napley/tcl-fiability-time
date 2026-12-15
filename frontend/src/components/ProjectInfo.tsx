@@ -102,7 +102,7 @@ function DataSection({ about }: { about: AboutResponse }) {
       <p className="project-info-meta">
         Annonces temps réel relevées toutes les 2 min
         {data.first_gps_date ? <>, positions GPS des véhicules toutes les 30 s depuis le {frenchDate(data.first_gps_date)}</> : null}
-        {hasGps ? <> ; GPS sur les 7 dernières journées, les autres départs et arrivées sont estimés par TCL</> : null}
+        {hasGps ? <> ; GPS sur les 7 dernières journées, les autres départs et arrivées sont estimés (annonces de TCL, quelques arrivées d’après la dernière position GPS)</> : null}
         {data.availability_share !== null ? <> ; disponibilité sur les {data.availability_days} dernières journées</> : null}.
       </p>
       {gaps.length > 0 ? (

@@ -59,6 +59,7 @@ class GtfsTripScheduleTests(unittest.TestCase):
         self.assertEqual(gtfs["stops"]["start"]["stop_lat"], 45.7578)
         self.assertEqual(gtfs["stops"]["start"]["stop_lon"], 4.832)
         self.assertNotIn("stop_lat", gtfs["stops"]["end"])  # coordonnées absentes : rien d'inventé
+        self.assertEqual(gtfs["routes"]["route-31"]["route_type"], "")  # colonne absente : rien d'inventé
         self.assertEqual(get_active_service_ids(gtfs, "2026-11-23"), {"weekday"})
         self.assertEqual(get_active_service_ids(gtfs, "2026-11-24"), {"special"})
 
@@ -127,6 +128,12 @@ class TripMatchingTests(unittest.TestCase):
                     + "PL1B-003KB-PL1B,20261204,1\n",
                 )
             self.gtfs = load_gtfs(gtfs_dir=gtfs_dir)
+
+    def test_route_type_distinguishes_trams_from_buses(self):
+        # Repli GPS : correction des bus (route_type 3) seulement, pas des tramways (0).
+        self.assertEqual(self.gtfs["routes"]["T7"]["route_type"], "0")
+        self.assertEqual(self.gtfs["routes"]["5001"]["route_type"], "3")
+        self.assertEqual(self.gtfs["routes"]["5001"]["route_short_name"], "231")
 
     def test_exact_trip_id_matches(self):
         self.assertEqual(

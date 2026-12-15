@@ -12,11 +12,13 @@ from scripts.aggregation.positions import (
     distance_m,
     gps_arrival,
     gps_departure,
+    gps_fallback_arrival,
     gps_passage,
     iter_vehicle_documents,
     VehicleTracks,
     detect_turns,
     load_vehicle_tracks,
+    locate_track,
     measure_service_date,
     measured_endpoints,
     relayed_arrival,
@@ -451,6 +453,100 @@ class RouteModificationTests(unittest.TestCase):
             "served_start_offset_sec": 240, "served_end_lead_sec": 0, "served_duration_sec": 120,
         })
         self.assertEqual(counts["trajets_modifies"], 2)
+
+
+class GpsFallbackTests(unittest.TestCase):
+    """Repli GPS (15/12/2026) : arrivée estimée d'après le dernier relevé situé sur le parcours,
+    pour une course suivie par GPS qui n'a ni arrivée mesurée ni estimation `E`."""
+
+    # s1 (8:00) → s2 (8:10) → s3 (8:20) → s4 (8:30), 1 km et 10 min entre arrêts.
+    STOPS = (("s1", "s2", "s3", "s4"), [28800, 29400, 30000, 30600], [28800, 29400, 30000, 30600])
+    # Parti à 8:01:30 (+90 s), dernier relevé à mi-chemin entre s2 et s3 à 8:17 (prévu 8:15).
+    TRACK = [(at(0), along(0.0)), (at(1), along(0.1)), (at(2), along(0.4)),
+             (at(12), along(1.0)), (at(17), along(1.5))]
+
+    def fallback(self, track, **options):
+        return gps_fallback_arrival(track, self.STOPS, STOPS, DAY, **options)
+
+    def test_delay_at_the_last_located_record_is_kept_to_the_terminus(self):
+        # Horaire interpolé : 8:10 + 0,5 × 10 min = 8:15 ; il restait 15 min prévues jusqu'à s4.
+        self.assertEqual(self.fallback(self.TRACK), {"end_delay_sec": 120, "lead_sec": 900, "stop_id": "s3"})
+        # Correction des bus, appliquée par l'appelant selon le route_type.
+        self.assertEqual(self.fallback(self.TRACK, correction_sec=-48)["end_delay_sec"], 72)
+
+    def test_no_fallback_beyond_twenty_minutes_before_the_terminus(self):
+        # Dernier relevé à 8:07, 500 m après s1 (prévu 8:05) : 25 min prévues restantes.
+        self.assertIsNone(self.fallback(self.TRACK[:3] + [(at(7), along(0.5))]))
+        # À 20 min tout juste (s2, 8:12 pour 8:10) : retenu.
+        self.assertEqual(self.fallback(self.TRACK[:4]), {"end_delay_sec": 120, "lead_sec": 1200, "stop_id": "s2"})
+
+    def test_records_off_the_route_are_ignored(self):
+        north = 200 / 111_195  # 200 m au nord du parcours, en degrés de latitude
+        # Dernier relevé hors parcours : le relevé situé précédent sert.
+        track = self.TRACK + [(at(19), (along(1.8)[0] + north, along(1.8)[1]))]
+        self.assertEqual(self.fallback(track)["end_delay_sec"], 120)
+        # Aucun relevé à moins de 150 m du parcours : pas de repli.
+        self.assertIsNone(self.fallback([(moment, (lat + north, lon)) for moment, (lat, lon) in self.TRACK]))
+        # À 100 m : sur le parcours.
+        near = 100 / 111_195
+        self.assertEqual(self.fallback([(m, (lat + near, lon)) for m, (lat, lon) in self.TRACK])["end_delay_sec"], 120)
+
+    def test_progress_never_goes_back(self):
+        # Après s2, un relevé 500 m avant s2 n'est pas sur le reste du parcours.
+        located = locate_track([(at(17), along(1.5)), (at(18), along(0.5))], [STOPS[s] for s in self.STOPS[0]])
+        self.assertEqual(located[0][2], 1)
+        self.assertAlmostEqual(located[0][3], 0.5)
+        self.assertIsNone(located[1])
+
+    def test_a_record_still_near_the_first_stop_is_ignored(self):
+        # Seul relevé situé à 200 m du premier arrêt : attente au départ, pas un retard en route.
+        self.assertIsNone(self.fallback([(at(0), along(0.0)), (at(1), along(0.2))]))
+
+    def test_guards_of_the_measured_arrival_apply(self):
+        # Même trace 2 h plus tard : +122 min, au-delà des +120 min admis.
+        late = [(moment + timedelta(hours=2), point) for moment, point in self.TRACK]
+        self.assertIsNone(self.fallback(late))
+        # Relevé antérieur au départ mesuré : véhicule encore sous la course précédente.
+        self.assertIsNone(self.fallback(self.TRACK, departed=at(18)))
+        self.assertEqual(self.fallback(self.TRACK, departed=at(1.5))["end_delay_sec"], 120)
+        # Arrêts sans coordonnées : rien d'inventé.
+        self.assertIsNone(gps_fallback_arrival(self.TRACK, self.STOPS, {}, DAY))
+
+    def gtfs(self):
+        trips = {"bus": "C13", "tram": "T1", "complet": "C13", "modifie": "C13"}
+        return {
+            "trip_schedules": {
+                trip_id: {"trip_id": trip_id, "route_id": route, "direction_id": "0",
+                          "departure_time_sec": 28800, "arrival_time_sec": 30600,
+                          "first_stop_id": "s1", "last_stop_id": "s4"}
+                for trip_id, route in trips.items()
+            },
+            "trip_stop_times": {trip_id: self.STOPS for trip_id in trips},
+            "routes": {"C13": {"route_short_name": "C13", "route_type": "3"},
+                       "T1": {"route_short_name": "T1", "route_type": "0"}},
+            "stops": {stop_id: {"stop_lat": lat, "stop_lon": lon} for stop_id, (lat, lon) in STOPS.items()},
+        }
+
+    def test_a_service_date_proposes_the_fallback_with_the_bus_correction(self):
+        # Course arrivée au terminus (rayon de 150 m de s4 à 8:29:30) : mesurée, pas de repli.
+        complete = self.TRACK + [(at(29), along(2.7)), (at(30), along(2.9))]
+        tracks = VehicleTracks({"bus": flat(self.TRACK), "tram": flat(self.TRACK),
+                                "complet": flat(complete), "modifie": flat(self.TRACK)})
+        tracks.turns["modifie"] = {"end": along(1.6)}  # demi-tour à s3 : trajet modifié côté arrivée
+        measured, counts = measure_service_date(tracks, self.gtfs(), DAY)
+        self.assertEqual(measured["bus"]["gps_fallback"], {"end_delay_sec": 72, "lead_sec": 900, "stop_id": "s3"})
+        self.assertEqual(measured["tram"]["gps_fallback"], {"end_delay_sec": 120, "lead_sec": 900, "stop_id": "s3"})
+        self.assertEqual(measured["bus"]["end_delay_sec"], None)
+        self.assertEqual(measured["complet"]["end_delay_sec"], -30)
+        self.assertNotIn("gps_fallback", measured["complet"])
+        self.assertTrue(measured["modifie"]["served_end_stop_id"])
+        self.assertNotIn("gps_fallback", measured["modifie"])
+        # Les compteurs des mesures sont inchangés : le repli n'est pas une mesure.
+        self.assertEqual(counts["arrivees"], 1)
+        # Course sans départ mesuré, gardée pour son seul repli.
+        unseen_start = VehicleTracks({"bus": flat(self.TRACK[2:])})
+        result = measure_service_date(unseen_start, self.gtfs(), DAY)[0]["bus"]
+        self.assertEqual((result["start_delay_sec"], result["gps_fallback"]["end_delay_sec"]), (None, 72))
 
 
 if __name__ == "__main__":
