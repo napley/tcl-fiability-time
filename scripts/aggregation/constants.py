@@ -34,8 +34,18 @@ ENDPOINT_ESTIMATE_MAX_LAG = timedelta(minutes=10)
 # mesurées : P90 de l'erreur ≈ 2 min à 0–5 min prévues du terminus, 3,4 min à 5–10,
 # 3,8 min à 10–15, 4,6 min à 15–20 ; même fenêtre que le repli `E` (ARRIVAL_FALLBACK_WINDOW).
 GPS_FALLBACK_WINDOW = timedelta(minutes=20)
-# Bus seulement (`route_type` 3 du GTFS) : le repli GPS surestime le retard d'environ
+# Bus seulement (`BUS_ROUTE_TYPES` : bus, trolleybus et types étendus 7xx du GTFS TCL) : le repli GPS surestime le retard d'environ
 # +0,8 min, de façon constante de 0 à 25 min restantes (mêmes 4 journées) ; biais ≈ 0 pour
 # le tram. Probablement la marge des horaires en fin de parcours : à revérifier si les
 # horaires changent.
 GPS_FALLBACK_BUS_CORRECTION_SEC = -48
+# `route_type` des bus dans le GTFS TCL (version du 10/12/2026) : 3 (lignes régulières),
+# 11 (trolleybus C1, C2, C13, C14, C18) et les types étendus 700 à 799 (713 Junior Direct,
+# 711 Pleine Lune N186…, 714, 705, 702), plus 800 (trolleybus, types étendus).
+# Tram (0, dont RX et TS), métro (1), funiculaire (7) et navette fluviale (4) : pas de correction.
+def is_bus_route_type(route_type) -> bool:
+    try:
+        value = int(route_type)
+    except (TypeError, ValueError):
+        return False
+    return value in (3, 11, 800) or 700 <= value <= 799

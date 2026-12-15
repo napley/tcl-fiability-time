@@ -548,6 +548,13 @@ class GpsFallbackTests(unittest.TestCase):
         result = measure_service_date(unseen_start, self.gtfs(), DAY)[0]["bus"]
         self.assertEqual((result["start_delay_sec"], result["gps_fallback"]["end_delay_sec"]), (None, 72))
 
+    def test_bus_route_types_of_the_tcl_gtfs_get_the_correction(self):
+        from scripts.aggregation.constants import is_bus_route_type
+        for route_type in ("3", "11", "700", "711", "713", "714", "800"):
+            self.assertTrue(is_bus_route_type(route_type), route_type)
+        for route_type in ("0", "1", "4", "7", "900", "", None, "x"):
+            self.assertFalse(is_bus_route_type(route_type), route_type)
+
 
 if __name__ == "__main__":
     unittest.main()

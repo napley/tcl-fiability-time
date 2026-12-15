@@ -32,6 +32,7 @@ from pathlib import Path
 
 from scripts.aggregation.constants import (
     GPS_FALLBACK_BUS_CORRECTION_SEC,
+    is_bus_route_type,
     GPS_FALLBACK_WINDOW,
     PARIS_TIMEZONE,
 )
@@ -555,7 +556,7 @@ def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: dat
     Repli GPS : sans arrivée mesurée, et hors trajet modifié côté arrivée, le résultat porte
     `gps_fallback` (`gps_fallback_arrival`), retenu seulement si la course n'a pas non plus
     d'estimation `E` d'arrivée (`journeys.apply_measured_endpoints`). Correction des bus
-    (`route_type` 3 du GTFS) : `GPS_FALLBACK_BUS_CORRECTION_SEC`.
+    (`is_bus_route_type`) : `GPS_FALLBACK_BUS_CORRECTION_SEC`.
     """
     coordinates = stop_coordinates(gtfs)
     schedules = gtfs.get("trip_schedules", {})
@@ -600,7 +601,7 @@ def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: dat
             route_type = routes.get(schedule.get("route_id"), {}).get("route_type")
             fallback = gps_fallback_arrival(
                 track_points(track), served, coordinates, calendar_day, departed,
-                GPS_FALLBACK_BUS_CORRECTION_SEC if route_type == "3" else 0,
+                GPS_FALLBACK_BUS_CORRECTION_SEC if is_bus_route_type(route_type) else 0,
             )
             if fallback is not None:
                 result["gps_fallback"] = fallback
