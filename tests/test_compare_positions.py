@@ -460,7 +460,7 @@ LOOP_POINTS = {**STOPS, "n2": (45.76 + 1000 / 111_195, along(1.0)[1])}
 
 
 class GpsFallbackTests(unittest.TestCase):
-    """Repli GPS (15/12/2026) : arrivée estimée d'après le dernier relevé situé sur le parcours,
+    """Repli GPS (15/12/2026) : arrivée estimée d'après le point le plus avancé sur le parcours,
     pour une course suivie par GPS qui n'a ni arrivée mesurée ni estimation `E`."""
 
     # s1 (8:00) → s2 (8:10) → s3 (8:20) → s4 (8:30), 1 km et 10 min entre arrêts.
@@ -484,6 +484,12 @@ class GpsFallbackTests(unittest.TestCase):
         # À 20 min tout juste (s2, 8:12 pour 8:10, fin du premier segment) : retenu après un départ mesuré.
         self.assertEqual(self.fallback(self.TRACK[:4], departed=at(1.5)),
                          {"end_delay_sec": 120, "lead_sec": 1200, "stop_id": "s2"})
+
+    def test_records_after_the_furthest_point_do_not_date_the_passage(self):
+        # Le flux garde le véhicule sous la course sans qu'il avance (C8 du 11/12/2026, relevés
+        # jusqu'à 1 h après l'arrivée prévue) : le point le plus avancé, atteint à 8:17, fait foi.
+        stale = self.TRACK + [(at(40), along(1.5)), (at(65), along(1.45))]
+        self.assertEqual(self.fallback(stale), {"end_delay_sec": 120, "lead_sec": 900, "stop_id": "s3"})
 
     def test_records_off_the_route_are_ignored(self):
         north = 200 / 111_195  # 200 m au nord du parcours, en degrés de latitude

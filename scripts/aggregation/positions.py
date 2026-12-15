@@ -336,7 +336,7 @@ def gps_fallback_arrival(
     departed: datetime | None = None,
     correction_sec: int = 0,
 ) -> dict | None:
-    """Arrivée estimée d'après le dernier relevé de la course situé sur le parcours (repli GPS).
+    """Arrivée estimée d'après le point le plus avancé de la course sur le parcours (repli GPS).
 
     Retard = heure du relevé − horaire prévu interpolé à cet endroit (départ prévu de l'arrêt
     du segment + fraction × durée prévue du segment), supposé conservé jusqu'au terminus, plus
@@ -369,15 +369,21 @@ def gps_fallback_arrival(
     if last is not None and any(distance_m(last, point) <= TERMINUS_RADIUS_M for _, point in track):
         return None
     scheduled_departure = midnight + timedelta(seconds=departures[0])
-    for found in reversed(locate_track(track, stop_points)):
-        if found is None:
-            continue
+    located = [found for found in locate_track(track, stop_points) if found is not None]
+    if departed is not None and first is not None:
+        located = [
+            found for found in located
+            if found[2] > 0 or distance_m(first, found[1]) > DEPARTURE_RADIUS_M
+        ]
+    if located:
+        # Point le plus avancé, atteint le plus tôt : le flux garde parfois le véhicule sous
+        # la course bien après (C8 du 11/12/2026, prévue 19:08-19:57, relevés jusqu'à 21:04) ;
+        # un relevé plus tard sans progression ne date pas le passage.
+        found = max(located, key=lambda record: (record[2], record[3]))
         moment, point, index, fraction = found
         if departed is not None:
             if moment <= departed:
                 return None
-            if index == 0 and first is not None and distance_m(first, point) <= DEPARTURE_RADIUS_M:
-                continue
         elif index == 0 or moment <= scheduled_departure:
             return None
         scheduled = departures[index] + fraction * (arrivals[index + 1] - departures[index])
