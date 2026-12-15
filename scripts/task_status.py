@@ -1,7 +1,8 @@
 """Enregistre le dernier passage de chaque tâche (table task_runs) pour le bloc « Statut ».
 
 La collecte ne dépend jamais de la base : toute erreur donne False, sans exception,
-et la connexion a un délai court (2 s). Pas de ensure_schema, qui prendrait des verrous
+la connexion a un délai court (2 s) et chaque requête est bornée (STATEMENT_OPTIONS) : une
+écriture bloquée par un verrou ne retient pas le collecteur à l'arrêt. Pas de ensure_schema, qui prendrait des verrous
 depuis un collecteur : si la table est absente, l'écriture échoue sans effet.
 """
 import sys
@@ -10,6 +11,7 @@ from datetime import datetime, timezone
 
 TASKS = ("collect", "collect-vehicles", "aggregate")
 CONNECT_TIMEOUT = 2
+STATEMENT_OPTIONS = "-c statement_timeout=5000 -c lock_timeout=2000"
 WARNING_INTERVAL = 3600.0
 
 SUCCESS_UPSERT = """
@@ -51,7 +53,7 @@ def _write(query, params, config) -> bool:
             except ImportError:
                 from import_to_db import database_config
             config = database_config()
-        with psycopg.connect(**config, connect_timeout=CONNECT_TIMEOUT) as connection:
+        with psycopg.connect(**config, connect_timeout=CONNECT_TIMEOUT, options=STATEMENT_OPTIONS) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(query, params)
         return True

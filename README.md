@@ -239,7 +239,7 @@ Points d’attention :
 | `YYYY-MM-DD.tar.xz` | Archive d’un jour UTC terminé (JSON et marqueurs), créée au premier cycle après minuit UTC, en xz niveau 7 : environ 50 Mo par jour au lieu de 257 Mo en gzip (3,7 Go bruts). Elle est vérifiée et écrite sur le disque (`fsync`) avant la suppression des captures. Les anciennes archives `.tar.gz` restent lues ; `make recompress-archives` les convertit (voir ci-dessous) |
 | `.snapshots.lock` | Verrou : l’archivage le prend en exclusif, l’agrégation journalière en partagé pendant sa lecture |
 
-- **Statut public** : à chaque capture réussie, le collecteur enregistre l’heure dans `task_runs` (au plus une fois par minute, première capture écrite tout de suite), dans un thread à part avec `connect_timeout=2` : la collecte ne dépend jamais de la base, qui peut être arrêtée ou sans la table (`scripts/task_status.py`, erreur ignorée). Un refus 401 ou un appel raté n’enregistre rien. Même règle pour les positions.
+- **Statut public** : à chaque capture réussie, le collecteur enregistre l’heure dans `task_runs` (au plus une fois par minute, première capture écrite tout de suite), dans un thread à part avec `connect_timeout=2`, requêtes bornées à 5 s et attente de verrou à 2 s (une écriture bloquée ne retient pas le collecteur à l’arrêt) : la collecte ne dépend jamais de la base, qui peut être arrêtée ou sans la table (`scripts/task_status.py`, erreur ignorée). Un refus 401 ou un appel raté n’enregistre rien. Même règle pour les positions.
 - L’archivage tourne dans un thread séparé, vérifie l’archive octet par octet avant de supprimer les sources, et conserve les fichiers en cas d’échec.
 - Identifiants refusés (HTTP 401) : marqueur `.error` et nouvel essai au cycle suivant ; arrêt avec le code 78 (systemd ne relance pas le service) seulement si les refus durent 30 min sans aucun succès (`AUTH_FAILURE_TOLERANCE`). Un 401 isolé peut venir de l’API : le 05/12/2026 à 00:36 UTC, un seul 401, avec des identifiants valides, a arrêté la collecte des positions pendant deux jours et demi, quand le premier refus suffisait à l’arrêter. Vérifié le 15/12/2026 : 19 refus de suite sur le flux des positions, de 00:10 à 00:19 UTC, sans arrêt ; la collecte a repris seule à 00:19:49 UTC (trou d’environ 10 min).
 - **Conversion des anciennes archives** : `make recompress-archives` (`scripts/recompress_archives.py`) convertit chaque `AAAA-MM-JJ.tar.gz` du dossier des données (sous-dossiers compris) en `.tar.xz` : membres recopiés dans le même ordre, vérification nom par nom (taille, SHA-256), `fsync`, renommage, puis suppression du `.tar.gz`. Mesuré sur le 23/11/2026 : 251 Mo → 49 Mo, environ 8 min par journée. Chaque conversion se fait sous le verrou exclusif du dossier (collecte et agrégation n’y voient jamais les deux formats d’une même journée) ; une journée qui a déjà son `.tar.xz` n’est pas touchée. `RECOMPRESS_ARGS="--dry-run"` liste sans rien modifier, `--keep-original` garde les `.tar.gz`.
@@ -505,8 +505,6 @@ Composants principaux : `Dashboard`, `ProjectInfo`, `StatusInfo`, `OfferBadge`, 
 
 ## Déploiement sur le serveur
 
-Le calcul planifié (`run.sh aggregate`) est la seule exécution qui passe `--record-task aggregate` : il inscrit dans `task_runs` le début de la tentative puis son résultat (codes de sortie 0 et 3, « importé avec avertissements », en réussite ; « Rien à rattraper » n’écrit rien). Un pipeline lancé à la main n’écrit jamais dans le statut.
-
 Les services tournent sous l’**utilisateur système `tcl`** (jamais en root), dans des unités systemd **stables** : elles ne portent que l’utilisateur, les protections, les dossiers et les horaires, et lancent `deployment/run.sh <service>`, qui porte les réglages (intervalles, options). Changer un intervalle de collecte ne touche donc aucune unité. Choix et essai sur le serveur (protections ignorées dans les unités *utilisateur*) : [`doc/plan-deploiement.md`](doc/plan-deploiement.md).
 
 | Unité | Rôle |
@@ -523,6 +521,8 @@ Les services tournent sous l’**utilisateur système `tcl`** (jamais en root), 
 | `tcl-notify-failure@.service` | Alerte par courriel : déclenchée par `OnFailure=` de chaque service quand il échoue (voir « Alertes d’échec ») |
 
 À 05h30, la veille est close (dernière arrivée GTFS + 2 h 10, soit vers 03h00-04h00). Le passage de 12h00 rattrape un échec passager (flux indisponible, base arrêtée) ; si la veille est déjà importée, il ne refait rien. Si le serveur était éteint, le timer se déclenche au démarrage et le rattrapage traite toutes les dates manquées.
+
+Le calcul planifié (`run.sh aggregate`) est la seule exécution qui passe `--record-task aggregate` : il inscrit dans `task_runs` le début de la tentative puis son résultat (codes de sortie 0 et 3, « importé avec avertissements », en réussite ; « Rien à rattraper » n’écrit rien). Un pipeline lancé à la main n’écrit jamais dans le statut.
 
 **Montages** : chaque service déclare `RequiresMountsFor=` sur le dépôt, les données et les positions. Si ces dossiers sont sur un montage (pool de disques, NAS), le service attend qu’il soit monté au démarrage, au lieu d’écrire dans le point de montage vide (fichiers ensuite masqués par le montage, absents du pipeline sans erreur).
 

@@ -88,6 +88,14 @@ class TaskStatusTest(unittest.TestCase):
             record_success("collect", AT, {"host": "h"})
         self.assertEqual(connect.call_args.kwargs["connect_timeout"], 2)
 
+    def test_queries_are_bounded_by_statement_and_lock_timeouts(self):
+        connect, _ = fake_connect()
+        with patch.dict(sys.modules, driver(connect)):
+            record_attempt("aggregate", None, AT, {"host": "h"})
+        options = connect.call_args.kwargs["options"]
+        self.assertIn("statement_timeout=5000", options)
+        self.assertIn("lock_timeout=2000", options)
+
     def test_throttled_success_writes_first_then_once_per_minute(self):
         times = iter([0, 10, 59, 61])
         recorder = MagicMock()
