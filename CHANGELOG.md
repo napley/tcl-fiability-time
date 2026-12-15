@@ -11,6 +11,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 ### Données
 
 - Le flux des positions refuse parfois des identifiants valides pendant quelques minutes (10 min dans la nuit du 15/12) ; la collecte passe ces refus sans s’arrêter, la journée ne perd que ces minutes (README, « Collecte »).
+- Ligne **115** : le GPS ne suit jamais les bus à l’approche de Bellecour (aucune arrivée mesurée de ce côté), et une course sur sept environ au départ de Bellecour n’a pas de départ mesuré, le plus souvent parce que le bus n’apparaît qu’après plusieurs kilomètres ; ces départs restent inconnus quand TCL ne les estime pas non plus (doc/api-donnees-grand-lyon.md, section 5).
 
 ## 11/12/2026
 
