@@ -43,6 +43,7 @@ from scripts.alerts_loader import (
 )
 from scripts.gtfs_loader import load_gtfs, load_gtfs_file
 from scripts.progress import with_archive_progress
+from scripts.task_status import record_attempt, record_success
 from scripts.snapshot_lock import snapshot_directory_lock
 from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, file_sha256, list_versions, plan_versions, select_version
 from scripts.planned_offer import planned_offer_rows, summarize as summarize_planned_offer
@@ -402,11 +403,24 @@ def _run_catch_up(args, gtfs, gtfs_username, gtfs_password, now: datetime | None
         return 0
 
     print(f"Rattrapage des dates de service {start} → {last_closed}")
+    # Seule l'exécution planifiée (--record-task) inscrit ses passages dans le statut public.
+    task = getattr(args, "record_task", None)
+    if task:
+        record_attempt(task, None)
     args.service_date_from, args.service_date_to = start, last_closed
-    status = _run_daily_import(args, gtfs, gtfs_username, gtfs_password)
+    try:
+        status = _run_daily_import(args, gtfs, gtfs_username, gtfs_password)
+    except Exception:
+        if task:
+            record_attempt(task, False)
+        raise
     if status in (0, IMPORTED_WITH_WARNINGS_EXIT):
         _write_last_imported_service_date(args.state_file, last_closed)
         print(f"✓ État mis à jour : dernière date importée {last_closed}")
+        if task:
+            record_success(task)
+    elif task:
+        record_attempt(task, False)
     return status
 
 
@@ -703,6 +717,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "--apply",
         action="store_true",
         help="Avec --sync-alerts : met à jour, ajoute et supprime les alertes en base",
+    )
+    parser.add_argument(
+        "--record-task",
+        choices=["aggregate"],
+        default=None,
+        help="Enregistre les passages de ce calcul dans le statut public (calcul planifié seulement)",
     )
     parser.add_argument(
         "--gtfs-username",
@@ -1007,6 +1027,8 @@ def main():
         args.output.parent.mkdir(parents=True, exist_ok=True)
     except OSError as error:
         print(f"❌ Impossible de créer le répertoire de sortie {args.output.parent}: {error}", file=sys.stderr)
+        if args.record_task:
+            record_attempt(args.record_task, False)
         return 1
 
     print("="*70)
@@ -1017,9 +1039,13 @@ def main():
     gtfs, gtfs_username, gtfs_password = _load_run_gtfs(args)
     if args.require_gtfs and not gtfs:
         print("❌ GTFS requis mais indisponible; aucun agrégat n'a été écrit.", file=sys.stderr)
+        if args.record_task:
+            record_attempt(args.record_task, False)
         return 1
     if args.daily_import and not gtfs:
         print("❌ --daily-import exige un GTFS exploitable; aucune donnée n'a été importée.", file=sys.stderr)
+        if args.record_task:
+            record_attempt(args.record_task, False)
         return 1
     print()
 

@@ -42,7 +42,8 @@ case "$service" in
             --output-dir "${CACHE_DIRECTORY:-$PROJECT_DIR/data}" \
             --input-dir "$TCL_DATA_DIR" --gtfs-dir "$TCL_DATA_DIR/gtfs" \
             --state-file "$TCL_DATA_DIR/daily_pipeline_state.json" \
-            --vehicles-dir "$TCL_VEHICLES_DIR"
+            --vehicles-dir "$TCL_VEHICLES_DIR" \
+            --record-task aggregate
         ;;
     pipeline)
         # Recalcul demandé par make pipeline-background (arguments validés par le script).

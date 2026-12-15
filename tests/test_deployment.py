@@ -149,6 +149,13 @@ class UnitTests(unittest.TestCase):
         content = (DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
         self.assertIn('--output-dir "${CACHE_DIRECTORY:-$PROJECT_DIR/data}"', content)
 
+    def test_only_scheduled_aggregation_records_its_status(self):
+        content = (DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
+        block = re.search(r"(?ms)^    aggregate\)$(.*?)^        ;;$", content).group(1)
+        self.assertIn("--record-task aggregate", block)
+        self.assertEqual(content.count("--record-task"), 1)
+        self.assertNotIn("--record-task", (DEPLOYMENT.parent / "Makefile").read_text(encoding="utf-8"))
+
     def test_timers_start_existing_services(self):
         for name in TIMERS:
             with self.subTest(name):
