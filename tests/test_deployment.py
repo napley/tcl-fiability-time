@@ -374,5 +374,30 @@ class PathsTests(unittest.TestCase):
         self.assertIn("ne doit pas être dans TCL_DATA_DIR", result["error"])
 
 
+class StatusScheduleTests(unittest.TestCase):
+    """Les horaires affichés par le bloc « Statut » suivent le minuteur et run.sh."""
+
+    def test_status_schedule_matches_timers_and_run_sh(self):
+        source = (PROJECT_ROOT / "frontend" / "src" / "lib" / "taskStatus.ts").read_text(encoding="utf-8")
+
+        def constant(name: str) -> str:
+            match = re.search(rf"export const {name}\s*=\s*([^;]+);", source)
+            self.assertIsNotNone(match, name)
+            return match.group(1)
+
+        times = re.findall(r"'(\d\d:\d\d)'", constant("AGGREGATE_TIMES"))
+        timer = unit_settings("tcl-aggregate.timer")["OnCalendar"]
+        self.assertEqual(times, [re.search(r"(\d\d:\d\d):00$", value).group(1) for value in timer])
+
+        run_sh = (DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
+        for script, constant_name in (
+            ("collect_tcl_passages.py", "COLLECT_INTERVAL_SEC"),
+            ("collect_vehicle_positions.py", "VEHICLES_INTERVAL_SEC"),
+        ):
+            interval = re.search(rf"{script} --interval (\d+)", run_sh)
+            self.assertIsNotNone(interval, script)
+            self.assertEqual(int(constant(constant_name)), int(interval.group(1)))
+
+
 if __name__ == "__main__":
     unittest.main()

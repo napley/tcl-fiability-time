@@ -1,3 +1,4 @@
+import type { TaskRun } from '@/lib/taskStatus';
 import type { DelayStatus } from '@/lib/delays';
 
 export interface LineOption {
@@ -175,4 +176,9 @@ export interface AboutResponse {
   data: DataStatus | null;
   changelog: ChangelogDay[];
   changelog_day_count: number;
+}
+
+/** Dernières exécutions des tâches (table task_runs) ; null si la table est illisible. */
+export interface StatusResponse {
+  tasks: TaskRun[] | null;
 }

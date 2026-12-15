@@ -14,7 +14,7 @@ DIAGNOSE_ARGS ?=
 COMPARE_ARGS ?=
 DIAGNOSE_SHAPES_ARGS ?=
 
-.PHONY: help install update update-here install-units collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives planned-offer gtfs-list gtfs-refresh gtfs-add diagnose compare-positions shapes-archive diagnose-shapes test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-build frontend-check check compose-check compose-config up site-info down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
+.PHONY: help install update update-here install-units collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives planned-offer gtfs-list gtfs-refresh gtfs-add diagnose compare-positions shapes-archive diagnose-shapes test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-test frontend-build frontend-check check compose-check compose-config up site-info down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
 
 help:
 	@printf '%s\n' \
@@ -48,6 +48,7 @@ help:
 	  '  frontend-dev        Run the Next.js Compose service in the foreground' \
 	  '  frontend-lint       Run ESLint in a one-off container' \
 	  '  frontend-typecheck  Run the TypeScript check in a one-off container' \
+	  '  frontend-test       Run the frontend unit tests in a one-off container' \
 	  '  frontend-build      Build Next.js in an isolated one-off container' \
 	  '  frontend-check      Run frontend checks in containers' \
 	  '  check               Run Python tests and frontend checks' \
@@ -187,10 +188,13 @@ frontend-lint: frontend-install
 frontend-typecheck: frontend-install
 	$(FRONTEND_RUN) npm run typecheck
 
+frontend-test: frontend-install
+	$(FRONTEND_RUN) npm test
+
 frontend-build: frontend-install
 	$(COMPOSE) run --rm --no-deps -T -e NODE_ENV=production -e NEXT_BUILD_DIR=.next-make-build frontend sh -c 'set -e; backup_dir=$$(mktemp -d); cp next-env.d.ts "$$backup_dir/next-env.d.ts"; cp tsconfig.json "$$backup_dir/tsconfig.json"; trap '\''cp "$$backup_dir/next-env.d.ts" next-env.d.ts; cp "$$backup_dir/tsconfig.json" tsconfig.json; rm -rf "$$backup_dir" .next-make-build'\'' EXIT; npm run build'
 
-frontend-check: frontend-lint frontend-typecheck frontend-build
+frontend-check: frontend-lint frontend-typecheck frontend-test frontend-build
 
 check: test frontend-check
 

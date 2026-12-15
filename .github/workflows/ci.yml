@@ -60,6 +60,7 @@ jobs:
       # Comme `make frontend-check`, sans Docker Compose.
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build
         env:
           NODE_ENV: production
