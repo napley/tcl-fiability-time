@@ -2,7 +2,7 @@
 
 Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres), **site** (affichage), **collecte** (données relevées) et **données** (constats sur le réseau ou les sources). Une ligne par changement ; le fonctionnement détaillé est dans le [README](README.md). Le serveur et le déploiement n’y figurent pas.
 
-## 15/12/2026
+## 16/12/2026
 
 ### Calculs
 
@@ -11,6 +11,11 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 ### Site
 
 - Une arrivée estimée d’après la dernière position GPS l’indique au survol du tableau et dans le détail de la course (« arrivée estimée d’après la dernière position GPS, N min avant le terminus »), sans ◉ (README, « Frontend »).
+
+## 15/12/2026
+
+### Site
+
 - Nouveau bloc **« Statut : collecte et calcul »**, au-dessus des données du projet : dernière réussite et prochaine exécution des horaires temps réel aux arrêts, des positions GPS et du calcul de la veille, avec un état (à jour, en retard, interrompue, en échec) (README, « Frontend »).
 - Encart **« Les données du projet »** remis en forme : un panneau à trois lignes (Données, Version, Changements), chiffres clés en tête, journées à offre réduite et coupures en étiquettes, une carte par journée de changements (README, « Frontend »).
 
