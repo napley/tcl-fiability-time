@@ -391,15 +391,26 @@ class UnchangedJourneysTests(unittest.TestCase):
             "mixte": flat(run(9, 90, range(-60, 1500, 30))),
         })
 
-    def journeys(self, per_stop: bool = True) -> list[dict]:
+    def journeys(self, per_stop: bool = True, with_stats: bool = False):
         measured, _ = measure_service_date(self.tracks(), detailed_gtfs(), date(2026, 12, 4))
         if not per_stop:  # mesures telles qu'avant la V3
             measured = {trip_id: {k: v for k, v in value.items() if k != "stop_delays"}
                         for trip_id, value in measured.items()}
-        _, _, result = aggregate_by_hour(
+        stats, _, result = aggregate_by_hour(
             STOP_PASSAGES, gtfs=detailed_gtfs(), complete_service_dates=[DAY],
             measured_endpoints={(DAY, trip_id): value for trip_id, value in measured.items()})
-        return result
+        return (stats, result) if with_stats else result
+
+    def test_hourly_stats_are_identical_with_and_without_stop_delays(self):
+        # Récapitulatif horaire (grille, couleurs, pourcentages) : la V3 n'y change rien.
+        with_stats, _ = self.journeys(with_stats=True)
+        with mock.patch("scripts.aggregation.positions.measured_stop_delays",
+                        lambda track, stops, *_: [None] * len(stops[0])), \
+                mock.patch("scripts.aggregation.journeys.stop_delays_record", return_value=None):
+            without_stats, without = self.journeys(per_stop=False, with_stats=True)
+        self.assertTrue(all(journey["stop_delays"] is None for journey in without))
+        self.assertTrue(with_stats)
+        self.assertEqual(with_stats, without_stats)
 
     def test_journeys_are_identical_with_and_without_stop_delays(self):
         with_stops = self.journeys()
