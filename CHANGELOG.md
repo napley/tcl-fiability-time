@@ -12,6 +12,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 ### Site
 
 - **Vue d’une course arrêt par arrêt** : un clic sur une course du panneau ouvre, dans le même panneau, ses arrêts avec l’heure prévue, le retard à chacun, la dérive de chaque tronçon en couleur et une courbe du retard le long de la ligne ; retour à la liste par le bouton, Échap ou le retour du navigateur, lien partageable vers la course (README, « Frontend »).
+- **Référencement** : chaque ligne a sa propre page pour les moteurs de recherche (titre et description « Ligne C13 : ponctualité heure par heure », aperçu de partage), et le site publie un `robots.txt` et un plan du site listant toutes les lignes (README, « Frontend »).
 - Une arrivée estimée d’après la dernière position GPS l’indique au survol du tableau et dans le détail de la course (« arrivée estimée d’après la dernière position GPS, N min avant le terminus »), sans ◉ (README, « Frontend »).
 
 ## 15/12/2026

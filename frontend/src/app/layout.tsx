@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { SITE_DESCRIPTION, SITE_NAME } from '@/lib/seo';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Fiabilité des lignes TCL',
-  description: 'Statistiques horaires de ponctualité des transports TCL.',
+  title: SITE_NAME,
+  description: SITE_DESCRIPTION,
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {

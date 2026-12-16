@@ -2,6 +2,47 @@ import Dashboard from '@/components/Dashboard';
 import ProjectInfo from '@/components/ProjectInfo';
 import StatusInfo from '@/components/StatusInfo';
 import { DAY_ON_TIME_GREEN_MIN, DAY_ON_TIME_ORANGE_MIN, ON_TIME_MAX_SEC, PARTIAL_ARRIVAL_COVERAGE } from '@/lib/delays';
+import type { Metadata } from 'next';
+import { lineExists } from '@/lib/lines';
+import { SITE_DESCRIPTION, SITE_NAME, lineDescription, lineParam, linePath, lineTitle, siteUrl } from '@/lib/seo';
+
+type PageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+// Référencement (README, « Référencement ») : un titre, une description et une URL canonique
+// par ligne. Une ligne inconnue ou une base injoignable retombent sur ceux de l'accueil.
+export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
+  const requested = lineParam((await searchParams).line);
+  let lineId: string | null = null;
+  if (requested) {
+    try {
+      lineId = (await lineExists(requested)) ? requested : null;
+    } catch (error) {
+      console.error('Failed to check line for metadata:', error);
+    }
+  }
+  const base = siteUrl();
+  const title = lineId ? lineTitle(lineId) : SITE_NAME;
+  const description = lineId ? lineDescription(lineId) : SITE_DESCRIPTION;
+  const path = linePath(lineId);
+  return {
+    title,
+    description,
+    ...(base
+      ? {
+          metadataBase: new URL(`${base}/`),
+          alternates: { canonical: `${base}${path}` },
+        }
+      : {}),
+    openGraph: {
+      title,
+      description,
+      siteName: SITE_NAME,
+      locale: 'fr_FR',
+      type: 'website',
+      ...(base ? { url: `${base}${path}` } : {}),
+    },
+  };
+}
 
 const percent = (share: number) => `${Math.round(share * 100)} %`;
 
