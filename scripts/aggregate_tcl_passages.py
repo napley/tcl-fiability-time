@@ -198,10 +198,14 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
         replace_full_service_date=False,
     ):
         try:
-            from scripts.import_to_db import database_config, import_rows, validate_data
+            from scripts.import_to_db import (
+                database_config, import_rows, validate_data, validate_trip_stop_delays,
+            )
         except ImportError as error:
             try:
-                from import_to_db import database_config, import_rows, validate_data
+                from import_to_db import (
+                    database_config, import_rows, validate_data, validate_trip_stop_delays,
+                )
             except ImportError:
                 raise RuntimeError("Impossible de charger l'importeur PostgreSQL") from error
 
@@ -231,6 +235,7 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
             replace_scope=True,
             replacement_scopes=replacement_scopes,
             replace_service_dates=replace_service_dates,
+            trip_stop_delays=validate_trip_stop_delays(journeys),
         )
 
     def persist_collection_gaps(gaps):

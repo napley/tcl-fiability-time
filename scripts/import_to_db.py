@@ -167,6 +167,37 @@ TRIP_JOURNEY_ROUTE_MODIFIED_MIGRATION = """
     ADD COLUMN IF NOT EXISTS served_start_offset_sec INTEGER NOT NULL DEFAULT 0
         CHECK (served_start_offset_sec >= 0)
 """
+# V3 : retards à chaque arrêt d'une course (README, section Calculs), une ligne par fiche de
+# `trip_journeys` qui en a, tableaux alignés sur les arrêts prévus ; un élément NULL de
+# `delay_sec` est un retard inconnu. Une seule source par course.
+STOP_DELAY_SOURCES = ("mesure", "estimation")
+TRIP_STOP_DELAYS_CREATE = """
+    CREATE TABLE IF NOT EXISTS trip_stop_delays (
+        service_date DATE NOT NULL,
+        line_id TEXT NOT NULL,
+        direction_id TEXT NOT NULL,
+        hour_slot SMALLINT NOT NULL,
+        trip_id TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('mesure', 'estimation')),
+        stop_ids TEXT[] NOT NULL,
+        scheduled_sec INTEGER[] NOT NULL,
+        delay_sec INTEGER[] NOT NULL,
+        PRIMARY KEY (service_date, line_id, direction_id, hour_slot, trip_id),
+        CHECK (cardinality(stop_ids) = cardinality(scheduled_sec)),
+        CHECK (cardinality(stop_ids) = cardinality(delay_sec))
+    )
+"""
+TRIP_STOP_DELAYS_UPSERT = """
+    INSERT INTO trip_stop_delays (
+        service_date, line_id, direction_id, hour_slot, trip_id, source,
+        stop_ids, scheduled_sec, delay_sec
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s::text[], %s::integer[], %s::integer[])
+    ON CONFLICT (service_date, line_id, direction_id, hour_slot, trip_id) DO UPDATE SET
+        source = EXCLUDED.source,
+        stop_ids = EXCLUDED.stop_ids,
+        scheduled_sec = EXCLUDED.scheduled_sec,
+        delay_sec = EXCLUDED.delay_sec
+"""
 # Texte détaillé de l'alerte (champ `message` de l'API), affiché dans le frontend.
 SERVICE_ALERT_MESSAGE_MIGRATION = """
     ALTER TABLE service_alerts
@@ -286,7 +317,7 @@ SCHEMA_STATE_QUERY = f"""
     SELECT 'column', table_name || '.' || column_name
     FROM information_schema.columns
     WHERE table_schema = current_schema()
-      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts', 'planned_offer', 'service_date_imports', 'task_runs')
+      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts', 'planned_offer', 'service_date_imports', 'task_runs', 'trip_stop_delays')
     UNION ALL
     SELECT 'index', indexname
     FROM pg_indexes
@@ -373,6 +404,8 @@ def pending_schema_migrations(state_rows) -> list[str]:
         pending.append(SERVICE_DATE_IMPORT_CREATE)
     if not has_table("task_runs"):
         pending.append(TASK_RUNS_CREATE)
+    if not has_table("trip_stop_delays"):
+        pending.append(TRIP_STOP_DELAYS_CREATE)
     if has_table("service_alerts") and "service_alerts.message" not in columns:
         pending.append(SERVICE_ALERT_MESSAGE_MIGRATION)
     return pending
@@ -613,7 +646,44 @@ def _validate_alerts(alerts):
     return normalized
 
 
-def _validate_trip_journeys(records):
+def _validate_stop_delays(record, location):
+    """Champ `stop_delays` d'une fiche (V3) : None, ou source et tableaux de même longueur."""
+    value = record.get("stop_delays")
+    if value is None:
+        return None
+    location = f"{location}.stop_delays"
+    if not isinstance(value, dict):
+        raise ValueError(f"{location} must be an object or null")
+    source = value.get("source")
+    if source not in STOP_DELAY_SOURCES:
+        raise ValueError(
+            f"{location}.source must be " + ", ".join(f"'{item}'" for item in STOP_DELAY_SOURCES)
+        )
+    arrays = {}
+    for field in ("stop_ids", "scheduled_sec", "delay_sec"):
+        items = value.get(field)
+        if not isinstance(items, list) or not items:
+            raise ValueError(f"{location}.{field} must be a non-empty list")
+        arrays[field] = items
+    if len({len(items) for items in arrays.values()}) != 1:
+        raise ValueError(f"{location} arrays must have the same length")
+    for index, stop_id in enumerate(arrays["stop_ids"]):
+        if not isinstance(stop_id, str) or not stop_id.strip():
+            raise ValueError(f"{location}.stop_ids[{index}] must be a non-empty string")
+    for field, nullable in (("scheduled_sec", False), ("delay_sec", True)):
+        for index, item in enumerate(arrays[field]):
+            if item is None and nullable:
+                continue
+            if isinstance(item, bool) or not isinstance(item, int):
+                raise ValueError(
+                    f"{location}.{field}[{index}] must be an integer" + (" or null" if nullable else "")
+                )
+    return source, arrays["stop_ids"], arrays["scheduled_sec"], arrays["delay_sec"]
+
+
+def _validate_trip_journeys(records, stop_delay_rows=None):
+    """Fiches normalisées pour TRIP_JOURNEY_UPSERT ; `stop_delay_rows` (liste) reçoit en plus
+    les lignes de TRIP_STOP_DELAYS_UPSERT des fiches qui ont des retards par arrêt."""
     if not isinstance(records, list):
         raise ValueError("trip_journeys must be a list")
 
@@ -698,10 +768,14 @@ def _validate_trip_journeys(records):
         ):
             raise ValueError(f"{location}.duration_delta_sec must match the duration difference")
 
+        stop_delays = _validate_stop_delays(record, location)
+
         key = (parsed_date, line_id, direction_id, hour_slot, trip_id)
         if key in seen_keys:
             raise ValueError(f"{location} has a duplicate trip journey key")
         seen_keys.add(key)
+        if stop_delays is not None and stop_delay_rows is not None:
+            stop_delay_rows.append((*key, *stop_delays))
         normalized.append((
             parsed_date,
             line_id,
@@ -727,6 +801,13 @@ def _validate_trip_journeys(records):
         ))
 
     return normalized
+
+
+def validate_trip_stop_delays(records):
+    """Lignes de `trip_stop_delays` (V3) des fiches `records` qui ont des retards par arrêt."""
+    rows = []
+    _validate_trip_journeys(records, rows)
+    return rows
 
 
 def validate_data(data):
@@ -827,7 +908,10 @@ def import_rows(
     replacement_scopes=None,
     collection_gaps=None,
     replace_service_dates=None,
+    trip_stop_delays=None,
 ):
+    """Importe un lot en une transaction. `trip_stop_delays` : lignes de
+    `validate_trip_stop_delays`, remplacées avec les fiches de leur périmètre."""
     try:
         import psycopg
     except ImportError as error:
@@ -852,6 +936,10 @@ def import_rows(
                                 (service_date,),
                             )
                             cursor.execute(
+                                "DELETE FROM trip_stop_delays WHERE service_date = %s",
+                                (service_date,),
+                            )
+                            cursor.execute(
                                 "DELETE FROM hourly_line_stats WHERE service_date = %s",
                                 (service_date,),
                             )
@@ -865,6 +953,10 @@ def import_rows(
                                 (service_date, line_id),
                             )
                             cursor.execute(
+                                "DELETE FROM trip_stop_delays WHERE service_date = %s AND line_id = %s",
+                                (service_date, line_id),
+                            )
+                            cursor.execute(
                                 "DELETE FROM hourly_line_stats WHERE service_date = %s AND line_id = %s",
                                 (service_date, line_id),
                             )
@@ -875,6 +967,8 @@ def import_rows(
                 cursor.execute(LEGACY_ALERT_DELETE)  # après l'upsert : doublons des alertes actuelles
                 if trip_journeys:
                     cursor.executemany(TRIP_JOURNEY_UPSERT, trip_journeys)
+                if trip_stop_delays:
+                    cursor.executemany(TRIP_STOP_DELAYS_UPSERT, trip_stop_delays)
                 if collection_gaps:
                     _store_collection_gaps(cursor, collection_gaps)
     except (psycopg.Error, OSError) as error:
@@ -1049,6 +1143,7 @@ def main():
         with args.file.open("r", encoding="utf-8") as f:
             data = json.load(f)
         stats, alerts, trip_journeys = validate_data(data)
+        trip_stop_delays = validate_trip_stop_delays(data.get("trip_journeys", []))
         collection_gaps = validate_collection_gaps(data.get("collection_gaps", []))
         source_window = data.get("source_window", {})
         if not isinstance(source_window, dict):
@@ -1078,6 +1173,7 @@ def main():
             replace_scope=replace_scope,
             replacement_scopes=replacement_scopes,
             collection_gaps=collection_gaps,
+            trip_stop_delays=trip_stop_delays,
         )
     except (OSError, json.JSONDecodeError, ValueError, RuntimeError) as error:
         print(f"Import failed: {error}", file=sys.stderr)

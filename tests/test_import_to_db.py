@@ -19,6 +19,9 @@ from scripts.import_to_db import (
     TASK_RUNS_CREATE,
     SERVICE_ALERT_MESSAGE_MIGRATION,
     TRIP_JOURNEY_DELAY_SOURCE_MIGRATION,
+    TRIP_JOURNEY_UPSERT,
+    TRIP_STOP_DELAYS_CREATE,
+    TRIP_STOP_DELAYS_UPSERT,
     SCHEMA_STATE_QUERY,
     STATUS_COLOR_MIGRATION,
     database_config,
@@ -31,6 +34,7 @@ from scripts.import_to_db import (
     pending_schema_migrations,
     validate_collection_gaps,
     validate_data,
+    validate_trip_stop_delays,
 )
 
 
@@ -58,6 +62,7 @@ COMPLETE_SCHEMA_STATE = [
     ("column", "planned_offer.service_date"),
     ("column", "service_date_imports.service_date"),
     ("column", "task_runs.task"),
+    ("column", "trip_stop_delays.service_date"),
     ("index", "idx_trip_journeys_lookup"),
     (
         "constraint",
@@ -555,8 +560,10 @@ class ImportValidationTests(unittest.TestCase):
             deletes,
             [
                 ("DELETE FROM trip_journeys WHERE service_date = %s AND line_id = %s", (date(2026, 11, 20), "T4")),
+                ("DELETE FROM trip_stop_delays WHERE service_date = %s AND line_id = %s", (date(2026, 11, 20), "T4")),
                 ("DELETE FROM hourly_line_stats WHERE service_date = %s AND line_id = %s", (date(2026, 11, 20), "T4")),
                 ("DELETE FROM trip_journeys WHERE service_date = %s AND line_id = %s", (date(2026, 11, 21), "T4")),
+                ("DELETE FROM trip_stop_delays WHERE service_date = %s AND line_id = %s", (date(2026, 11, 21), "T4")),
                 ("DELETE FROM hourly_line_stats WHERE service_date = %s AND line_id = %s", (date(2026, 11, 21), "T4")),
                 (LEGACY_ALERT_DELETE, None),
             ],
@@ -582,6 +589,7 @@ class ImportValidationTests(unittest.TestCase):
             deletes,
             [
                 ("DELETE FROM trip_journeys WHERE service_date = %s", (date(2026, 11, 20),)),
+                ("DELETE FROM trip_stop_delays WHERE service_date = %s", (date(2026, 11, 20),)),
                 ("DELETE FROM hourly_line_stats WHERE service_date = %s", (date(2026, 11, 20),)),
                 (LEGACY_ALERT_DELETE, None),
             ],
@@ -741,6 +749,123 @@ class SchemaMigrationTests(unittest.TestCase):
 
         ddl = [query for query in database.queries() if query.lstrip().startswith(("ALTER", "CREATE"))]
         self.assertEqual(ddl, [])
+
+
+def journey_with_stop_delays(**stop_delays):
+    """Fiche de `sample_document` avec des retards par arrêt (V3), au format de l'agrégation."""
+    journey = dict(sample_document()["trip_journeys"][0])
+    journey["stop_delays"] = {
+        "source": "mesure",
+        "stop_ids": ["start", "milieu", "end"],
+        "scheduled_sec": [29100, 30300, 31500],
+        "delay_sec": [180, None, 480],
+        **stop_delays,
+    }
+    return journey
+
+
+class TripStopDelaysTests(unittest.TestCase):
+    """Retards à chaque arrêt (V3) : table trip_stop_delays, remplacée avec trip_journeys."""
+
+    def test_rows_follow_the_journey_key(self):
+        rows = validate_trip_stop_delays([journey_with_stop_delays()])
+        self.assertEqual(rows, [(
+            date(2026, 11, 21), "T4", "0", 8, "trip-1", "mesure",
+            ["start", "milieu", "end"], [29100, 30300, 31500], [180, None, 480],
+        )])
+
+    def test_journey_without_stop_delays_writes_nothing(self):
+        journey = journey_with_stop_delays()
+        journey["stop_delays"] = None
+        self.assertEqual(validate_trip_stop_delays([journey, sample_document()["trip_journeys"][0] | {
+            "trip_id": "trip-2", "vehicle_label": "trip-2"}]), [])
+
+    def test_invalid_stop_delays_are_rejected_with_their_location(self):
+        cases = [
+            ({"delay_sec": [180, None]}, "trip_journeys[0].stop_delays arrays must have the same length"),
+            ({"source": "repli_gps"}, "trip_journeys[0].stop_delays.source must be 'mesure', 'estimation'"),
+            ({"delay_sec": [180, "60", 480]}, "trip_journeys[0].stop_delays.delay_sec[1] must be an integer or null"),
+            ({"delay_sec": [180, True, 480]}, "trip_journeys[0].stop_delays.delay_sec[1] must be an integer or null"),
+            ({"scheduled_sec": [29100, None, 31500]}, "trip_journeys[0].stop_delays.scheduled_sec[1] must be an integer"),
+            ({"stop_ids": ["start", "", "end"]}, "trip_journeys[0].stop_delays.stop_ids[1] must be a non-empty string"),
+            ({"stop_ids": []}, "trip_journeys[0].stop_delays.stop_ids must be a non-empty list"),
+        ]
+        for change, message in cases:
+            with self.subTest(change=change):
+                document = sample_document()
+                document["trip_journeys"] = [journey_with_stop_delays(**change)]
+                with self.assertRaises(ValueError) as raised:
+                    validate_data(document)
+                self.assertEqual(str(raised.exception), message)
+        document = sample_document()
+        document["trip_journeys"][0]["stop_delays"] = [180, 480]
+        with self.assertRaisesRegex(ValueError, r"trip_journeys\[0\]\.stop_delays must be an object or null"):
+            validate_data(document)
+
+    def test_table_is_created_once(self):
+        state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "trip_stop_delays.service_date")]
+        self.assertEqual(pending_schema_migrations(state), [TRIP_STOP_DELAYS_CREATE])
+        self.assertNotIn(TRIP_STOP_DELAYS_CREATE, pending_schema_migrations(COMPLETE_SCHEMA_STATE))
+        self.assertIn("'trip_stop_delays'", SCHEMA_STATE_QUERY)
+        self.assertIn("CREATE TABLE IF NOT EXISTS trip_stop_delays", TRIP_STOP_DELAYS_CREATE)
+
+    def test_table_matches_postgres_init(self):
+        init = (Path(__file__).resolve().parent.parent / "postgres" / "init.sql").read_text(encoding="utf-8")
+        self.assertIn("CREATE TABLE IF NOT EXISTS trip_stop_delays", init)
+        for clause in ("PRIMARY KEY (service_date, line_id, direction_id, hour_slot, trip_id)",
+                       "CHECK (source IN ('mesure', 'estimation'))",
+                       "CHECK (cardinality(stop_ids) = cardinality(scheduled_sec))",
+                       "CHECK (cardinality(stop_ids) = cardinality(delay_sec))"):
+            self.assertIn(clause, init)
+            self.assertIn(clause, TRIP_STOP_DELAYS_CREATE)
+
+    def import_statements(self, **options):
+        database = FakeDatabase()
+        document = sample_document()
+        document["trip_journeys"] = [journey_with_stop_delays()]
+        stats, alerts, journeys = validate_data(document)
+        with patch.dict("sys.modules", {"psycopg": database.driver}):
+            import_rows(stats, alerts, journeys, {}, replace_scope=True,
+                        trip_stop_delays=validate_trip_stop_delays(document["trip_journeys"]), **options)
+        return database.statements
+
+    def test_each_journey_delete_has_its_stop_delays_delete_before_the_inserts(self):
+        for options, journeys_delete, stop_delays_delete, parameters in (
+            ({"replace_service_dates": [date(2026, 11, 21)]},
+             "DELETE FROM trip_journeys WHERE service_date = %s",
+             "DELETE FROM trip_stop_delays WHERE service_date = %s", (date(2026, 11, 21),)),
+            ({"replacement_scopes": [(date(2026, 11, 21), "T4")]},
+             "DELETE FROM trip_journeys WHERE service_date = %s AND line_id = %s",
+             "DELETE FROM trip_stop_delays WHERE service_date = %s AND line_id = %s", (date(2026, 11, 21), "T4")),
+        ):
+            with self.subTest(options=options):
+                statements = self.import_statements(**options)
+                queries = [query for query, _ in statements]
+                self.assertIn((journeys_delete, parameters), statements)
+                self.assertIn((stop_delays_delete, parameters), statements)
+                first_insert = next(index for index, query in enumerate(queries) if "INSERT" in query)
+                self.assertLess(queries.index(stop_delays_delete), first_insert)
+                # Retards par arrêt écrits après les fiches, dans la même transaction.
+                self.assertLess(queries.index(TRIP_JOURNEY_UPSERT), queries.index(TRIP_STOP_DELAYS_UPSERT))
+                rows = dict(statements)[TRIP_STOP_DELAYS_UPSERT]
+                self.assertEqual(len(rows), 1)
+        # Toute suppression de fiches a son équivalent sur les retards par arrêt.
+        source = (Path(__file__).resolve().parent.parent / "scripts" / "import_to_db.py").read_text(encoding="utf-8")
+        self.assertEqual(source.count('"DELETE FROM trip_journeys'), source.count('"DELETE FROM trip_stop_delays'))
+
+    def test_upsert_replaces_the_row_of_the_same_key(self):
+        self.assertIn("ON CONFLICT (service_date, line_id, direction_id, hour_slot, trip_id) DO UPDATE SET",
+                      TRIP_STOP_DELAYS_UPSERT)
+        for column in ("source", "stop_ids", "scheduled_sec", "delay_sec"):
+            self.assertIn(f"{column} = EXCLUDED.{column}", TRIP_STOP_DELAYS_UPSERT)
+
+    def test_no_stop_delays_writes_nothing(self):
+        database = FakeDatabase()
+        stats, alerts, journeys = validate_data(sample_document())
+        with patch.dict("sys.modules", {"psycopg": database.driver}):
+            import_rows(stats, alerts, journeys, {}, replace_scope=True,
+                        trip_stop_delays=validate_trip_stop_delays(sample_document()["trip_journeys"]))
+        self.assertNotIn(TRIP_STOP_DELAYS_UPSERT, database.queries())
 
 
 class SyncServiceAlertsTests(unittest.TestCase):

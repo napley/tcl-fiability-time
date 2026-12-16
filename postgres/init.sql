@@ -84,6 +84,24 @@ CREATE TABLE IF NOT EXISTS trip_journeys (
 CREATE INDEX IF NOT EXISTS idx_trip_journeys_lookup
     ON trip_journeys (line_id, service_date, hour_slot, direction_id);
 
+-- V3 : retards à chaque arrêt d'une course, une ligne par fiche de trip_journeys qui en a
+-- (même clé), tableaux alignés sur les arrêts prévus ; source unique par course (positions
+-- GPS interpolées ou estimations du flux) ; un élément NULL de delay_sec : retard inconnu
+CREATE TABLE IF NOT EXISTS trip_stop_delays (
+    service_date DATE NOT NULL,
+    line_id TEXT NOT NULL,
+    direction_id TEXT NOT NULL,
+    hour_slot SMALLINT NOT NULL,
+    trip_id TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('mesure', 'estimation')),
+    stop_ids TEXT[] NOT NULL,
+    scheduled_sec INTEGER[] NOT NULL,
+    delay_sec INTEGER[] NOT NULL,           -- éléments NULL : retard inconnu à cet arrêt
+    PRIMARY KEY (service_date, line_id, direction_id, hour_slot, trip_id),
+    CHECK (cardinality(stop_ids) = cardinality(scheduled_sec)),
+    CHECK (cardinality(stop_ids) = cardinality(delay_sec))
+);
+
 CREATE TABLE IF NOT EXISTS collection_gaps (
     gap_start_at TIMESTAMPTZ NOT NULL,
     gap_end_at TIMESTAMPTZ NOT NULL,
