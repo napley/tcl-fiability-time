@@ -58,7 +58,7 @@ def trip_stop_schedule(gtfs: dict | None, schedule: dict) -> tuple[tuple[str, ..
     )
 
 
-def _stop_position(
+def stop_position(
     stops: tuple[tuple[str, ...], list[int], list[int]],
     stop_id: str,
     passage_seconds: float,
@@ -70,20 +70,16 @@ def _stop_position(
     return min(positions, key=lambda index: abs(stops[1][index] - passage_seconds))
 
 
-def endpoint_estimate(
+def _fresh_estimate(
     passage: dict,
     passage_time: datetime,
     schedule: dict,
     stops: tuple[tuple[str, ...], list[int], list[int]],
-    calendar_date: date | None = None,
-) -> tuple[int, int | None, int | None, datetime] | None:
-    """Estimation utilisable pour le départ ou l'arrivée de la course.
-
-    `calendar_date` : jour du calendrier GTFS de la course, calendrier de la course
-    compris (`calendar_service_date_for_trip`) ; à défaut, le jour le plus proche.
-    Renvoie (rang de l'arrêt, retard au départ ou None, retard à l'arrivée ou None,
-    heure d'observation), ou None si le passage ne sert à aucune des deux mesures.
-    """
+    calendar_date: date | None,
+) -> tuple[int, float, datetime] | None:
+    """(rang de l'arrêt, heure annoncée en secondes depuis le minuit du jour du calendrier
+    GTFS, heure d'observation) d'une estimation `E` fraîche, observée entre
+    `ENDPOINT_ESTIMATE_MAX_LEAD` avant et `ENDPOINT_ESTIMATE_MAX_LAG` après le passage annoncé."""
     if is_theoretical_passage(passage):
         return None
     observed_at = terminal_observation_time(passage)
@@ -100,9 +96,30 @@ def endpoint_estimate(
     midnight = datetime.combine(calendar_date, datetime_time.min)
     passage_seconds = (passage_time - midnight).total_seconds()
     stop_id = str(passage.get("id") or passage.get("idtarretdestination", "")).strip()
-    position = _stop_position(stops, stop_id, passage_seconds)
+    position = stop_position(stops, stop_id, passage_seconds)
     if position is None:
         return None
+    return position, passage_seconds, observed_at
+
+
+def endpoint_estimate(
+    passage: dict,
+    passage_time: datetime,
+    schedule: dict,
+    stops: tuple[tuple[str, ...], list[int], list[int]],
+    calendar_date: date | None = None,
+) -> tuple[int, int | None, int | None, datetime] | None:
+    """Estimation utilisable pour le départ ou l'arrivée de la course.
+
+    `calendar_date` : jour du calendrier GTFS de la course, calendrier de la course
+    compris (`calendar_service_date_for_trip`) ; à défaut, le jour le plus proche.
+    Renvoie (rang de l'arrêt, retard au départ ou None, retard à l'arrivée ou None,
+    heure d'observation), ou None si le passage ne sert à aucune des deux mesures.
+    """
+    fresh = _fresh_estimate(passage, passage_time, schedule, stops, calendar_date)
+    if fresh is None:
+        return None
+    position, passage_seconds, observed_at = fresh
     _, arrivals, departures = stops
     window = ENDPOINT_STOP_WINDOW.total_seconds()
     start_delay = (
@@ -119,6 +136,29 @@ def endpoint_estimate(
     if start_delay is None and end_delay is None:
         return None
     return position, start_delay, end_delay, observed_at
+
+
+def stop_delay_estimate(
+    passage: dict,
+    passage_time: datetime,
+    schedule: dict,
+    stops: tuple[tuple[str, ...], list[int], list[int]],
+    calendar_date: date | None = None,
+) -> tuple[int, int, datetime] | None:
+    """Retard estimé à l'arrêt du passage (V3, retards à chaque arrêt d'une course).
+
+    Mêmes filtres que `endpoint_estimate` (passage `T` écarté, observation fraîche), sans les
+    fenêtres du départ et de l'arrivée. Renvoie (rang de l'arrêt, retard en secondes = heure
+    annoncée − arrivée prévue de l'arrêt, départ prévu au premier arrêt, heure d'observation),
+    ou None (arrêt inconnu de la course, estimation inutilisable).
+    """
+    fresh = _fresh_estimate(passage, passage_time, schedule, stops, calendar_date)
+    if fresh is None:
+        return None
+    position, passage_seconds, observed_at = fresh
+    _, arrivals, departures = stops
+    scheduled = departures[0] if position == 0 else arrivals[position]
+    return position, round(passage_seconds - scheduled), observed_at
 
 
 def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list[dict]:

@@ -8,7 +8,9 @@ biaisées au départ (le départ réel est 2 à 3 min plus tard en médiane, con
 - **départ** : sortie d'un rayon de 250 m autour du premier arrêt (le véhicule attend
   souvent à l'écart du poteau ; la traversée du rayon ajoute environ 30 s, valeur
   gardée telle quelle, du même ordre que la précision des relevés) ;
-- **arrêt intermédiaire** : relevé le plus proche de l'arrêt, à moins de 80 m ;
+- **arrêt intermédiaire** : relevé le plus proche de l'arrêt, à moins de 80 m
+  (`gps_passage`, contrôle `make compare-positions`) ; pour les retards à chaque arrêt
+  d'une course (V3, `measured_stop_delays`), passage interpolé le long du parcours ;
 - **terminus** : entrée dans un rayon de 150 m.
   Si la trace de la course ne l'atteint jamais, les relevés du même véhicule publiés
   ensuite sous une autre course de la même ligne prennent le relais (`relayed_arrival`).
@@ -19,6 +21,7 @@ d'intervalle), jamais au-delà de 3 min d'écart (5 min pour l'arrivée de
 `@` en `_x0040_` ; le jour vient de `DataFrameRef` (jour du calendrier GTFS).
 """
 
+import bisect
 import itertools
 import json
 import lzma
@@ -396,6 +399,87 @@ def gps_fallback_arrival(
             return None
         return {"end_delay_sec": delay, "lead_sec": round(lead), "stop_id": stop_ids[index + 1]}
     return None
+
+
+# Retards à chaque arrêt (V3, doc/plan-v3.md, décision 2) : un arrêt intermédiaire est daté au
+# moment où le véhicule arrive à STOP_APPROACH_M de l'arrêt, le long du parcours ; la marge
+# évite de dater à son redépart un véhicule arrêté quelques mètres avant le poteau.
+STOP_APPROACH_M = 30
+
+
+def measured_stop_delays(
+    track: list[tuple[datetime, Point]],
+    stops: tuple[tuple[str, ...], list[int], list[int]],
+    coordinates: dict[str, Point],
+    calendar_day: date,
+) -> list[int | None]:
+    """Retard d'arrivée mesuré par GPS à chaque arrêt intermédiaire de la course (None si non daté).
+
+    Un élément par arrêt de `stops` ; le premier et le dernier valent toujours None (départ et
+    arrivée viennent de la fiche, `measured_endpoints`). Les relevés sont situés sur le parcours
+    (`locate_track`, segments droits entre les arrêts qui ont des coordonnées) ; abscisse = début
+    du segment + fraction × longueur. Passage à l'arrêt k = moment où l'abscisse atteint celle de
+    l'arrêt moins `STOP_APPROACH_M`, interpolé linéairement entre les deux relevés situés qui
+    encadrent ce seuil, s'ils sont à `MAX_GAP` au plus l'un de l'autre. Retard = passage −
+    arrivée prévue (secondes depuis le minuit de `calendar_day`, jour du calendrier GTFS) ; hors
+    de `MEASURED_END_DELAY_RANGE`, écarté. Arrêt sans coordonnées : non daté.
+
+    Relevés antérieurs au premier relevé dans le rayon de départ (`DEPARTURE_RADIUS_M`) écartés :
+    le véhicule finit parfois sa course précédente sous l'identifiant de celle-ci.
+    """
+    stop_ids, arrivals, _ = stops
+    delays: list[int | None] = [None] * len(stop_ids)
+    if len(stop_ids) < 3:
+        return delays
+    # Parcours réduit aux arrêts qui ont des coordonnées (rang d'origine de chacun).
+    ranks = [rank for rank, stop_id in enumerate(stop_ids) if stop_id in coordinates]
+    points = [coordinates[stop_ids[rank]] for rank in ranks]
+    if len(points) < 2:
+        return delays
+    offsets = [0.0]
+    for a, b in zip(points, points[1:]):
+        offsets.append(offsets[-1] + distance_m(a, b))
+    track = sorted(track)
+    first = coordinates.get(stop_ids[0])
+    if first is not None:
+        start = next(
+            (index for index, (_, point) in enumerate(track) if distance_m(first, point) <= DEPARTURE_RADIUS_M),
+            0,
+        )
+        track = track[start:]
+    progress = []
+    for found in locate_track(track, points):
+        if found is None:
+            continue
+        moment, point, index, fraction = found
+        if fraction >= 1.0 and index + 2 < len(points):
+            # `locate_track` garde le premier segment à GPS_ORDER_TOLERANCE_M près : un relevé
+            # quelques mètres après un arrêt reste au bout du segment précédent. Son abscisse
+            # vient alors du segment suivant (projection nulle s'il est encore avant l'arrêt).
+            index, fraction = index + 1, _project(point, points[index + 1], points[index + 2])[1]
+        progress.append((moment, offsets[index] + fraction * (offsets[index + 1] - offsets[index])))
+    if len(progress) < 2:
+        return delays
+    # Abscisse maximale atteinte à chaque relevé : le premier relevé au-delà d'un seuil est
+    # précédé d'un relevé en deçà (les petits reculs d'un relevé à l'autre ne comptent pas).
+    reached = list(itertools.accumulate((distance for _, distance in progress), max))
+    midnight = datetime.combine(calendar_day, datetime.min.time())
+    low, high = MEASURED_END_DELAY_RANGE
+    for position, rank in enumerate(ranks):
+        if rank == 0 or rank == len(stop_ids) - 1:
+            continue
+        threshold = offsets[position] - STOP_APPROACH_M
+        index = bisect.bisect_left(reached, threshold)
+        if index == 0 or index == len(progress):
+            continue  # vu pour la première fois déjà au-delà, ou jamais arrivé
+        (before, s_before), (after, s_after) = progress[index - 1], progress[index]
+        if after - before > MAX_GAP or s_after <= s_before:
+            continue
+        moment = before + (after - before) * ((threshold - s_before) / (s_after - s_before))
+        delay = round((moment - midnight).total_seconds() - arrivals[rank])
+        if low <= delay <= high:
+            delays[rank] = delay
+    return delays
 
 
 # Positions d'une date de service, par course : tableau plat [t, lat, lon, t, lat, lon…]

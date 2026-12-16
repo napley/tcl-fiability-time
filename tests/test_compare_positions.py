@@ -21,6 +21,7 @@ from scripts.aggregation.positions import (
     locate_track,
     measure_service_date,
     measured_endpoints,
+    measured_stop_delays,
     relayed_arrival,
     track_points,
     vehicle_activities,
@@ -638,6 +639,102 @@ class GpsFallbackTests(unittest.TestCase):
             self.assertTrue(is_bus_route_type(route_type), route_type)
         for route_type in ("0", "1", "4", "7", "900", "", None, "x"):
             self.assertFalse(is_bus_route_type(route_type), route_type)
+
+
+# Retards à chaque arrêt (V3) : arrêts placés en mètres (x vers l'est, y vers le nord) autour
+# d'un point de Lyon, 400 m entre arrêts voisins, comme des arrêts TCL de centre-ville.
+def metres(x: float, y: float = 0.0) -> tuple[float, float]:
+    import math
+    radius = 6_371_000
+    return (45.76 + math.degrees(y / radius),
+            4.80 + math.degrees(x / (radius * math.cos(math.radians(45.76)))))
+
+
+class StopPassageTests(unittest.TestCase):
+    """Passage interpolé à chaque arrêt intermédiaire (plan V3, décision 2), relevés à 30 s."""
+
+    # a (8:00) → b (8:02) → c (8:04) → d (8:06) → e (8:08), 400 m entre arrêts.
+    IDS = ("a", "b", "c", "d", "e")
+    POINTS = {stop_id: metres(400 * rank) for rank, stop_id in enumerate(IDS)}
+    STOPS = (IDS, [28800 + 120 * rank for rank in range(5)], [28800 + 120 * rank for rank in range(5)])
+
+    def track(self, *records, start=at(0)):
+        """Relevés (secondes après `start`, mètres parcourus vers l'est)."""
+        return [(start + timedelta(seconds=seconds), metres(x)) for seconds, x in records]
+
+    def steady(self, start=at(0), until=600):
+        # Attente au premier arrêt, départ à 8:01, 400 m en 2 min : 51 s de retard à 30 m
+        # avant chaque arrêt (8:02:51 pour 8:02 à b).
+        return self.track((0, 0), (30, 0), *((t, min((t - 60) * 400 / 120, 1600)) for t in range(60, until, 30)),
+                          start=start)
+
+    def test_intermediate_stop_interpolated_between_bracketing_records(self):
+        # Seuil de b à 370 m : relevés à 310 m (8:02:30) et 410 m (8:03:00), 60 m avant et 40 m
+        # après le seuil → 8:02:30 + 60/100 × 30 s = 8:02:48, pour 8:02 prévu.
+        track = self.track((0, 0), (60, 0), (90, 100), (120, 200), (150, 310), (180, 410), (210, 500))
+        self.assertEqual(measured_stop_delays(track, self.STOPS, self.POINTS, DAY), [None, 48, None, None, None])
+
+    def test_bus_waiting_just_before_the_pole_is_dated_on_arrival(self):
+        # Arrêté 8 m avant b de 8:03:00 à 8:04:00, puis redépart : daté à l'approche (8:02:52,8),
+        # pas au redépart (8:04).
+        track = self.track((0, 0), (60, 0), (90, 100), (120, 200), (150, 300),
+                           (180, 392), (210, 392), (240, 392), (270, 470))
+        expected = round(150 + 30 * 70 / 92) - 120
+        self.assertEqual(expected, 53)
+        self.assertEqual(measured_stop_delays(track, self.STOPS, self.POINTS, DAY)[1], expected)
+
+    def test_gap_longer_than_three_minutes_leaves_stop_undated(self):
+        track = self.track((0, 0), (60, 0), (90, 100), (150, 300), (400, 450))
+        self.assertIsNone(measured_stop_delays(track, self.STOPS, self.POINTS, DAY)[1])
+
+    def test_stop_without_coordinates_is_undated(self):
+        self.assertEqual(measured_stop_delays(self.steady(), self.STOPS, self.POINTS, DAY), [None, 51, 51, 51, None])
+        points = {stop_id: point for stop_id, point in self.POINTS.items() if stop_id != "c"}
+        self.assertEqual(measured_stop_delays(self.steady(), self.STOPS, points, DAY), [None, 51, None, 51, None])
+
+    def test_loop_line_dates_each_visit_of_the_same_stop(self):
+        # a → b → c → d (400 m au nord de c) → e (400 m au nord de b) → b de nouveau → z (400 m
+        # au sud de b) : b aux rangs 1 et 5, desservi à 8:02:51 puis à 8:10:51.
+        ids = ("a", "b", "c", "d", "e", "b", "z")
+        corners = [(0, 0), (400, 0), (800, 0), (800, 400), (400, 400), (400, 0), (400, -400)]
+        points = {stop_id: metres(*corner) for stop_id, corner in zip(ids, corners)}
+        stops = (ids, [28800 + 120 * rank for rank in range(7)], [28800 + 120 * rank for rank in range(7)])
+
+        def position(distance):
+            leg, rest = min(int(distance // 400), 5), distance - 400 * min(int(distance // 400), 5)
+            (x0, y0), (x1, y1) = corners[leg], corners[leg + 1]
+            return metres(x0 + (x1 - x0) * rest / 400, y0 + (y1 - y0) * rest / 400)
+
+        track = [(at(0), position(0)), (at(0.5), position(0))] + [
+            (at(0) + timedelta(seconds=t), position(min((t - 60) * 400 / 120, 2400))) for t in range(60, 900, 30)
+        ]
+        delays = measured_stop_delays(track, stops, points, DAY)
+        self.assertEqual(delays, [None, 51, 51, 51, 51, 51, None])
+
+    def test_endpoints_are_left_to_the_journey(self):
+        delays = measured_stop_delays(self.steady(until=900), self.STOPS, self.POINTS, DAY)
+        self.assertEqual((delays[0], delays[-1]), (None, None))
+        self.assertEqual(delays[1:-1], [51, 51, 51])
+
+    def test_night_trip_uses_gtfs_calendar_day(self):
+        # Départ prévu à 24:50 (jour du calendrier GTFS : le 04/12), relevés le 05/12 après minuit.
+        shift = 16 * 3600 + 50 * 60
+        stops = (self.IDS, [t + shift for t in self.STOPS[1]], [t + shift for t in self.STOPS[2]])
+        track = self.steady(start=at(0) + timedelta(seconds=shift))
+        self.assertEqual(track[0][0], datetime(2026, 12, 5, 0, 50))
+        self.assertEqual(measured_stop_delays(track, stops, self.POINTS, DAY), [None, 51, 51, 51, None])
+
+    def test_delay_out_of_range_is_dropped(self):
+        # Mêmes relevés 2 h 10 plus tard : +130 min, au-delà des +120 min admis.
+        late = self.steady(start=at(130))
+        self.assertEqual(measured_stop_delays(late, self.STOPS, self.POINTS, DAY), [None] * 5)
+
+    def test_records_of_the_previous_trip_before_the_first_stop_are_ignored(self):
+        # Le véhicule finit sa course précédente (en sens inverse, sur la même rue) sous
+        # l'identifiant de celle-ci, puis repart du premier arrêt.
+        previous = self.track((-240, 1200), (-180, 800), (-120, 400))
+        self.assertEqual(measured_stop_delays(previous + self.steady(), self.STOPS, self.POINTS, DAY),
+                         [None, 51, 51, 51, None])
 
 
 if __name__ == "__main__":

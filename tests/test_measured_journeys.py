@@ -1,9 +1,10 @@
 """Fiches hybrides (V2) : départ et arrivée mesurés par GPS, estimations `E` à défaut."""
 
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from scripts.aggregation.hourly import aggregate_by_hour
+from scripts.aggregation.journeys import stop_delay_estimate
 
 DAY = "2026-12-04"
 # Course prévue (départ, heure) → 30 min de trajet, du premier arrêt « start » au terminus « end ».
@@ -211,6 +212,40 @@ class GpsFallbackJourneyTests(unittest.TestCase):
         by_hour = {stat["hour_slot"]: stat for stat in stats}
         self.assertEqual(by_hour[13]["estimated_trip_count"], 1)
         self.assertEqual(by_hour[13]["median_duration_delta_sec"], 120)
+
+
+class StopEstimateTests(unittest.TestCase):
+    """Retard estimé à un arrêt de la course (V3) : dernière estimation `E` fraîche de l'arrêt."""
+
+    # start (arrivée 9:59, départ 10:00) → milieu (arrivée 10:15, départ 10:16) → end (10:30).
+    STOPS = (("start", "milieu", "end"), [35940, 36900, 37800], [36000, 36960, 37800])
+    SCHEDULE = {"trip_id": "estimee", "departure_time_sec": 36000, "arrival_time_sec": 37800}
+
+    def estimate_at(self, passage):
+        announced = datetime.fromisoformat(passage["heurepassage"])
+        return stop_delay_estimate(passage, announced, self.SCHEDULE, self.STOPS, date(2026, 12, 4))
+
+    def test_intermediate_stop_compared_to_its_scheduled_arrival(self):
+        passage = estimate("estimee", "milieu", at(10, 17))
+        self.assertEqual(self.estimate_at(passage), (1, 120, at(10, 16)))
+
+    def test_first_stop_compared_to_its_scheduled_departure(self):
+        self.assertEqual(self.estimate_at(estimate("estimee", "start", at(10, 1)))[:2], (0, 60))
+
+    def test_theoretical_passage_is_ignored(self):
+        passage = {**estimate("estimee", "milieu", at(10, 17)), "type": "T"}
+        self.assertIsNone(self.estimate_at(passage))
+
+    def test_stale_observation_is_ignored(self):
+        # Observée 15 min avant l'heure annoncée (au-delà des 10 min admises).
+        passage = estimate("estimee", "milieu", at(10, 17))
+        observed = at(10, 2)
+        passage["_snapshot_time"] = (observed - timedelta(hours=1)).replace(tzinfo=timezone.utc)
+        passage["last_update_fme"] = observed.strftime("%Y-%m-%d %H:%M:%S")
+        self.assertIsNone(self.estimate_at(passage))
+
+    def test_stop_unknown_to_the_trip_is_ignored(self):
+        self.assertIsNone(self.estimate_at(estimate("estimee", "ailleurs", at(10, 17))))
 
 
 if __name__ == "__main__":
