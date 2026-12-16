@@ -99,6 +99,18 @@ function withPlainServiceDates(stats: HourlyStat[]): HourlyStat[] {
   return stats.map((stat) => ({ ...stat, service_date: stat.service_date.slice(0, 10) }));
 }
 
+/**
+ * Lien vers une course (`…&date=2026-12-04&hour=8&trip=<trip_id>`, ajouté par la vue d'une
+ * course) : panneau du créneau ouvert directement sur elle. Null si le lien est incomplet.
+ */
+function getLinkedTrip(): { serviceDate: string; hour: number; tripId: string } | null {
+  const serviceDate = getInitialDateParameter('date');
+  const hour = getInitialUrlParameter('hour');
+  const tripId = getInitialUrlParameter('trip');
+  if (!serviceDate || !tripId || !/^\d{1,2}$/.test(hour) || Number(hour) > 23) return null;
+  return { serviceDate, hour: Number(hour), tripId };
+}
+
 function formatShortDate(value: string): string {
   return new Intl.DateTimeFormat('fr-FR').format(new Date(`${value}T12:00:00`));
 }
@@ -150,6 +162,8 @@ export default function Dashboard() {
   // Panneau d'une journée : ouvert par un clic sur l'en-tête du jour.
   const [dayPanel, setDayPanel] = useState<DayPanelTarget | null>(null);
   const closeDayPanel = useCallback(() => setDayPanel(null), []);
+  // Lien vers une course, lu une fois au chargement : ouvert dès que la ligne est choisie.
+  const [linkedTrip, setLinkedTrip] = useState<ReturnType<typeof getLinkedTrip>>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -183,6 +197,7 @@ export default function Dashboard() {
 
         setLines(availableLines);
         setSelectedLine(initialLine);
+        setLinkedTrip(initialLine ? getLinkedTrip() : null);
         setInitialPeriod();
         setSelectedDirection(
           requestedLine && requestedLine === initialLine
@@ -262,6 +277,38 @@ export default function Dashboard() {
     void loadStats();
     return () => controller.abort();
   }, [selectedLine, dateFrom, dateTo]);
+
+  // Lien vers une course : statistiques de son créneau (la date peut être hors de la période
+  // affichée), puis panneau du créneau ouvert sur la course (TripsPanel, HourTrips).
+  useEffect(() => {
+    if (!filtersInitialized || !linkedTrip || !selectedLine) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const target = linkedTrip;
+    const query = new URLSearchParams({ line: selectedLine, date: target.serviceDate });
+    fetch(`/api/stats?${query.toString()}`, { signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json() as HourlyStat[] | { error?: string };
+        return response.ok && Array.isArray(data) ? withPlainServiceDates(data) : [];
+      })
+      .catch(() => [] as HourlyStat[])
+      .then((dayStats) => {
+        if (controller.signal.aborted) return;
+        setLinkedTrip(null);
+        setTripsPanel({
+          lineId: selectedLine,
+          serviceDate: target.serviceDate,
+          hour: target.hour,
+          stats: dayStats.filter((stat) => stat.service_date === target.serviceDate
+            && stat.hour_slot === target.hour
+            && (!selectedDirection || stat.direction_id === selectedDirection)),
+          tripId: target.tripId,
+        });
+      });
+    return () => controller.abort();
+  }, [filtersInitialized, linkedTrip, selectedLine, selectedDirection]);
 
   // Période de comparaison : les dates affichées, décalées de compareOffset jours.
   const displayedDates = [...new Set(stats.map((stat) => stat.service_date))].sort();
@@ -640,7 +687,7 @@ export default function Dashboard() {
       />}
       {tripsPanel ? (
         <TripsPanel
-          key={`${tripsPanel.lineId}:${tripsPanel.serviceDate}:${tripsPanel.hour}`}
+          key={`${tripsPanel.lineId}:${tripsPanel.serviceDate}:${tripsPanel.hour}:${tripsPanel.tripId ?? ''}`}
           {...tripsPanel}
           onClose={closeTripsPanel}
         />

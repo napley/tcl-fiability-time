@@ -1,0 +1,579 @@
+'use client';
+
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
+import { delayStatus, STATUS_COLORS } from '@/lib/delays';
+import {
+  formatCompactDelta,
+  formatDuration,
+  formatDurationDelta,
+  formatJourneyTime,
+  getDifferenceClass,
+  gpsFallbackArrivalPlace,
+  isGpsFallbackArrival,
+  journeyDataStatus,
+  measuredDeltas,
+  measurementPlace,
+  routeModification,
+  routeModificationNote,
+} from '@/lib/journeys';
+import {
+  DEPARTURE_SEGMENT_NOTE,
+  fetchTripStops,
+  formatStopTime,
+  segmentClasses,
+  servedRange,
+  stopDrifts,
+  type DriftClass,
+  type StopDrift,
+  type TripStopsSource,
+} from '@/lib/tripStops';
+import type { TripJourney, TripStop, TripStopsResponse } from '@/types';
+import DelayCurve from './DelayCurve';
+import { MeasuredMark } from './TripTable';
+
+/* ------------------------------------------------------------------------------------------
+ * Navigation : la vue d'une course remplace la liste dans le même panneau (plan-v3, étape 6).
+ * ---------------------------------------------------------------------------------------- */
+
+/** Paramètres d'URL d'une course ouverte : `…&date=2026-12-04&hour=8&trip=<trip_id>`. */
+const TRIP_URL_PARAMETERS = ['date', 'hour', 'trip'];
+
+/** URL courante avec (ou sans) la course ; les autres paramètres (filtres) sont gardés. */
+function urlWithTrip(target: { serviceDate: string; hour: number; tripId: string } | null): string {
+  const url = new URL(window.location.href);
+  for (const parameter of TRIP_URL_PARAMETERS) url.searchParams.delete(parameter);
+  if (target) {
+    url.searchParams.set('date', target.serviceDate.slice(0, 10));
+    url.searchParams.set('hour', String(target.hour));
+    url.searchParams.set('trip', target.tripId);
+  }
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+/**
+ * Remplace l'entrée d'historique courante ; l'état d'historique de Next.js est gardé, comme
+ * pour les filtres (`Dashboard.tsx`) : sans lui, le routeur recharge la page au retour.
+ */
+function replaceUrl(url: string) {
+  window.history.replaceState(window.history.state, '', url);
+}
+
+export interface OpenedTrip {
+  journey: TripJourney;
+  /** Créneau de la course (heure de départ prévue), pour l'URL. */
+  hour: number;
+}
+
+/**
+ * État de la vue d'une course dans un panneau : ouverture par un clic (`pushState`, le retour
+ * du navigateur revient à la liste) ou par un lien (`&trip=`, même entrée ajoutée après la
+ * liste), retour par le bouton, Échap ou le navigateur, position de défilement de la liste
+ * retrouvée et focus rendu à la ligne de la course.
+ */
+export function useTripView(serviceDate: string, panelRef: RefObject<HTMLElement | null>) {
+  const [opened, setOpened] = useState<OpenedTrip | null>(null);
+  // Copies synchrones de l'état, lues par les écouteurs (popstate, minuterie).
+  const openedRef = useRef<OpenedTrip | null>(null);
+  const lastOpenedRef = useRef<OpenedTrip | null>(null);
+  // Vrai si l'entrée d'historique courante est celle de la course, ajoutée par pushState.
+  const pushedRef = useRef(false);
+  const listScrollRef = useRef(0);
+  const returnFocusRef = useRef<string | null>(null);
+
+  const display = useCallback((next: OpenedTrip | null) => {
+    const current = openedRef.current;
+    if (next && !current) listScrollRef.current = panelRef.current?.scrollTop ?? 0;
+    if (!next && current) returnFocusRef.current = current.journey.trip_id;
+    openedRef.current = next;
+    setOpened(next);
+  }, [panelRef]);
+
+  /** Ouvre la vue ; `fromLink` : course de l'URL, la liste prend l'entrée d'historique sans course. */
+  const open = useCallback((journey: TripJourney, hour: number, fromLink = false) => {
+    if (openedRef.current) return;
+    const next = { journey, hour };
+    if (fromLink) replaceUrl(urlWithTrip(null));
+    window.history.pushState(
+      window.history.state, '', urlWithTrip({ serviceDate, hour, tripId: journey.trip_id }),
+    );
+    pushedRef.current = true;
+    lastOpenedRef.current = next;
+    display(next);
+  }, [serviceDate, display]);
+
+  /** Retour à la liste (bouton, Échap) : par l'historique si la course y a son entrée. */
+  const back = useCallback(() => {
+    const current = openedRef.current;
+    if (!current) return;
+    if (pushedRef.current) {
+      pushedRef.current = false;
+      window.history.back();
+      // Secours si popstate n'arrivait pas : la vue se ferme quand même.
+      window.setTimeout(() => {
+        if (openedRef.current !== current) return;
+        replaceUrl(urlWithTrip(null));
+        display(null);
+      }, 400);
+      return;
+    }
+    replaceUrl(urlWithTrip(null));
+    display(null);
+  }, [display]);
+
+  /** Fermeture du panneau : l'URL perd la course (entrée d'historique retirée si ajoutée). */
+  const discard = useCallback(() => {
+    const wasPushed = pushedRef.current && openedRef.current !== null;
+    openedRef.current = null;
+    pushedRef.current = false;
+    if (wasPushed) window.history.back();
+    else replaceUrl(urlWithTrip(null));
+  }, []);
+
+  /** Course d'un lien introuvable dans le créneau : l'URL la retire, la liste reste affichée. */
+  const forgetLink = useCallback(() => replaceUrl(urlWithTrip(null)), []);
+
+  // Retour (ou avance) du navigateur : la vue suit l'URL.
+  useEffect(() => {
+    const onPopState = () => {
+      const tripId = new URLSearchParams(window.location.search).get('trip');
+      const last = lastOpenedRef.current;
+      if (tripId && last && last.journey.trip_id === tripId) {
+        // Avance vers la course qu'on vient de quitter : elle se rouvre.
+        if (!openedRef.current) {
+          pushedRef.current = true;
+          display(last);
+        }
+        return;
+      }
+      pushedRef.current = false;
+      if (openedRef.current) display(null);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [display]);
+
+  // Haut de la vue à l'ouverture ; au retour, même position de la liste et focus sur la course.
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    if (opened) {
+      panel.scrollTop = 0;
+      return;
+    }
+    const tripId = returnFocusRef.current;
+    if (tripId === null) return;
+    returnFocusRef.current = null;
+    panel.scrollTop = listScrollRef.current;
+    panel.querySelector<HTMLElement>(`[data-trip-id="${CSS.escape(tripId)}"]`)?.focus({ preventScroll: true });
+  }, [opened, panelRef]);
+
+  return { opened, open, back, discard, forgetLink };
+}
+
+/* ------------------------------------------------------------------------------------------
+ * En-tête : valeurs de la fiche (trip_journeys), comme l'ancien détail d'une course.
+ * ---------------------------------------------------------------------------------------- */
+
+/**
+ * Horaires prévus et réels de la fiche, arrêts de mesure et durées. Une heure mesurée par la
+ * position GPS du véhicule est suivie de ◉ ; une arrivée estimée d'après sa dernière position
+ * (repli GPS) n'en a pas ; sans aucune estimation, seule la durée prévue.
+ */
+function TripSummary({ journey }: { journey: TripJourney }) {
+  const hasEstimate = journey.effective_departure_time_sec !== null
+    || journey.effective_arrival_time_sec !== null
+    || journey.duration_delta_sec !== null
+    || journey.end_delay_sec !== null;
+  const measured = measuredDeltas(journey);
+  const modified = routeModification(journey);
+  const modificationNote = routeModificationNote(journey);
+  return (
+    <div className="hour-tooltip-journey">
+      {!journey.is_observed ? (
+        <span className="hour-tooltip-no-observations">Course absente du flux temps réel collecté.</span>
+      ) : null}
+      {journey.is_suspect ? (
+        <span className="hour-tooltip-suspect-note">
+          Heures publiées par TCL conservées telles quelles, mais avance de plus de 20 min
+          impossible : sans doute l’identifiant d’une autre course du même véhicule. Course
+          exclue des couleurs et des pourcentages.
+        </span>
+      ) : null}
+      {modificationNote ? (
+        <span className="hour-tooltip-route-modified-note">{modificationNote}</span>
+      ) : null}
+      <div className="hour-tooltip-journey-times" role="table" aria-label="Horaires prévus et estimés">
+        <div className="hour-tooltip-time-header" role="row">
+          <span role="columnheader">Étape</span>
+          <span role="columnheader">Heure prévue</span>
+          <span role="columnheader">Heure réelle</span>
+        </div>
+        <div className="hour-tooltip-time-row" role="row">
+          <span role="rowheader">Départ</span>
+          <strong role="cell">{formatJourneyTime(journey.scheduled_departure_time_sec)}</strong>
+          <strong role="cell">
+            {formatJourneyTime(journey.effective_departure_time_sec)}
+            {measured.departure ? <MeasuredMark /> : null}
+          </strong>
+        </div>
+        <div className="hour-tooltip-time-row" role="row">
+          <span role="rowheader">Arrivée</span>
+          <strong role="cell">{formatJourneyTime(journey.scheduled_arrival_time_sec)}</strong>
+          <strong role="cell">
+            {formatJourneyTime(journey.effective_arrival_time_sec)}
+            {measured.arrival ? <MeasuredMark /> : null}
+          </strong>
+        </div>
+      </div>
+      {journey.is_observed ? (
+        <span className="hour-tooltip-measurement-places">
+          {[
+            measured.departure
+              ? (modified.start ? 'Départ mesuré par GPS au premier arrêt desservi' : 'Départ mesuré par GPS au premier arrêt')
+              : measurementPlace(journey.start_delay_stop_id, journey.start_stop_id,
+                'Départ estimé au premier arrêt', 'Départ estimé à un arrêt proche du départ'),
+            measured.arrival
+              ? (modified.end ? 'arrivée mesurée par GPS au dernier arrêt desservi' : 'arrivée mesurée par GPS au terminus')
+              : isGpsFallbackArrival(journey) ? gpsFallbackArrivalPlace(journey.end_delay_lead_sec)
+              : modified.end ? null : estimatedArrivalPlace(journey),
+          ].filter(Boolean).join(' · ') || 'Dans le flux avec l’horaire théorique seulement : aucune estimation temps réel près des terminus'}
+        </span>
+      ) : null}
+      <div className="hour-tooltip-journey-metrics">
+        <div className="hour-tooltip-metric">
+          <span>{modified.start || modified.end ? 'Durée prévue (partie desservie)' : 'Durée prévue'}</span>
+          <strong>{formatDuration(journey.scheduled_duration_sec)}</strong>
+        </div>
+        {hasEstimate ? (
+          <>
+            <div className="hour-tooltip-metric">
+              <span>{measured.duration ? 'Durée totale mesurée' : 'Durée totale estimée'}</span>
+              <strong className={`hour-tooltip-delta${getDifferenceClass(journey.duration_delta_sec)}`}>
+                {formatDuration(journey.effective_duration_sec)}
+              </strong>
+            </div>
+            <div className="hour-tooltip-metric">
+              <span>Écart de durée</span>
+              <strong className={`hour-tooltip-delta${getDifferenceClass(journey.duration_delta_sec)}`}>
+                {formatDurationDelta(journey.duration_delta_sec)}
+              </strong>
+            </div>
+            <div className="hour-tooltip-metric">
+              <span>Écart à l’arrivée</span>
+              <strong className={`hour-tooltip-delta${getDifferenceClass(journey.end_delay_sec)}`}>
+                {formatDurationDelta(journey.end_delay_sec)}
+              </strong>
+            </div>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** « arrivée estimée au terminus », « arrivée estimée 4 min avant le terminus » (annonce `E`). */
+function estimatedArrivalPlace(journey: TripJourney): string | null {
+  return measurementPlace(journey.end_delay_stop_id, journey.end_stop_id,
+    'arrivée estimée au terminus', journey.end_delay_lead_sec !== null
+      ? `arrivée estimée ${Math.round(journey.end_delay_lead_sec / 60)} min avant le terminus`
+      : 'arrivée estimée peu avant le terminus');
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Liste des arrêts (« thermomètre »).
+ * ---------------------------------------------------------------------------------------- */
+
+const SOURCE_LABELS: Record<Exclude<TripStopsSource, null>, string> = {
+  mesure: 'Retards aux arrêts mesurés par GPS, ±30 s.',
+  estimation: 'Retards aux arrêts estimés par TCL, en avance en début de ligne (1 à 2 min).',
+};
+
+/**
+ * Extrémité de l'en-tête absente de la liste (la fiche et la liste peuvent différer) :
+ * départ ou arrivée estimés d'une course mesurée par GPS (la liste ne garde que les mesures),
+ * arrivée d'une course estimée datée à un arrêt avant le terminus (repli `E`).
+ */
+function headerOnlyNotes(
+  journey: TripJourney,
+  source: TripStopsSource,
+  stops: TripStop[],
+  range: { first: number; last: number },
+): { start: string | null; end: string | null } {
+  const measuredOnly = ' ; cette liste ne garde que les passages mesurés par GPS.';
+  let start: string | null = null;
+  if (stops[range.first]?.delay_sec === null && journey.start_delay_sec !== null) {
+    const measured = journey.start_delay_source === 'mesure';
+    const place = measured
+      ? 'départ mesuré par GPS'
+      : measurementPlace(journey.start_delay_stop_id, journey.start_stop_id,
+        'départ estimé au premier arrêt', 'départ estimé à un arrêt proche du départ') ?? 'départ estimé';
+    start = source === 'mesure' && !measured
+      ? `En-tête : ${place}${measuredOnly}`
+      : `En-tête : ${place}, non repris à cet arrêt.`;
+  }
+  let end: string | null = null;
+  if (stops[range.last]?.delay_sec === null && journey.end_delay_sec !== null) {
+    const measured = journey.end_delay_source === 'mesure';
+    const place = measured
+      ? 'arrivée mesurée par GPS'
+      : isGpsFallbackArrival(journey)
+        ? gpsFallbackArrivalPlace(journey.end_delay_lead_sec)
+        : estimatedArrivalPlace(journey) ?? 'arrivée estimée';
+    if (source === 'mesure' && !measured) end = `En-tête : ${place}${measuredOnly}`;
+    else if (!measured && journey.end_delay_stop_id !== null && journey.end_delay_stop_id !== journey.end_stop_id) {
+      end = `En-tête : ${place} ; aucune estimation à ce terminus.`;
+    } else end = `En-tête : ${place}, non reprise à cet arrêt.`;
+  }
+  return { start, end };
+}
+
+function plural(count: number, singular: string, pluralForm: string): string {
+  return `${count} ${count > 1 ? pluralForm : singular}`;
+}
+
+/** Retard à un arrêt en toutes lettres (survol). */
+function stopDelayTitle(delaySec: number, source: TripStopsSource): string {
+  const nature = source === 'mesure' ? 'mesuré par GPS' : 'estimé';
+  const minutes = Math.round(delaySec / 60);
+  if (minutes === 0) return `Passage ${nature} à l’heure prévue`;
+  return `Passage ${nature} ${Math.abs(minutes)} min ${minutes > 0 ? 'après' : 'avant'} l’heure prévue`;
+}
+
+function driftText(drift: StopDrift, index: number, stops: TripStop[]): string | null {
+  if (drift.label === null || drift.from === null) return null;
+  return drift.from === index - 1
+    ? `${drift.label} sur ce tronçon`
+    : `${drift.label} depuis ${stops[drift.from].stop_name}`;
+}
+
+interface StopListProps {
+  stops: TripStop[];
+  source: TripStopsSource;
+  drifts: StopDrift[];
+  segments: (DriftClass | null)[];
+  range: { first: number; last: number };
+  notes: { start: string | null; end: string | null };
+  highlighted: number | null;
+  listRef: RefObject<HTMLOListElement | null>;
+}
+
+function StopList({ stops, source, drifts, segments, range, notes, highlighted, listRef }: StopListProps) {
+  const unservedBefore = range.first;
+  const unservedAfter = stops.length - 1 - range.last;
+  const isServed = (index: number) => index >= range.first && index <= range.last;
+  // Trait qui mène à l'arrêt : pointillé gris s'il touche un arrêt non desservi.
+  const segmentAt = (index: number): string => {
+    if (index <= 0 || index >= stops.length) return 'is-none';
+    if (!isServed(index) || !isServed(index - 1)) return 'is-unserved';
+    return segments[index] ?? 'is-unknown';
+  };
+
+  return (
+    <ol className="trip-stops" ref={listRef} aria-label="Arrêts de la course">
+      {stops.map((stop, index) => {
+        const served = isServed(index);
+        const drift = drifts[index];
+        const known = served && stop.delay_sec !== null;
+        const text = served ? driftText(drift, index, stops) : null;
+        const note = index === range.first ? notes.start : index === range.last ? notes.end : null;
+        const lineIn = segmentAt(index);
+        const lineOut = segmentAt(index + 1);
+        const dotStyle = known ? { backgroundColor: STATUS_COLORS[delayStatus(stop.delay_sec)] } : undefined;
+        return (
+          <Fragment key={stop.position}>
+            {index === range.first && unservedBefore > 0 ? (
+              <li className="trip-stop trip-stops-cut">
+                <Rail line="is-unserved" />
+                <span className="trip-stop-wide">
+                  Départ en cours de route à {stop.stop_name} :{' '}
+                  {plural(unservedBefore, 'arrêt non desservi', 'arrêts non desservis')}
+                </span>
+              </li>
+            ) : null}
+            <li
+              data-position={index}
+              className={`trip-stop${served ? '' : ' is-unserved'}${served && !known ? ' is-undated' : ''}`
+                + `${highlighted === index ? ' is-highlighted' : ''}`}
+              title={served && drift.biased ? DEPARTURE_SEGMENT_NOTE : undefined}
+            >
+              {text ? (
+                <>
+                  <Rail line={lineIn} />
+                  <span className={`trip-stop-wide trip-stop-drift ${drift.className}`}>{text}</span>
+                </>
+              ) : null}
+              <span className="trip-stop-rail" aria-hidden="true">
+                <span className={`trip-stop-line ${lineIn}`} />
+                <span className="trip-stop-dot" style={dotStyle} />
+                <span className={`trip-stop-line ${lineOut}`} />
+              </span>
+              <span className="trip-stop-name">
+                {stop.stop_name}
+                {served ? null : <span className="visually-hidden"> (non desservi)</span>}
+              </span>
+              <span className="trip-stop-time">{formatStopTime(stop.scheduled_sec)}</span>
+              <span
+                className={`trip-stop-delay${known ? getDifferenceClass(stop.delay_sec) : ''}`}
+                title={known && stop.delay_sec !== null ? stopDelayTitle(stop.delay_sec, source) : undefined}
+              >
+                {!served ? '' : known ? `${formatCompactDelta(stop.delay_sec)} min` : '—'}
+              </span>
+              {note ? (
+                <>
+                  <Rail line={lineOut} />
+                  <span className="trip-stop-wide trip-stop-note">{note}</span>
+                </>
+              ) : null}
+            </li>
+            {index === range.last && unservedAfter > 0 ? (
+              <li className="trip-stop trip-stops-cut">
+                <Rail line="is-unserved" />
+                <span className="trip-stop-wide">
+                  Demi-tour à {stop.stop_name} :{' '}
+                  {plural(unservedAfter, 'arrêt non desservi', 'arrêts non desservis')}
+                </span>
+              </li>
+            ) : null}
+          </Fragment>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Morceau du trait vertical à côté d'une ligne de texte (dérive, mention, coupure). */
+function Rail({ line }: { line: string }) {
+  return (
+    <span className="trip-stop-rail" aria-hidden="true">
+      <span className={`trip-stop-line ${line}`} />
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Vue d'une course.
+ * ---------------------------------------------------------------------------------------- */
+
+interface TripViewProps {
+  lineId: string;
+  serviceDate: string;
+  journey: TripJourney;
+  /** « Courses de 08 h », « Journée du 4 décembre » (sans la flèche). */
+  backLabel: string;
+  onBack: () => void;
+}
+
+/**
+ * Vue d'une course dans le panneau (V3) : en-tête (valeurs de la fiche), courbe du retard
+ * le long de la ligne, puis les arrêts avec leur retard et la dérive de chaque tronçon
+ * (valeurs de `trip_stop_delays`). Clé : l'identifiant de la course (état remis à zéro).
+ */
+export default function TripView({ lineId, serviceDate, journey, backLabel, onBack }: TripViewProps) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const listRef = useRef<HTMLOListElement>(null);
+  const [data, setData] = useState<TripStopsResponse | null>(null);
+  const [error, setError] = useState('');
+  const [highlighted, setHighlighted] = useState<number | null>(null);
+
+  useEffect(() => {
+    titleRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchTripStops({ lineId, serviceDate, tripId: journey.trip_id }, controller.signal)
+      .then(setData)
+      .catch((loadError: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(loadError instanceof Error ? loadError.message : 'Erreur de chargement des arrêts.');
+        }
+      });
+    return () => controller.abort();
+  }, [lineId, serviceDate, journey.trip_id]);
+
+  const showStop = useCallback((index: number) => {
+    setHighlighted(index);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    listRef.current?.querySelector(`[data-position="${index}"]`)?.scrollIntoView({
+      block: 'center',
+      behavior: reducedMotion ? 'auto' : 'smooth',
+    });
+  }, []);
+
+  const stops = data?.stops ?? [];
+  const source = data?.source ?? null;
+  const hasStops = source !== null && stops.length > 0;
+  const range = servedRange(stops, journey);
+  const drifts = stopDrifts(stops, source);
+  const segments = segmentClasses(drifts, stops);
+
+  return (
+    <section className="trip-view" aria-labelledby="trip-view-title">
+      <div className="trip-view-top">
+        <button type="button" className="trip-view-back" onClick={onBack}>
+          <span aria-hidden="true">← </span>{backLabel}
+        </button>
+        <div className="hour-tooltip-journey-heading trip-view-heading">
+          <h3 id="trip-view-title" ref={titleRef} tabIndex={-1}>
+            Course de {formatJourneyTime(journey.scheduled_departure_time_sec)} → {journey.direction_id}
+          </h3>
+          <span>{journeyDataStatus(journey)}</span>
+        </div>
+        <span className="hour-tooltip-journey-id" title="Identifiant de la course dans le GTFS">
+          {journey.vehicle_label}
+        </span>
+        {hasStops ? (
+          <DelayCurve
+            stops={stops}
+            drifts={drifts}
+            range={range}
+            highlighted={highlighted}
+            onSelect={showStop}
+          />
+        ) : null}
+      </div>
+      <TripSummary journey={journey} />
+      {error ? <p className="status-message status-error" role="alert">{error}</p> : null}
+      {!error && !data ? <p className="status-message" role="status">Chargement des arrêts…</p> : null}
+      {data && !hasStops ? (
+        <p className="status-message trip-view-empty">
+          Aucune donnée temps réel arrêt par arrêt pour cette course.
+        </p>
+      ) : null}
+      {hasStops ? (
+        <>
+          <p className="trip-view-source">{source ? SOURCE_LABELS[source] : null}</p>
+          <details className="panel-disclosure">
+            <summary>Lire cette vue</summary>
+            <p className="trips-panel-note">
+              Pastille : retard à l’arrêt (mêmes couleurs que la grille) ; cercle vide et « — » :
+              passage non daté. Trait entre deux arrêts : retard pris sur le tronçon depuis le dernier
+              arrêt daté, bleu s’il en rattrape plus d’une minute, vert à ±1 min (dans la précision
+              de la mesure), orange jusqu’à +3 min, rouge au-delà, gris si inconnu. Arrêt barré :
+              prévu mais non desservi (trajet modifié). La courbe montre le retard le long de la
+              ligne : une pente montante signale du temps perdu ; touchez-la pour aller à l’arrêt.
+            </p>
+          </details>
+          <StopList
+            stops={stops}
+            source={source}
+            drifts={drifts}
+            segments={segments}
+            range={range}
+            notes={headerOnlyNotes(journey, source, stops, range)}
+            highlighted={highlighted}
+            listRef={listRef}
+          />
+        </>
+      ) : null}
+    </section>
+  );
+}

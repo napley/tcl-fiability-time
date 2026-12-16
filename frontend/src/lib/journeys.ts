@@ -1,6 +1,6 @@
 /**
  * Formatage et statut des courses, partagés par la barre d'un créneau (HourlyBar),
- * le tableau compact (TripTable), le détail d'une course (TripDetail) et le panneau
+ * le tableau compact (TripTable), la vue d'une course (TripView) et le panneau
  * latéral (TripsPanel).
  */
 import { delayStatus, PARTIAL_ARRIVAL_COVERAGE, STATUS_TEXT_CLASS } from '@/lib/delays';

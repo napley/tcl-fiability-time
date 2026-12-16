@@ -1,6 +1,5 @@
 'use client';
 
-import { Fragment, useState } from 'react';
 import {
   describeDelta,
   formatCompactDelta,
@@ -17,7 +16,6 @@ import {
 } from '@/lib/journeys';
 import type { HourlyStat, TripJourney } from '@/types';
 import { DirectionSummary } from './SlotSummary';
-import TripDetail from './TripDetail';
 
 /**
  * État des données d'une course, dessiné en CSS (pastille pleine, demi-pastilles,
@@ -68,7 +66,7 @@ export function TripStateLegend() {
       <p className="trips-panel-note">
         Écarts en minutes par rapport à l’horaire prévu : <MeasuredMark /> mesurés par la position GPS
         du véhicule, sinon estimés d’après les annonces temps réel de TCL ou, à défaut pour l’arrivée,
-        d’après la dernière position GPS. Cliquez une course pour son détail.
+        d’après la dernière position GPS. Cliquez une course pour son détail arrêt par arrêt.
       </p>
     </>
   );
@@ -78,16 +76,17 @@ interface TripTableProps {
   journeys: TripJourney[];
   /** Statistiques du créneau : chaque groupe a pour en-tête le récapitulatif de son terminus. */
   stats?: HourlyStat[];
+  /** Clic sur une course : sa vue remplace le contenu du panneau (TripView). */
+  onOpenTrip: (journey: TripJourney) => void;
 }
 
 /**
  * Tableau compact des courses d'un créneau, une ligne par course, groupé par terminus :
  * départ et arrivée prévus, durée prévue du trajet, chacun suivi de son écart (◉ : mesuré
- * par GPS, sinon estimé ; sens en toutes lettres au survol), état des données. Une ligne
- * s'ouvre sur le détail complet (TripDetail).
+ * par GPS, sinon estimé ; sens en toutes lettres au survol), état des données. Un clic sur
+ * une ligne ouvre la vue de la course, arrêt par arrêt (TripView), dans le même panneau.
  */
-export default function TripTable({ journeys, stats = [] }: TripTableProps) {
-  const [openTrip, setOpenTrip] = useState<string | null>(null);
+export default function TripTable({ journeys, stats = [], onOpenTrip }: TripTableProps) {
   const statsByDirection = new Map(stats.map((stat) => [stat.direction_id, stat]));
   const byDirection = new Map<string, TripJourney[]>();
   // Terminus des statistiques d'abord (même ordre que la grille), puis ceux des seules courses.
@@ -119,77 +118,70 @@ export default function TripTable({ journeys, stats = [] }: TripTableProps) {
             {directionJourneys.map((journey) => {
               const key = `${journey.direction_id}:${journey.trip_id}`;
               const kind = journeyDataKind(journey);
-              const isOpen = openTrip === key;
               const measured = measuredDeltas(journey);
               // Annonce incohérente : écarts affichés mais neutres (hors statistiques).
               const deltaClass = (seconds: number | null) => (
                 kind === 'suspect' ? ' is-neutral' : getDifferenceClass(seconds)
               );
               return (
-                <Fragment key={key}>
-                  <tr
-                    className={`trip-table-row is-${kind}${isOpen ? ' is-open' : ''}`}
-                    onClick={() => setOpenTrip(isOpen ? null : key)}
-                  >
-                    <td>
-                      <button
-                        type="button"
-                        className="trip-table-toggle"
-                        aria-expanded={isOpen}
-                        aria-label={`Course de ${formatJourneyTime(journey.scheduled_departure_time_sec)}, `
-                          + `${JOURNEY_DATA_LABELS[kind]}, ${isOpen ? 'masquer' : 'afficher'} le détail`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setOpenTrip(isOpen ? null : key);
-                        }}
-                      >
-                        {formatJourneyTime(journey.scheduled_departure_time_sec)}
-                      </button>
-                      <span
-                        className={`trip-table-delta${deltaClass(journey.start_delay_sec)}`}
-                        title={describeDelta('departure', journey.start_delay_sec, kind === 'suspect', measured.departure)}
-                      >
-                        {formatCompactDelta(journey.start_delay_sec)}
-                        {measured.departure ? <MeasuredMark /> : null}
-                      </span>
-                    </td>
-                    <td>
-                      {formatJourneyTime(journey.scheduled_arrival_time_sec)}
-                      <span
-                        className={`trip-table-delta${deltaClass(journey.end_delay_sec)}`}
-                        title={describeDelta(
-                          'arrival', journey.end_delay_sec, kind === 'suspect', measured.arrival,
-                          isGpsFallbackArrival(journey),
-                        )}
-                      >
-                        {formatCompactDelta(journey.end_delay_sec)}
-                        {measured.arrival ? <MeasuredMark /> : null}
-                      </span>
-                    </td>
-                    <td>
-                      {formatCompactDuration(journey.scheduled_duration_sec)}
-                      <span
-                        className={`trip-table-delta${deltaClass(journey.duration_delta_sec)}`}
-                        title={describeDelta('duration', journey.duration_delta_sec, kind === 'suspect', measured.duration)}
-                      >
-                        {formatCompactDelta(journey.duration_delta_sec)}
-                        {measured.duration ? <MeasuredMark /> : null}
-                      </span>
-                    </td>
-                    <td
-                      className="trip-table-state"
-                      title={[JOURNEY_DATA_LABELS[kind], routeModificationNote(journey)].filter(Boolean).join(' — ')}
+                <tr
+                  key={key}
+                  className={`trip-table-row is-${kind}`}
+                  onClick={() => onOpenTrip(journey)}
+                >
+                  <td>
+                    <button
+                      type="button"
+                      className="trip-table-toggle"
+                      data-trip-id={journey.trip_id}
+                      aria-label={`Course de ${formatJourneyTime(journey.scheduled_departure_time_sec)}, `
+                        + `${JOURNEY_DATA_LABELS[kind]}, voir le détail arrêt par arrêt`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onOpenTrip(journey);
+                      }}
                     >
-                      <TripStateIcon kind={kind} />
-                      {journey.route_modified ? <RouteModifiedMark /> : null}
-                    </td>
-                  </tr>
-                  {isOpen ? (
-                    <tr className="trip-table-detail">
-                      <td colSpan={4}><TripDetail journey={journey} /></td>
-                    </tr>
-                  ) : null}
-                </Fragment>
+                      {formatJourneyTime(journey.scheduled_departure_time_sec)}
+                    </button>
+                    <span
+                      className={`trip-table-delta${deltaClass(journey.start_delay_sec)}`}
+                      title={describeDelta('departure', journey.start_delay_sec, kind === 'suspect', measured.departure)}
+                    >
+                      {formatCompactDelta(journey.start_delay_sec)}
+                      {measured.departure ? <MeasuredMark /> : null}
+                    </span>
+                  </td>
+                  <td>
+                    {formatJourneyTime(journey.scheduled_arrival_time_sec)}
+                    <span
+                      className={`trip-table-delta${deltaClass(journey.end_delay_sec)}`}
+                      title={describeDelta(
+                        'arrival', journey.end_delay_sec, kind === 'suspect', measured.arrival,
+                        isGpsFallbackArrival(journey),
+                      )}
+                    >
+                      {formatCompactDelta(journey.end_delay_sec)}
+                      {measured.arrival ? <MeasuredMark /> : null}
+                    </span>
+                  </td>
+                  <td>
+                    {formatCompactDuration(journey.scheduled_duration_sec)}
+                    <span
+                      className={`trip-table-delta${deltaClass(journey.duration_delta_sec)}`}
+                      title={describeDelta('duration', journey.duration_delta_sec, kind === 'suspect', measured.duration)}
+                    >
+                      {formatCompactDelta(journey.duration_delta_sec)}
+                      {measured.duration ? <MeasuredMark /> : null}
+                    </span>
+                  </td>
+                  <td
+                    className="trip-table-state"
+                    title={[JOURNEY_DATA_LABELS[kind], routeModificationNote(journey)].filter(Boolean).join(' — ')}
+                  >
+                    <TripStateIcon kind={kind} />
+                    {journey.route_modified ? <RouteModifiedMark /> : null}
+                  </td>
+                </tr>
               );
             })}
           </tbody>

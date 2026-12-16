@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 interface SidePanelProps {
@@ -9,6 +9,13 @@ interface SidePanelProps {
   /** Ligne de chiffres sous le titre. */
   summary?: ReactNode;
   onClose: () => void;
+  /**
+   * Vue d'une course ouverte dans le panneau : Échap y revient d'abord à la liste (premier
+   * appui), le panneau ne se ferme qu'au second.
+   */
+  onBack?: () => void;
+  /** Élément qui défile (position de la liste gardée pendant la vue d'une course). */
+  panelRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }
 
@@ -17,26 +24,33 @@ interface SidePanelProps {
  * cliquable, bouton « Fermer », Échap, focus donné au bouton puis rendu à l'élément
  * d'origine à la fermeture.
  */
-export default function SidePanel({ kicker, title, summary, onClose, children }: SidePanelProps) {
+export default function SidePanel({ kicker, title, summary, onClose, onBack, panelRef, children }: SidePanelProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
+  // Focus à l'ouverture seulement : l'écoute d'Échap change avec la vue, pas le focus.
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeButtonRef.current?.focus();
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', closeOnEscape);
     return () => {
-      document.removeEventListener('keydown', closeOnEscape);
       previousFocus?.focus();
     };
-  }, [onClose]);
+  }, []);
+
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (onBack) onBack();
+      else onClose();
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [onClose, onBack]);
 
   if (typeof document === 'undefined') return null;
   return createPortal(
     <div className="trips-panel-backdrop" onClick={onClose}>
       <aside
+        ref={panelRef}
         className="trips-panel"
         role="dialog"
         aria-modal="true"

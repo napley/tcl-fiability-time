@@ -115,8 +115,8 @@ Table `stops (stop_id TEXT PRIMARY KEY, stop_name TEXT NOT NULL, stop_lat DOUBLE
 
 Comportement : `plan-v3.md`, étape 6, en entier (navigation dans le même panneau, retour à la même position de défilement par le bouton, Échap et le retour du navigateur, `&trip=` dans l'URL et ouverture directe, en-tête, courbe SVG `aria-hidden` d'environ 60 px, thermomètre, arrêts non desservis barrés avec bandeau, course sans données, focus). Le bouton retour du navigateur passe par `history.pushState` à l'ouverture de la vue et `popstate` ; le reste de l'URL suit `Dashboard.tsx` (`replaceState`).
 
-- [ ] **Étape 1** : implémenter ; `npm test`, `npx tsc --noEmit`, `npx eslint src`.
-- [ ] **Étape 2 : commit** `feat(site): vue d'une course arrêt par arrêt dans le panneau`.
+- [x] **Étape 1** : implémenter ; `npm test`, `npx tsc --noEmit`, `npx eslint src`.
+- [x] **Étape 2 : commit** `feat(site): vue d'une course arrêt par arrêt dans le panneau`.
 
 Contrôle visuel : en production seulement, après déploiement (rien ne tourne en local) ; liste de contrôle de `plan-v3.md`, étape 6, « Acceptation », à remettre à l'utilisateur.
 
