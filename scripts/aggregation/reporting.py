@@ -11,6 +11,20 @@ def _format_duration_delta(delta_sec: float | int | None) -> str:
         return "—"
     return f"{delta_sec / 60:+.1f}".replace(".", ",").replace("-", "−") + " min"
 
+def stop_delay_summary(trip_journeys: list[dict]) -> str:
+    """Ligne du journal sur les retards à chaque arrêt (V3) : courses par source, et part des
+    arrêts datés parmi ceux des courses qui ont des retards par arrêt."""
+    records = [journey["stop_delays"] for journey in trip_journeys if journey.get("stop_delays")]
+    measured = sum(record["source"] == "mesure" for record in records)
+    stops = sum(len(record["delay_sec"]) for record in records)
+    dated = sum(delay is not None for record in records for delay in record["delay_sec"])
+    share = f"{100 * dated / stops:.0f}".replace(".", ",") if stops else "0"
+    return (
+        f"  Retards par arrêt : {measured} course(s) mesurée(s) par GPS, "
+        f"{len(records) - measured} estimée(s), {share} % des arrêts datés"
+    )
+
+
 def _is_diagnostic_slot(stat: dict) -> bool:
     trip_count = stat.get("trip_count", 0)
     estimated_count = stat.get("estimated_trip_count", 0)

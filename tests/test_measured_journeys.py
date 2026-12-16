@@ -2,9 +2,13 @@
 
 import unittest
 from datetime import date, datetime, timedelta, timezone
+from unittest import mock
 
 from scripts.aggregation.hourly import aggregate_by_hour
 from scripts.aggregation.journeys import stop_delay_estimate
+from scripts.aggregation.positions import VehicleTracks, measure_service_date
+from scripts.aggregation.reporting import stop_delay_summary
+from tests.test_compare_positions import flat, metres
 
 DAY = "2026-12-04"
 # Course prévue (départ, heure) → 30 min de trajet, du premier arrêt « start » au terminus « end ».
@@ -246,6 +250,176 @@ class StopEstimateTests(unittest.TestCase):
 
     def test_stop_unknown_to_the_trip_is_ignored(self):
         self.assertIsNone(self.estimate_at(estimate("estimee", "ailleurs", at(10, 17))))
+
+
+# Retards à chaque arrêt (V3) : start → milieu (+15 min) → avant (+22 min) → end (+30 min),
+# arrêts alignés vers l'est (0, 4,5, 6,6 et 9 km : 5 m/s à l'heure).
+STOP_IDS = ("start", "milieu", "avant", "end")
+STOP_OFFSETS = (0, 900, 1320, 1800)
+
+
+def detailed_gtfs() -> dict:
+    base = gtfs()
+    base["trip_stop_times"] = {
+        trip_id: (STOP_IDS, [hour * 3600 + offset for offset in STOP_OFFSETS],
+                  [hour * 3600 + offset for offset in STOP_OFFSETS])
+        for trip_id, hour in TRIPS.items()
+    }
+    # Boucle : milieu desservi deux fois (rangs 1 et 3), à 14:15 et 14:25.
+    base["trip_schedules"]["boucle"] = {**base["trip_schedules"]["estimee"], "trip_id": "boucle",
+                                        "departure_time_sec": 14 * 3600, "arrival_time_sec": 14 * 3600 + 1800}
+    base["trip_stop_times"]["boucle"] = (("start", "milieu", "avant", "milieu", "end"),
+                                         [50400, 51300, 51600, 51900, 52200], [50400, 51300, 51600, 51900, 52200])
+    base["stops"] = {stop_id: {"stop_name": stop_id, "stop_lat": lat, "stop_lon": lon}
+                     for stop_id, (lat, lon) in ((stop_id, metres(5 * offset))
+                                                 for stop_id, offset in zip(STOP_IDS, STOP_OFFSETS))}
+    return base
+
+
+def seen(trip_id: str, stop_id: str, announced: datetime, observed: datetime) -> dict:
+    """Passage `E` au format réel, observé à `observed` (heure de Paris)."""
+    return {**estimate(trip_id, stop_id, announced),
+            "_snapshot_time": (observed - timedelta(hours=1)).replace(tzinfo=timezone.utc),
+            "last_update_fme": observed.strftime("%Y-%m-%d %H:%M:%S")}
+
+
+STOP_PASSAGES = PASSAGES + [
+    # Estimée : milieu annoncé à 10:18 (vu à 10:12), puis à 10:16 (vu à 10:14) : la dernière l'emporte.
+    seen("estimee", "milieu", at(10, 18), at(10, 12)), seen("estimee", "milieu", at(10, 16), at(10, 14)),
+    # Passage théorique : jamais un retard.
+    {**estimate("estimee", "avant", at(10, 40)), "type": "T"},
+    estimate("mesuree", "milieu", at(8, 14)), estimate("mixte", "milieu", at(9, 16)),
+    estimate("boucle", "start", at(14, 0)), estimate("boucle", "milieu", at(14, 16)),
+    estimate("boucle", "milieu", at(14, 27)),
+]
+
+
+def stop_journeys(measured=None) -> dict[str, dict]:
+    _, _, result = aggregate_by_hour(STOP_PASSAGES, gtfs=detailed_gtfs(), complete_service_dates=[DAY],
+                                     measured_endpoints=measured)
+    return {journey["trip_id"]: journey for journey in result}
+
+
+def measure(trip_id: str, delays: list, **values) -> dict:
+    base = {"start_delay_sec": None, "end_delay_sec": None, "rejected": [], "relayed": False}
+    return {(DAY, trip_id): {**base, **values, "stop_delays": delays}}
+
+
+class StopDelaysJourneyTests(unittest.TestCase):
+    def test_measured_trip_keeps_the_gps_values_only(self):
+        hour = 8 * 3600
+        journey = stop_journeys(measure("mesuree", [150, 100, 110, 120], start_delay_sec=150, end_delay_sec=120))["mesuree"]
+        self.assertEqual(journey["stop_delays"], {
+            "source": "mesure", "stop_ids": list(STOP_IDS),
+            "scheduled_sec": [hour + offset for offset in STOP_OFFSETS], "delay_sec": [150, 100, 110, 120],
+        })
+        # Les extrémités sont celles de la fiche ; l'estimation à milieu (−60 s) n'est pas mêlée.
+        self.assertEqual((journey["start_delay_sec"], journey["end_delay_sec"]), (150, 120))
+
+    def test_estimated_trip_keeps_the_latest_estimate_of_each_stop(self):
+        journey = stop_journeys()["estimee"]
+        self.assertEqual(journey["stop_delays"]["source"], "estimation")
+        # Départ comparé au départ prévu, milieu à son arrivée prévue (10:15), avant en `T` seulement.
+        self.assertEqual(journey["stop_delays"]["delay_sec"], [0, 60, None, 60])
+        self.assertEqual(journey["stop_delays"]["scheduled_sec"], [36000, 36900, 37320, 37800])
+
+    def test_gps_trip_without_any_dated_stop_uses_the_estimates(self):
+        measured = measure("estimee", [None] * 4, gps_fallback={"end_delay_sec": 180, "lead_sec": 600, "stop_id": "avant"})
+        journey = stop_journeys(measured)["estimee"]
+        self.assertEqual((journey["stop_delays"]["source"], journey["stop_delays"]["delay_sec"]),
+                         ("estimation", [0, 60, None, 60]))
+
+    def test_trip_without_data_has_no_stop_delays(self):
+        # Course prévue, absente du flux et sans positions.
+        journey = stop_journeys()["gps_seule"]
+        self.assertFalse(journey["is_observed"])
+        self.assertIsNone(journey["stop_delays"])
+
+    def test_route_cut_short_has_no_delay_after_the_last_served_stop(self):
+        cut = {"served_start_stop_id": None, "served_end_stop_id": "avant", "served_start_offset_sec": 0,
+               "served_end_lead_sec": 480, "served_duration_sec": 1320}
+        # Estimations : celle du terminus, passage qui n'a pas eu lieu, n'est pas reprise.
+        journey = stop_journeys(measure("estimee", [None] * 4, **cut))["estimee"]
+        self.assertEqual(journey["stop_delays"]["delay_sec"], [0, 60, None, None])
+        # Mesures : rien au-delà du dernier arrêt desservi (positions.measure_service_date).
+        journey = stop_journeys(measure("mesuree", [150, 100, 130, None], start_delay_sec=150,
+                                        end_delay_sec=130, **cut))["mesuree"]
+        self.assertEqual(journey["stop_delays"]["delay_sec"], [150, 100, 130, None])
+
+    def test_estimated_arrival_of_a_measured_trip_stays_out_of_the_list(self):
+        # Arrivée estimée par `E` au terminus (+4 min) : dans la fiche, pas dans la liste.
+        journey = stop_journeys(measure("mixte", [120, 90, None, None], start_delay_sec=120))["mixte"]
+        self.assertEqual((journey["end_delay_sec"], journey["end_delay_source"]), (240, "estimation"))
+        self.assertEqual(journey["stop_delays"]["delay_sec"], [120, 90, None, None])
+        # Repli GPS : idem.
+        measured = measure("repli", [60, 70, None, None], start_delay_sec=60,
+                           gps_fallback={"end_delay_sec": 180, "lead_sec": 600, "stop_id": "avant"})
+        journey = stop_journeys(measured)["repli"]
+        self.assertEqual(journey["end_delay_source"], "repli_gps")
+        self.assertEqual((journey["stop_delays"]["source"], journey["stop_delays"]["delay_sec"]),
+                         ("mesure", [60, 70, None, None]))
+
+    def test_loop_dates_each_visit_of_the_same_stop(self):
+        journey = stop_journeys()["boucle"]
+        self.assertEqual(journey["stop_delays"]["stop_ids"], ["start", "milieu", "avant", "milieu", "end"])
+        self.assertEqual(journey["stop_delays"]["delay_sec"], [0, 60, None, 120, None])
+
+    def test_summary_line(self):
+        journeys = stop_journeys(measure("mesuree", [150, 100, 110, 120], start_delay_sec=150, end_delay_sec=120))
+        self.assertEqual(
+            stop_delay_summary(list(journeys.values())),
+            # mesuree (4/4) ; estimées : mixte (2/4), estimee (3/4), suspecte (2/4), repli (1/4), boucle (3/5).
+            "  Retards par arrêt : 1 course(s) mesurée(s) par GPS, 5 estimée(s), 64 % des arrêts datés",
+        )
+
+
+class UnchangedJourneysTests(unittest.TestCase):
+    """La V3 ajoute des données : les fiches sont identiques avec et sans calcul par arrêt."""
+
+    def tracks(self) -> VehicleTracks:
+        def run(hour: int, delay: int, seconds) -> list:
+            start = datetime(2026, 12, 4, hour)
+            return [(start + timedelta(seconds=t), metres(min(max(5 * (t - delay), 0), 9000))) for t in seconds]
+
+        return VehicleTracks({
+            # Suivie de bout en bout : départ et arrivée mesurés, arrêts intermédiaires interpolés.
+            "mesuree": flat(run(8, 120, range(-60, 2100, 30))),
+            # Vue en route seulement, terminus atteint après 6 min sans relevé : aucune extrémité
+            # mesurée, aucun repli, seuls milieu et avant sont datés.
+            "gps_seule": flat(run(11, 60, [*range(300, 1800, 30), 2220])),
+            # Départ mesuré, perdue avant le terminus : repli GPS (arrivée `E` à défaut).
+            "mixte": flat(run(9, 90, range(-60, 1500, 30))),
+        })
+
+    def journeys(self, per_stop: bool = True) -> list[dict]:
+        measured, _ = measure_service_date(self.tracks(), detailed_gtfs(), date(2026, 12, 4))
+        if not per_stop:  # mesures telles qu'avant la V3
+            measured = {trip_id: {k: v for k, v in value.items() if k != "stop_delays"}
+                        for trip_id, value in measured.items()}
+        _, _, result = aggregate_by_hour(
+            STOP_PASSAGES, gtfs=detailed_gtfs(), complete_service_dates=[DAY],
+            measured_endpoints={(DAY, trip_id): value for trip_id, value in measured.items()})
+        return result
+
+    def test_journeys_are_identical_with_and_without_stop_delays(self):
+        with_stops = self.journeys()
+        with mock.patch("scripts.aggregation.positions.measured_stop_delays",
+                        lambda track, stops, *_: [None] * len(stops[0])), \
+                mock.patch("scripts.aggregation.journeys.stop_delay_estimate", return_value=None):
+            without_stops = self.journeys(per_stop=False)
+        self.assertTrue(all(journey["stop_delays"] is None for journey in without_stops))
+        strip = [{k: v for k, v in journey.items() if k != "stop_delays"} for journey in with_stops]
+        self.assertEqual(strip, [{k: v for k, v in journey.items() if k != "stop_delays"} for journey in without_stops])
+        # Le test porte bien sur des courses qui ont des retards par arrêt, des deux sources.
+        by_trip = {journey["trip_id"]: journey for journey in with_stops}
+        # Parti 2 min en retard : départ daté à la sortie du rayon de 250 m (+165 s), passages à
+        # 30 m avant milieu et avant (+114 s), arrivée à l'entrée du rayon de 150 m (+105 s).
+        self.assertEqual(by_trip["mesuree"]["stop_delays"]["delay_sec"], [165, 114, 114, 105])
+        self.assertEqual((by_trip["mesuree"]["start_delay_sec"], by_trip["mesuree"]["end_delay_sec"]), (165, 105))
+        self.assertEqual(by_trip["gps_seule"]["stop_delays"]["delay_sec"], [None, 54, 54, None])
+        self.assertFalse(by_trip["gps_seule"]["is_observed"])
+        self.assertEqual(by_trip["mixte"]["stop_delays"]["source"], "mesure")
+        self.assertEqual(by_trip["estimee"]["stop_delays"]["source"], "estimation")
 
 
 if __name__ == "__main__":

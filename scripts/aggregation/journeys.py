@@ -58,6 +58,22 @@ def trip_stop_schedule(gtfs: dict | None, schedule: dict) -> tuple[tuple[str, ..
     )
 
 
+def stop_delays_record(
+    source: str, stops: tuple[tuple[str, ...], list[int], list[int]], delays: list[int | None],
+) -> dict | None:
+    """Champ `stop_delays` d'une fiche : arrêts prévus, horaire prévu de chacun (arrivée, départ
+    au premier arrêt) et retard (None si inconnu) ; None si aucun retard n'est connu."""
+    if all(delay is None for delay in delays):
+        return None
+    stop_ids, arrivals, departures = stops
+    return {
+        "source": source,
+        "stop_ids": list(stop_ids),
+        "scheduled_sec": [departures[0], *arrivals[1:]],
+        "delay_sec": list(delays),
+    }
+
+
 def stop_position(
     stops: tuple[tuple[str, ...], list[int], list[int]],
     stop_id: str,
@@ -162,7 +178,12 @@ def stop_delay_estimate(
 
 
 def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list[dict]:
-    """Fiches de courses : retards au départ et à l'arrivée estimés, durée complète."""
+    """Fiches de courses : retards au départ et à l'arrivée estimés, durée complète.
+
+    `stop_delays` : dernière estimation fraîche de chaque arrêt (`stop_delay_estimate`, une
+    valeur par rang), source `estimation`, ou None ; remplacé par les mesures GPS dans
+    `attach_stop_delays`.
+    """
     journeys: dict[tuple[str, str, str, str], dict] = {}
     stops_cache: dict[str, tuple] = {}
 
@@ -220,8 +241,10 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
             "end_delay_lead_sec": None,
             "is_suspect": False,
             "is_observed": True,
+            "stop_delays": None,
             "_start": None,
             "_end": None,
+            "_stops": {},
         })
 
         if schedule is None and passage_time.hour < journey["hour_slot"]:
@@ -231,6 +254,14 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
             continue
         if scheduled_trip_id not in stops_cache:
             stops_cache[scheduled_trip_id] = trip_stop_schedule(gtfs, schedule)
+        # Retards à chaque arrêt (V3) : dernière estimation fraîche de chaque rang.
+        stop_estimate = stop_delay_estimate(
+            passage, passage_time, schedule, stops_cache[scheduled_trip_id], calendar_service_date
+        )
+        if stop_estimate is not None:
+            rank, delay, observed_at = stop_estimate
+            if rank not in journey["_stops"] or observed_at >= journey["_stops"][rank][0]:
+                journey["_stops"][rank] = (observed_at, delay)
         estimate = endpoint_estimate(
             passage, passage_time, schedule, stops_cache[scheduled_trip_id], calendar_service_date
         )
@@ -253,6 +284,13 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
     results = []
     for journey in journeys.values():
         start, end = journey.pop("_start"), journey.pop("_end")
+        estimated_stops = journey.pop("_stops")
+        if estimated_stops:
+            stops = stops_cache[journey["trip_id"]]
+            journey["stop_delays"] = stop_delays_record("estimation", stops, [
+                estimated_stops[rank][1] if rank in estimated_stops else None
+                for rank in range(len(stops[0]))
+            ])
         if start is not None:
             journey["start_delay_sec"], journey["start_delay_stop_id"] = start[2], start[3]
         if end is not None:
@@ -282,6 +320,71 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
         journey["direction_id"],
         journey["trip_id"],
     ))
+
+
+def _served_ranks(stops: tuple[tuple[str, ...], list[int], list[int]], measure: dict) -> tuple[int, int]:
+    """Rangs du premier et du dernier arrêt desservis d'un trajet modifié, retrouvés d'après
+    la mesure (`served_*_stop_id`, décalage et durée restante prévus) ; course entière à défaut."""
+    stop_ids, arrivals, departures = stops
+    first, last = 0, len(stop_ids) - 1
+    if measure.get("served_start_stop_id") is not None:
+        first = next((
+            rank for rank, stop_id in enumerate(stop_ids)
+            if stop_id == measure["served_start_stop_id"]
+            and departures[rank] - departures[0] == measure.get("served_start_offset_sec")
+        ), first)
+    if measure.get("served_end_stop_id") is not None:
+        last = next((
+            rank for rank, stop_id in enumerate(stop_ids)
+            if stop_id == measure["served_end_stop_id"]
+            and arrivals[-1] - arrivals[rank] == measure.get("served_end_lead_sec")
+        ), last)
+    return first, last
+
+
+def attach_stop_delays(
+    journeys: Iterable[dict], measured: dict[tuple[str, str], dict] | None, gtfs: dict | None,
+) -> None:
+    """Retards à chaque arrêt des fiches (V3, `doc/plan-v3.md`, décision 1), en place.
+
+    Une seule source par course : `mesure` si la course a au moins un arrêt daté par GPS
+    (`stop_delays` de la mesure, `positions.measure_service_date`), sans aucune valeur estimée ;
+    sinon les estimations `E` par arrêt d'`aggregate_trip_journeys` (`estimation`), sans les
+    arrêts non desservis d'un trajet modifié ; sinon None. À appeler après
+    `apply_measured_endpoints` ; ne touche à aucun autre champ.
+    """
+    measured = measured or {}
+    schedules = (gtfs or {}).get("trip_schedules", {})
+    for journey in journeys:
+        journey.setdefault("stop_delays", None)
+        measure = measured.get((journey["service_date"], journey["trip_id"]))
+        schedule = schedules.get(journey["trip_id"])
+        if not measure or schedule is None:
+            continue
+        stops = trip_stop_schedule(gtfs, schedule)
+        gps = measure.get("stop_delays")
+        if gps and len(gps) == len(stops[0]) and any(delay is not None for delay in gps):
+            journey["stop_delays"] = stop_delays_record("mesure", stops, list(gps))
+            continue
+        estimated = journey["stop_delays"]
+        if estimated and journey.get("route_modified"):
+            first, last = _served_ranks(stops, measure)
+            journey["stop_delays"] = stop_delays_record("estimation", stops, [
+                delay if first <= rank <= last else None
+                for rank, delay in enumerate(estimated["delay_sec"])
+            ])
+
+
+def _has_endpoint_measure(measure: dict) -> bool:
+    """Mesure qui touche la fiche : extrémité mesurée, trajet modifié ou repli GPS (une course
+    dont seuls des arrêts intermédiaires sont datés n'en change aucun champ)."""
+    return (
+        measure.get("start_delay_sec") is not None
+        or measure.get("end_delay_sec") is not None
+        or measure.get("served_start_stop_id") is not None
+        or measure.get("served_end_stop_id") is not None
+        or bool(measure.get("gps_fallback"))
+    )
 
 
 def apply_measured_endpoints(journeys: Iterable[dict], measured: dict[tuple[str, str], dict] | None) -> None:
@@ -317,7 +420,7 @@ def apply_measured_endpoints(journeys: Iterable[dict], measured: dict[tuple[str,
         journey["route_modified"] = False
         journey["served_start_offset_sec"] = 0
         measure = measured.get((journey["service_date"], journey["trip_id"]))
-        if not measure:
+        if not measure or not _has_endpoint_measure(measure):
             continue
         start_modified = measure.get("served_start_stop_id") is not None
         end_modified = measure.get("served_end_stop_id") is not None

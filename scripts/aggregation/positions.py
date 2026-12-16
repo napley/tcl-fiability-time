@@ -678,7 +678,7 @@ def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: dat
     `tracks` : résultat de `load_vehicle_tracks` (relais d'arrivée lus dans `tracks.relays`,
     trajets modifiés dans `tracks.turns`). Renvoie `(mesures, compteurs)` :
     `mesures[trip_id]` = résultat de `measured_endpoints` pour les courses qui ont au moins
-    une extrémité mesurée ou un trajet modifié ; `compteurs` donne le nombre de départs et
+    une extrémité mesurée, un trajet modifié, un repli GPS ou un arrêt daté ; `compteurs` donne le nombre de départs et
     d'arrivées mesurés (dont `arrivees_relais`, datées par relais), de trajets modifiés et
     de mesures écartées par les garde-fous (résumé du pipeline).
 
@@ -688,6 +688,12 @@ def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: dat
     prévu du premier arrêt desservi (`served_start_offset_sec`), la durée prévue restante
     après le dernier (`served_end_lead_sec`) et la durée prévue de la partie desservie
     (`served_duration_sec`).
+
+    Retards à chaque arrêt (V3) : `stop_delays`, un élément par arrêt prévu de la course
+    (`measured_stop_delays` aux arrêts intermédiaires, départ et arrivée mesurés aux extrémités
+    desservies, None hors de la partie desservie) ; une course dont seul un arrêt intermédiaire
+    est daté est gardée (`journeys.apply_measured_endpoints` l'ignore, ses extrémités restent
+    celles des estimations).
 
     Repli GPS : sans arrivée mesurée, et hors trajet modifié côté arrivée, le résultat porte
     `gps_fallback` (`gps_fallback_arrival`), retenu seulement si la course n'a pas non plus
@@ -742,9 +748,21 @@ def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: dat
             )
             if fallback is not None:
                 result["gps_fallback"] = fallback
+        # Retards à chaque arrêt (V3) : passages interpolés hors extrémités, rien hors de la
+        # partie desservie ; aux extrémités desservies, les mesures de la fiche (départ au
+        # premier arrêt prévu, arrivée directe ou par relais au dernier arrêt desservi).
+        stop_delays = [
+            delay if first <= rank <= last else None
+            for rank, delay in enumerate(measured_stop_delays(points, stops, coordinates, calendar_day))
+        ]
+        if first == 0:
+            stop_delays[0] = result["start_delay_sec"]
+        stop_delays[last] = result["end_delay_sec"]
+        result["stop_delays"] = stop_delays
         if (
             result["start_delay_sec"] is None and result["end_delay_sec"] is None
             and not modified and "gps_fallback" not in result
+            and all(delay is None for delay in stop_delays)
         ):
             continue
         counts["departs"] += result["start_delay_sec"] is not None

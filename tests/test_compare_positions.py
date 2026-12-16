@@ -246,7 +246,9 @@ class MeasuredEndpointsTests(unittest.TestCase):
         measured, counts = measure_service_date(
             {"mesuree": flat(self.TRACK), "trop_tard": flat(late), "inconnue": flat(self.TRACK)}, gtfs, DAY)
 
-        self.assertEqual(measured, {"mesuree": {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": [], "relayed": False}})
+        # Retards par arrêt (V3) : départ et arrivée mesurés aux deux extrémités.
+        self.assertEqual(measured, {"mesuree": {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": [], "relayed": False,
+                                                "stop_delays": [150, 90]}})
         self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 0, "trajets_modifies": 0, "ecartes": 2})
 
     def test_departure_after_arrival_rejects_both(self):
@@ -445,6 +447,7 @@ class RouteModificationTests(unittest.TestCase):
             "start_delay_sec": 90, "end_delay_sec": 30, "rejected": [], "relayed": False,
             "served_start_stop_id": None, "served_end_stop_id": "s2",
             "served_start_offset_sec": 0, "served_end_lead_sec": 240, "served_duration_sec": 120,
+            "stop_delays": [90, 30, None, None],  # rien au-delà du dernier arrêt desservi (V3)
         })
         # Retour : parti de s2 (prévu 8:05, 4 min après le départ de s4) à 8:05:30, arrivé à s1
         # à 8:06:30 pour 8:07.
@@ -452,6 +455,7 @@ class RouteModificationTests(unittest.TestCase):
             "start_delay_sec": 30, "end_delay_sec": -30, "rejected": [], "relayed": False,
             "served_start_stop_id": "s2", "served_end_stop_id": None,
             "served_start_offset_sec": 240, "served_end_lead_sec": 0, "served_duration_sec": 120,
+            "stop_delays": [None, None, None, -30],  # rien avant le premier arrêt desservi (V3)
         })
         self.assertEqual(counts["trajets_modifies"], 2)
 

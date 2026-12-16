@@ -9,7 +9,7 @@ from scripts.alerts_loader import extract_service_alerts
 from scripts.collection_gaps import detect_capture_gaps, detect_collection_incidents
 from scripts.aggregation.hourly import aggregate_by_hour, annotate_stats_with_alerts
 from scripts.aggregation.positions import measure_service_date
-from scripts.aggregation.reporting import display_service_date_summary
+from scripts.aggregation.reporting import display_service_date_summary, stop_delay_summary
 from scripts.aggregation.service_dates import (
     capture_time_in_paris,
     latest_gtfs_service_time,
@@ -177,6 +177,7 @@ def aggregate_and_import_by_service_date(
                     f"  Repli GPS : {measure_counts['arrivees_repli_gps']} arrivée(s) estimée(s) "
                     "d'après la dernière position du véhicule"
                 )
+            print(stop_delay_summary(trip_journeys))
             if not stats_list:
                 print(f"⚠ Aucune statistique exploitable pour le {service_date}; lot non importé")
                 return

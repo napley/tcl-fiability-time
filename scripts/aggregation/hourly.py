@@ -8,7 +8,11 @@ from datetime import date, datetime, time as datetime_time
 from scripts.alerts_loader import alert_key, check_alert_overlap
 from scripts.gtfs_loader import get_active_service_ids
 from scripts.aggregation.constants import ON_TIME_DEPARTURE_MAX_DELAY_SEC
-from scripts.aggregation.journeys import aggregate_trip_journeys, apply_measured_endpoints
+from scripts.aggregation.journeys import (
+    aggregate_trip_journeys,
+    apply_measured_endpoints,
+    attach_stop_delays,
+)
 from scripts.aggregation.observations import parse_passage_datetime, parse_waiting_time
 from scripts.aggregation.service_dates import (
     gtfs_calendar_date_for_service_date,
@@ -279,6 +283,7 @@ def aggregate_by_hour(
                     "end_delay_lead_sec": None,
                     "is_suspect": False,
                     "is_observed": False,
+                    "stop_delays": None,
                 }
 
     stats_by_key = {
@@ -347,10 +352,12 @@ def aggregate_by_hour(
             "end_delay_stop_id",
             "end_delay_lead_sec",
             "is_suspect",
+            "stop_delays",
         ):
             scheduled_journey[field] = journey[field]
         scheduled_journey["is_observed"] = True
     apply_measured_endpoints(trip_journeys_by_key.values(), measured_endpoints)
+    attach_stop_delays(trip_journeys_by_key.values(), measured_endpoints, gtfs)
     trip_journeys = sorted(trip_journeys_by_key.values(), key=lambda journey: (
         journey["service_date"],
         journey["line_id"],
