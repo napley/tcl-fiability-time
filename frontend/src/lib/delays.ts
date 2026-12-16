@@ -79,3 +79,14 @@ export const STATUS_TEXT_CLASS: Record<DelayStatus, string> = {
   rouge: ' is-late',
   indisponible: '',
 };
+
+/**
+ * Dérive d'un tronçon (V3, vue d'une course) : retard à un arrêt − retard au dernier arrêt
+ * précédent connu. Seuils distincts de ceux des retards (validés le 16/12/2026, à ajuster sur
+ * les données réelles) : avec ±30 s à chaque arrêt, une dérive d'une minute ou moins est
+ * dans le bruit de mesure. Rattrapé en dessous de −60 s, stable jusqu'à 60 s, lent jusqu'à
+ * 180 s, au-delà point noir.
+ */
+export const DRIFT_RECOVERED_BELOW_SEC = -60;
+export const DRIFT_STEADY_MAX_SEC = 60;
+export const DRIFT_SLOW_MAX_SEC = 180;

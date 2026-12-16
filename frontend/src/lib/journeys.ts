@@ -4,6 +4,7 @@
  * latéral (TripsPanel).
  */
 import { delayStatus, PARTIAL_ARRIVAL_COVERAGE, STATUS_TEXT_CLASS } from '@/lib/delays';
+import { routeModification } from '@/lib/tripStops';
 import type { HourlyStat, TripJourney } from '@/types';
 
 export function formatDuration(seconds: number | null): string {
@@ -141,22 +142,8 @@ export function journeyDataStatus(journey: TripJourney): string {
   return JOURNEY_DATA_LABELS[journeyDataKind(journey)];
 }
 
-/**
- * Côtés modifiés d'un trajet (README, « Calculs ») : départ en cours de route (premier arrêt
- * desservi après le premier arrêt prévu), fin avant le terminus (dernier arrêt desservi,
- * mesuré ou non, avant le terminus ; une estimation près du terminus, annonce `E` ou repli
- * GPS, n'en est pas une).
- */
-export function routeModification(journey: TripJourney): { start: boolean; end: boolean } {
-  if (!journey.route_modified) return { start: false, end: false };
-  return {
-    start: journey.served_start_offset_sec > 0,
-    end: journey.end_delay_stop_id !== null
-      && journey.end_delay_stop_id !== journey.end_stop_id
-      && journey.end_delay_source !== 'estimation'
-      && journey.end_delay_source !== 'repli_gps',
-  };
-}
+// Côtés modifiés d'un trajet : défini avec la partie desservie des arrêts (vue d'une course).
+export { routeModification };
 
 /** « Trajet modifié : parti 9 min après le premier arrêt prévu · terminé 8 min avant le terminus ». */
 export function routeModificationNote(journey: TripJourney): string | null {

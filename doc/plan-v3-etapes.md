@@ -105,9 +105,9 @@ Table `stops (stop_id TEXT PRIMARY KEY, stop_name TEXT NOT NULL, stop_lat DOUBLE
 - `TripStop` : `position`, `stop_id`, `stop_name` (`stop_id` à défaut), `stop_lat`, `stop_lon`, `scheduled_sec`, `delay_sec`, `drift_sec`.
 - `lib/tripStops.ts` : `withDrifts(stops) -> TripStop[]` (dérive = retard − retard du dernier arrêt précédent connu ; `null` au premier connu et aux arrêts inconnus) ; `driftClass(driftSec: number | null) -> 'is-recovered' | 'is-steady' | 'is-slow' | 'is-bad' | 'is-unknown'` selon les seuils globaux ; `servedRange(stops, journey) -> { first, last }` (arrêts non desservis d'un trajet modifié, d'après `start_delay_stop_id` / `end_delay_stop_id` et `route_modified`).
 
-- [ ] **Étape 1 : tests qui échouent** (`tripStops.test.ts`) : dérives avec arrêt inconnu au milieu (la dérive suivante part du dernier connu) ; seuils aux bornes (−61, −60, 60, 61, 180, 181) ; trajet modifié côté arrivée et côté départ ; boucle (même `stop_id` à deux rangs).
-- [ ] **Étape 2** : implémenter ; `npm test`, `npx tsc --noEmit`, `npx eslint src`.
-- [ ] **Étape 3 : commit** `feat(site): route des arrêts d'une course et dérive des tronçons`.
+- [x] **Étape 1 : tests qui échouent** (`tripStops.test.ts`) : dérives avec arrêt inconnu au milieu (la dérive suivante part du dernier connu) ; seuils aux bornes (−61, −60, 60, 61, 180, 181) ; trajet modifié côté arrivée et côté départ ; boucle (même `stop_id` à deux rangs).
+- [x] **Étape 2** : implémenter ; `npm test`, `npx tsc --noEmit`, `npx eslint src`.
+- [x] **Étape 3 : commit** `feat(site): route des arrêts d'une course et dérive des tronçons`.
 
 ### Tâche 6 : vue d'une course dans le panneau
 

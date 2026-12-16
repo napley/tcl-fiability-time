@@ -103,6 +103,34 @@ export interface TripJourney {
 }
 
 /**
+ * Arrêt d'une course (V3, route `/api/trips/stops`) : rang dans la course à partir de 0 (une
+ * boucle passe deux fois au même arrêt), horaire prévu (départ au premier arrêt, arrivée aux
+ * autres, en secondes depuis le minuit du jour du calendrier GTFS, au-delà de 86 400 la nuit),
+ * retard (null : inconnu, jamais 0 par défaut) et dérive du tronçon qui y mène (retard − retard
+ * du dernier arrêt précédent connu ; null au premier arrêt connu et aux arrêts inconnus).
+ */
+export interface TripStop {
+  position: number;
+  stop_id: string;
+  /** Nom du référentiel des arrêts (`stops`), l'identifiant à défaut. */
+  stop_name: string;
+  stop_lat: number | null;
+  stop_lon: number | null;
+  scheduled_sec: number;
+  delay_sec: number | null;
+  drift_sec: number | null;
+}
+
+/**
+ * Retards par arrêt d'une course : une seule source par course, `mesure` (positions GPS) ou
+ * `estimation` (annonces `E`) ; `source` null et aucun arrêt sans ligne dans `trip_stop_delays`.
+ */
+export interface TripStopsResponse {
+  source: 'mesure' | 'estimation' | null;
+  stops: TripStop[];
+}
+
+/**
  * Source d'un retard : `mesure` (position GPS), `estimation` (annonce `E` du flux) ou, à
  * l'arrivée seulement, `repli_gps` (arrivée estimée d'après la dernière position GPS, sans
  * mesure ni annonce : README, « Calculs »). `repli_gps` compte comme une estimation.
