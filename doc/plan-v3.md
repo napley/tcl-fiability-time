@@ -2,6 +2,8 @@
 
 Ce plan se suit étape par étape. Chaque étape est **petite, testable et commitable seule** ; ne passez à la suivante que lorsque ses critères d’acceptation sont remplis. Les décisions autrefois « à valider » ont été tranchées le 16/12/2026 (interpolation, rétention complète, seuils de dérive du plan, pas de WFS des arrêts). Plan d’exécution tâche par tâche : [`plan-v3-etapes.md`](plan-v3-etapes.md).
 
+**V3 livrée le 16/12/2026** (livraisons A et B, étapes 1 à 6 ; étape 7 : déploiement et contrôles en production). Restent ouverts les points du § 5 : statistiques par tronçon sur plusieurs jours, arrêts sautés en milieu de ligne. Décisions prises pendant la livraison B (étape 6) : premier tronçon d’une course `mesure` affiché neutre (départ daté à la sortie du rayon de 250 m, faux rattrapage), en-tête = fiche (`trip_journeys`) et liste = `trip_stop_delays` (terminus « — » avec une mention quand ils diffèrent), course sans retards par arrêt : en-tête seul (les arrêts prévus ne sont pas en base), course dans l’URL par `date`, `hour` et `trip`.
+
 Révisé le 08/12/2026 après la V2 : les passages aux arrêts viennent en priorité des **positions des véhicules** ; les estimations `E` sont biaisées en début de ligne (ROADMAP, étape 3 des prochaines étapes). La version précédente de ce plan, fondée sur les seules estimations, est dans l’historique Git.
 
 ## 0. Avant de commencer
@@ -135,7 +137,7 @@ Décidé le 08/12/2026 : pas de dialogue par-dessus le panneau, mais une **navig
 2. **Courbe du retard** le long de la ligne, en petit (environ 60 px, sans noms d’arrêts) : arrêts en abscisse, retard en ordonnée, ligne de référence à 0 ; une pente montante signale du temps perdu. Toucher ou survoler un point fait défiler la liste jusqu’à l’arrêt. Dessin en SVG, sans bibliothèque.
 3. **Liste des arrêts** (« thermomètre ») : pour chaque arrêt, pastille colorée par le retard (seuils de la grille), nom, heure prévue, retard ; arrêt non daté : cercle vide et « — », la dérive suivante partant du dernier arrêt connu. Entre deux arrêts, trait vertical coloré par la dérive du tronçon, et la dérive en clair (« ▲ +3 min sur ce tronçon », « ▼ −2 min rattrapées ») seulement au-delà d’une minute.
 4. **Trajet modifié** (↺, V2) : les arrêts avant le premier arrêt desservi et après le dernier (`start_delay_stop_id`, `end_delay_stop_id` de la fiche, décidés par les positions) sont **prévus mais non desservis** : pastille grisée, nom barré, heure prévue, sans retard ni dérive ; un bandeau à l’endroit de la coupure (« Demi-tour à Cuire : 6 arrêts non desservis »). Ce ne sont pas des arrêts « — » (non datés) : le bus n’y est pas passé. Le 10/12/2026, 4 à 5 arrêts non desservis en médiane par trajet modifié (P90 11). Ajout du 11/12/2026 ; prérequis : faux trajets modifiés corrigés le même jour (bus arrivé au terminus, étiquette changée plus loin : 15 % des cas auraient barré des arrêts desservis).
-5. **Course sans aucun passage connu** (non collectée, sans temps réel) : en-tête, liste des arrêts avec les heures prévues seulement, mention « aucune donnée temps réel pour cette course ».
+5. **Course sans aucun passage connu** (non collectée, sans temps réel) : en-tête, liste des arrêts avec les heures prévues seulement, mention « aucune donnée temps réel pour cette course ». *Livré (16/12/2026)* : en-tête seul et « aucune donnée temps réel arrêt par arrêt pour cette course », `trip_stop_delays` n’ayant pas de ligne pour une telle course ; lister ses arrêts prévus demanderait une source en base (horaires GTFS par course).
 
 **Seuils de dérive** dans `lib/delays.ts`, distincts de ceux des retards (validés le 16/12/2026, à ajuster sur les données réelles) : `< −60 s` bleu (rattrapé), `≤ 60 s` vert (dans le bruit de mesure), `≤ 180 s` orange, au-delà rouge.
 
@@ -152,6 +154,8 @@ README (calculs, base, frontend, volumétrie), ROADMAP (V3 livrée), puis sur le
 **Acceptation** : sur une journée recalculée, pas de saut de plusieurs dizaines de minutes entre deux arrêts consécutifs ; grille et fiches de courses identiques avant et après (comparaison SQL).
 
 ## 5. Points ouverts
+
+Restent ouverts après la livraison de la V3 (16/12/2026) :
 
 - **Statistiques par tronçon sur plusieurs jours** : une dérive isolée est bruitée (±30 s par arrêt) ; la médiane d’un tronçon sur plusieurs semaines, par créneau horaire, désignerait les vrais points noirs. Candidate pour une V3.1.
 - ~~**Relevé à 30 s**~~ : fait le 09/12/2026 (précision d’un passage ±15 s au lieu de ±30 s).

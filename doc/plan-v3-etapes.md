@@ -122,7 +122,7 @@ Contrôle visuel : en production seulement, après déploiement (rien ne tourne 
 
 ### Tâche 7 : documentation de la livraison B
 
-README (« Frontend » : vue d'une course, dérive, seuils ; route `/api/trips/stops`), CHANGELOG (rubrique Site), ROADMAP et `plan-v3.md` (V3 livrée, points ouverts restants : statistiques par tronçon, arrêts sautés en milieu de ligne). Commit `docs: V3 livrée, vue d'une course arrêt par arrêt`.
+README (« Frontend » : vue d'une course, dérive, seuils ; route `/api/trips/stops`), CHANGELOG (rubrique Site), ROADMAP et `plan-v3.md` (V3 livrée, points ouverts restants : statistiques par tronçon, arrêts sautés en milieu de ligne). Commit `docs: V3 livrée, vue d'une course arrêt par arrêt`. *Fait le 16/12/2026.*
 
 ### Après les tâches
 
