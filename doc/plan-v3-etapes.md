@@ -43,7 +43,7 @@
 - `journeys.stop_position(stops, stop_id, passage_seconds) -> int | None` : `_stop_position` rendu public (renommer les appels existants).
 - `journeys.stop_delay_estimate(passage: dict, passage_time: datetime, schedule: dict, stops, calendar_date: date | None = None) -> tuple[int, int, datetime] | None` : (rang, retard en s = heure − horaire d'arrivée prévu de l'arrêt, ou de départ au premier arrêt, heure d'observation), mêmes filtres que `endpoint_estimate`, sans les fenêtres de départ et d'arrivée.
 
-- [ ] **Étape 1 : tests qui échouent**, relevés à 30 s au format de `track_points`, arrêts réels (coordonnées d'arrêts TCL voisins de 300 à 500 m) :
+- [x] **Étape 1 : tests qui échouent**, relevés à 30 s au format de `track_points`, arrêts réels (coordonnées d'arrêts TCL voisins de 300 à 500 m) :
   - `test_intermediate_stop_interpolated_between_bracketing_records` : relevés à 60 m avant et 40 m après le seuil → heure interpolée au prorata, retard exact à la seconde.
   - `test_bus_waiting_just_before_the_pole_is_dated_on_arrival` : trois relevés immobiles 8 m avant l'arrêt puis redépart → heure du premier relevé immobile (ou de l'interpolation qui y mène), pas celle du redépart.
   - `test_gap_longer_than_three_minutes_leaves_stop_undated` → `None`.
@@ -53,8 +53,8 @@
   - `test_night_trip_uses_gtfs_calendar_day` : départ 24:50, relevés le lendemain civil → retards de quelques minutes, pas de −24 h.
   - `test_delay_out_of_range_is_dropped` : +130 min → `None`.
   - `StopEstimateTests` : arrêt intermédiaire (retard sur l'arrivée prévue), premier arrêt (retard sur le départ prévu), passage `T` écarté, observation périmée écartée, arrêt inconnu de la course → `None`.
-- [ ] **Étape 2** : implémenter ; `make test` passe (aucun test existant modifié hors renommage de `_stop_position`).
-- [ ] **Étape 3 : commit** `feat(calculs): passages aux arrêts d'une course, GPS interpolé et estimations`.
+- [x] **Étape 2** : implémenter ; `make test` passe (aucun test existant modifié hors renommage de `_stop_position`).
+- [x] **Étape 3 : commit** `feat(calculs): passages aux arrêts d'une course, GPS interpolé et estimations`.
 
 ### Tâche 2 : retards par arrêt dans les fiches
 
@@ -66,9 +66,9 @@
 - Champ `stop_delays` de chaque fiche : `{"source": "mesure" | "estimation", "stop_ids": list[str], "scheduled_sec": list[int], "delay_sec": list[int | None]}` ou `None` sans aucun retard connu. `scheduled_sec` = horaire d'arrivée prévu, départ prévu au premier arrêt. Source `mesure` si au moins un arrêt est daté par GPS en comptant les extrémités mesurées de la fiche (`start_delay_source == "mesure"` au rang 0, `end_delay_source == "mesure"` au dernier arrêt desservi) ; sinon `estimation` si au moins un rang a une `E` ; sinon `None`. Course `mesure` : aucune valeur estimée dans la liste (`plan-v3.md`, décision 1).
 - Résumé du pipeline : `  Retards par arrêt : N course(s) mesurée(s) par GPS, M estimée(s), P % des arrêts datés`.
 
-- [ ] **Étape 1 : tests qui échouent** : course mesurée (extrémités de la fiche reprises aux rangs 0 et n−1, intermédiaires interpolés) ; course estimée ; course suivie par GPS dont aucun arrêt n'est daté → source `estimation` ; course sans données → `None` ; trajet modifié → `None` après le dernier arrêt desservi ; arrivée en `repli_gps` ou repli `E` d'une course `mesure` → dernier élément `None` ; boucle ; course prévue absente du flux → `None` ; **fiches identiques** : tous les autres champs des fiches égaux avec et sans calcul par arrêt (même entrée, comparaison dictionnaire moins `stop_delays`).
-- [ ] **Étape 2** : implémenter ; `make test`.
-- [ ] **Étape 3 : commit** `feat(calculs): retards à chaque arrêt dans les fiches de courses`.
+- [x] **Étape 1 : tests qui échouent** : course mesurée (extrémités de la fiche reprises aux rangs 0 et n−1, intermédiaires interpolés) ; course estimée ; course suivie par GPS dont aucun arrêt n'est daté → source `estimation` ; course sans données → `None` ; trajet modifié → `None` après le dernier arrêt desservi ; arrivée en `repli_gps` ou repli `E` d'une course `mesure` → dernier élément `None` ; boucle ; course prévue absente du flux → `None` ; **fiches identiques** : tous les autres champs des fiches égaux avec et sans calcul par arrêt (même entrée, comparaison dictionnaire moins `stop_delays`).
+- [x] **Étape 2** : implémenter ; `make test`.
+- [x] **Étape 3 : commit** `feat(calculs): retards à chaque arrêt dans les fiches de courses`.
 
 ### Tâche 3 : table `trip_stop_delays` et import
 
@@ -76,9 +76,9 @@
 
 Table : celle de `plan-v3.md`, étape 3, telle quelle (clé primaire `(service_date, line_id, direction_id, hour_slot, trip_id)`, mêmes colonnes que la fiche correspondante, `CHECK` de cardinalité et de source). Une ligne par fiche dont `stop_delays` n'est pas `None`, écrite dans la même transaction que `trip_journeys`.
 
-- [ ] **Étape 1 : tests qui échouent** : validation (tableaux de longueurs différentes, source inconnue, élément non entier → erreur avec l'emplacement, comme `_validate_trip_journeys`) ; migration en attente si la table manque, rien si elle existe ; **chaque `DELETE FROM trip_journeys`** (par date, par date et ligne) a son équivalent sur `trip_stop_delays`, exécuté avant les insertions ; une fiche sans `stop_delays` n'écrit rien ; upsert `ON CONFLICT` sur la clé primaire.
-- [ ] **Étape 2** : implémenter ; `make test`.
-- [ ] **Étape 3 : commit** `feat(base): table trip_stop_delays, retards par arrêt importés avec les courses`.
+- [x] **Étape 1 : tests qui échouent** : validation (tableaux de longueurs différentes, source inconnue, élément non entier → erreur avec l'emplacement, comme `_validate_trip_journeys`) ; migration en attente si la table manque, rien si elle existe ; **chaque `DELETE FROM trip_journeys`** (par date, par date et ligne) a son équivalent sur `trip_stop_delays`, exécuté avant les insertions ; une fiche sans `stop_delays` n'écrit rien ; upsert `ON CONFLICT` sur la clé primaire.
+- [x] **Étape 2** : implémenter ; `make test`.
+- [x] **Étape 3 : commit** `feat(base): table trip_stop_delays, retards par arrêt importés avec les courses`.
 
 ### Tâche 4 : référentiel des arrêts, documentation de la livraison A
 
@@ -86,9 +86,9 @@ Table : celle de `plan-v3.md`, étape 3, telle quelle (clé primaire `(service_d
 
 Table `stops (stop_id TEXT PRIMARY KEY, stop_name TEXT NOT NULL, stop_lat DOUBLE PRECISION, stop_lon DOUBLE PRECISION, parent_station TEXT)`, `INSERT … ON CONFLICT (stop_id) DO UPDATE`. Un échec d'écriture des arrêts est signalé dans le journal et n'arrête pas le pipeline (les retards sont importés quand même).
 
-- [ ] **Étape 1 : tests qui échouent** : `parent_station` lu (vide → `None`) ; arrêt sans coordonnées écrit avec `NULL` ; upsert idempotent (deux appels, mêmes paramètres) ; échec de la base sur `stops` → pipeline poursuivi, message dans la sortie.
-- [ ] **Étape 2** : implémenter, documentation comprise ; `make test`.
-- [ ] **Étape 3 : commit** `feat(base): référentiel des arrêts depuis le GTFS en vigueur`.
+- [x] **Étape 1 : tests qui échouent** : `parent_station` lu (vide → `None`) ; arrêt sans coordonnées écrit avec `NULL` ; upsert idempotent (deux appels, mêmes paramètres) ; échec de la base sur `stops` → pipeline poursuivi, message dans la sortie.
+- [x] **Étape 2** : implémenter, documentation comprise ; `make test`.
+- [x] **Étape 3 : commit** `feat(base): référentiel des arrêts depuis le GTFS en vigueur`.
 
 **Fin de la livraison A** (avec l'accord de l'utilisateur) : merge, push, tag du jour ; sur le serveur, après déploiement, `make pipeline-background AGGREGATE_ARGS="--service-date-from 2026-12-04 --service-date-to <veille>"` ; contrôles : ligne « Retards par arrêt » du journal, `SELECT source, count(*) FROM trip_stop_delays GROUP BY 1`, `SELECT count(*) FROM stops`, aucune fiche de `trip_journeys` modifiée (comptes par source identiques avant et après).
 

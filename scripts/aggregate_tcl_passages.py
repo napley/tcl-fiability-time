@@ -265,10 +265,14 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
     }
     imported_service_dates = []
     # Verrou partagé : l'archivage quotidien de la collecte attend la fin de la lecture.
+    stops_stored: set[int] = set()  # versions du GTFS dont les arrêts sont enregistrés
     with snapshot_directory_lock(args.input_dir, exclusive=False):
         for group_gtfs, group_from, group_to in groups:
             if group_from or group_to:
                 print(f"\n── Dates de service {group_from or 'début'} → {group_to or 'fin'}")
+            if id(group_gtfs) not in stops_stored:
+                stops_stored.add(id(group_gtfs))
+                _store_stops(group_gtfs)
             capture_date_from, capture_date_to = capture_window_for_service_dates(
                 group_from, group_to
             )
@@ -468,6 +472,22 @@ def _record_service_dates(gtfs_directory: Path, service_dates: list[str]) -> Non
         return
     print("Offre prévue (comparée à la version du GTFS d'une semaine avant) :")
     print("\n".join(summarize_planned_offer(rows)))
+
+
+def _store_stops(gtfs: dict) -> None:
+    """Référentiel des arrêts (table `stops`, V3) d'après une version du GTFS. Un échec est
+    signalé sans arrêter le pipeline : les retards par arrêt sont importés quand même."""
+    try:
+        try:
+            from scripts.import_to_db import database_config, import_stops, stop_rows
+        except ImportError:
+            from import_to_db import database_config, import_stops, stop_rows
+        rows = stop_rows(gtfs)
+        import_stops(rows, database_config())
+    except (ImportError, OSError, ValueError, RuntimeError) as error:
+        print(f"⚠ Référentiel des arrêts non enregistré : {error}", file=sys.stderr)
+        return
+    print(f"  Référentiel des arrêts : {len(rows)} arrêt(s) enregistré(s)")
 
 
 def _plan_gtfs_groups(args, current_gtfs, requested_from, requested_to):

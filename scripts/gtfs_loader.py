@@ -106,7 +106,7 @@ def load_gtfs(
     - trip_schedules: dict[trip_id, {premier/dernier arrêt, départ, arrivée, durée, service_id}]
     - trip_stop_times: dict[trip_id, (arrêts dans l'ordre, heures d'arrivée, heures de départ)] en secondes
     - routes: dict[route_id, {route_short_name, route_long_name, route_type}]
-    - stops: dict[stop_id, {stop_name}]
+    - stops: dict[stop_id, {stop_name, stop_lat, stop_lon (si renseignés), parent_station}]
     - calendar, calendar_dates: lignes brutes des fichiers GTFS
     
     Retourne None si le GTFS n'est pas disponible.
@@ -240,8 +240,14 @@ def load_gtfs_file(gtfs_zip_path: Path) -> dict | None:
             }
             # Coordonnées gardées pour dater les passages par la position des véhicules
             # (scripts/compare_positions.py) ; absentes si le GTFS ne les renseigne pas.
+            # `parent_station` : zone d'arrêt du quai (référentiel `stops` de la base, V3), None
+            # si vide.
             stops = {
-                row["stop_id"]: {"stop_name": row.get("stop_name", ""), **_stop_coordinates(row)}
+                row["stop_id"]: {
+                    "stop_name": row.get("stop_name", ""),
+                    **_stop_coordinates(row),
+                    "parent_station": (row.get("parent_station") or "").strip() or None,
+                }
                 for row in parse_gtfs_csv(zf, "stops.txt")
                 if row.get("stop_id")
             }

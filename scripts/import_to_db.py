@@ -198,6 +198,26 @@ TRIP_STOP_DELAYS_UPSERT = """
         scheduled_sec = EXCLUDED.scheduled_sec,
         delay_sec = EXCLUDED.delay_sec
 """
+# V3 : référentiel des arrêts (noms et positions des arrêts de trip_stop_delays), rempli à
+# chaque import depuis le GTFS en vigueur ; un arrêt retiré du GTFS reste (anciennes courses).
+STOPS_CREATE = """
+    CREATE TABLE IF NOT EXISTS stops (
+        stop_id TEXT PRIMARY KEY,
+        stop_name TEXT NOT NULL,
+        stop_lat DOUBLE PRECISION,
+        stop_lon DOUBLE PRECISION,
+        parent_station TEXT
+    )
+"""
+STOPS_UPSERT = """
+    INSERT INTO stops (stop_id, stop_name, stop_lat, stop_lon, parent_station)
+    VALUES (%s, %s, %s, %s, %s)
+    ON CONFLICT (stop_id) DO UPDATE SET
+        stop_name = EXCLUDED.stop_name,
+        stop_lat = EXCLUDED.stop_lat,
+        stop_lon = EXCLUDED.stop_lon,
+        parent_station = EXCLUDED.parent_station
+"""
 # Texte détaillé de l'alerte (champ `message` de l'API), affiché dans le frontend.
 SERVICE_ALERT_MESSAGE_MIGRATION = """
     ALTER TABLE service_alerts
@@ -317,7 +337,7 @@ SCHEMA_STATE_QUERY = f"""
     SELECT 'column', table_name || '.' || column_name
     FROM information_schema.columns
     WHERE table_schema = current_schema()
-      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts', 'planned_offer', 'service_date_imports', 'task_runs', 'trip_stop_delays')
+      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts', 'planned_offer', 'service_date_imports', 'task_runs', 'trip_stop_delays', 'stops')
     UNION ALL
     SELECT 'index', indexname
     FROM pg_indexes
@@ -406,6 +426,8 @@ def pending_schema_migrations(state_rows) -> list[str]:
         pending.append(TASK_RUNS_CREATE)
     if not has_table("trip_stop_delays"):
         pending.append(TRIP_STOP_DELAYS_CREATE)
+    if not has_table("stops"):
+        pending.append(STOPS_CREATE)
     if has_table("service_alerts") and "service_alerts.message" not in columns:
         pending.append(SERVICE_ALERT_MESSAGE_MIGRATION)
     return pending
@@ -1013,6 +1035,39 @@ def record_service_date_imports(rows, config):
                     cursor.executemany(SERVICE_DATE_IMPORT_UPSERT, rows)
     except (psycopg.Error, OSError) as error:
         raise RuntimeError(f"PostgreSQL service-date import record failed: {error}") from error
+
+
+def stop_rows(gtfs: dict) -> list[tuple]:
+    """Lignes de la table `stops` d'après les arrêts du GTFS (coordonnées NULL si absentes)."""
+    return [
+        (
+            stop_id,
+            stop.get("stop_name") or "",
+            stop.get("stop_lat"),
+            stop.get("stop_lon"),
+            stop.get("parent_station") or None,
+        )
+        for stop_id, stop in sorted((gtfs or {}).get("stops", {}).items())
+    ]
+
+
+def import_stops(rows, config):
+    """Met à jour le référentiel des arrêts (`stop_rows`), en une transaction ; idempotent."""
+    try:
+        import psycopg
+    except ImportError as error:
+        raise RuntimeError(
+            "PostgreSQL driver missing; install dependencies with "
+            "`python3 -m pip install -r requirements.txt`"
+        ) from error
+    try:
+        with psycopg.connect(**config) as connection:
+            ensure_schema(connection)
+            with connection.cursor() as cursor:
+                if rows:
+                    cursor.executemany(STOPS_UPSERT, rows)
+    except (psycopg.Error, OSError) as error:
+        raise RuntimeError(f"PostgreSQL stops import failed: {error}") from error
 
 
 def import_planned_offer(rows, service_dates, config):

@@ -2030,6 +2030,7 @@ class SnapshotArchiveTests(unittest.TestCase):
                 ) as load_version,
                 patch("scripts.import_to_db.import_planned_offer") as import_offer,
                 patch("scripts.import_to_db.record_service_date_imports") as record_runs,
+                patch("scripts.import_to_db.import_stops") as import_stops,
             ):
                 sys.argv = [
                     "aggregate_tcl_passages.py",
@@ -2066,6 +2067,8 @@ class SnapshotArchiveTests(unittest.TestCase):
                 [("2026-11-20", "2026-11-01", november.sha256), ("2026-12-02", "2026-11-28", december.sha256)],
             )
             self.assertEqual(len({run["imported_at"] for run in runs}), 1)
+            # Référentiel des arrêts : une fois par version du GTFS chargée (V3).
+            self.assertEqual(import_stops.call_count, 2)
 
     def test_daily_main_uses_alerts_archived_by_the_collection(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -2272,6 +2275,42 @@ class SnapshotArchiveTests(unittest.TestCase):
             self.assertEqual(import_rows.call_count, 1)
             self.assertTrue(archive_path.is_file())
             self.assertFalse((data_dir / "processed_archives").exists())
+
+    def test_daily_main_continues_when_the_stops_cannot_be_stored(self):
+        # Référentiel des arrêts (V3) : un échec de la base est signalé, les courses et leurs
+        # retards par arrêt sont importés quand même.
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            self._create_daily_snapshot_archive(data_dir / "2026-11-20.tar.gz")
+            argv_patch, env_patch, gtfs_patch, alerts_patch, config_patch, import_patch = (
+                self._daily_main_patches()
+            )
+            failure = RuntimeError("PostgreSQL stops import failed: connexion refusée")
+            with (
+                argv_patch, env_patch, gtfs_patch, alerts_patch, config_patch,
+                import_patch as import_rows,
+                patch("scripts.import_to_db.import_collection_gaps"),
+                patch("scripts.import_to_db.import_stops", side_effect=failure) as import_stops,
+            ):
+                sys.argv = [
+                    "aggregate_tcl_passages.py",
+                    "--input-dir", str(data_dir),
+                    "--output", str(root / "daily.json"),
+                    "--daily-import",
+                    "--gtfs-dir", str(root / "gtfs"),
+                ]
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors):
+                    result = main()
+
+            self.assertEqual(result, 0, errors.getvalue())
+            self.assertEqual(import_stops.call_count, 1)
+            self.assertEqual(import_rows.call_count, 1)
+            self.assertIn("Référentiel des arrêts non enregistré : PostgreSQL stops import failed",
+                          errors.getvalue())
+            self.assertIn("trip_stop_delays", import_rows.call_args.kwargs)
 
     def test_daily_main_filters_service_date_and_keeps_source_archive(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

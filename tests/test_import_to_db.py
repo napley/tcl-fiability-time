@@ -24,10 +24,14 @@ from scripts.import_to_db import (
     TRIP_STOP_DELAYS_UPSERT,
     SCHEMA_STATE_QUERY,
     STATUS_COLOR_MIGRATION,
+    STOPS_CREATE,
+    STOPS_UPSERT,
     database_config,
     ensure_schema,
     import_collection_gaps,
     import_planned_offer,
+    import_stops,
+    stop_rows,
     record_service_date_imports,
     sync_service_alerts,
     import_rows,
@@ -63,6 +67,7 @@ COMPLETE_SCHEMA_STATE = [
     ("column", "service_date_imports.service_date"),
     ("column", "task_runs.task"),
     ("column", "trip_stop_delays.service_date"),
+    ("column", "stops.stop_id"),
     ("index", "idx_trip_journeys_lookup"),
     (
         "constraint",
@@ -866,6 +871,53 @@ class TripStopDelaysTests(unittest.TestCase):
             import_rows(stats, alerts, journeys, {}, replace_scope=True,
                         trip_stop_delays=validate_trip_stop_delays(sample_document()["trip_journeys"]))
         self.assertNotIn(TRIP_STOP_DELAYS_UPSERT, database.queries())
+
+
+class StopsTests(unittest.TestCase):
+    """Référentiel des arrêts (V3) : table `stops` remplie depuis le GTFS en vigueur."""
+
+    # Arrêts au format de `gtfs_loader.load_gtfs_file` (quai, zone d'arrêt, arrêt sans coordonnées).
+    GTFS = {"stops": {
+        "46642": {"stop_name": "Perrache", "stop_lat": 45.7493, "stop_lon": 4.8262, "parent_station": "S1"},
+        "S1": {"stop_name": "Perrache", "stop_lat": 45.7494, "stop_lon": 4.8263, "parent_station": None},
+        "99999": {"stop_name": "Dépôt", "parent_station": None},
+    }}
+
+    def test_stop_without_coordinates_is_written_with_null(self):
+        self.assertEqual(stop_rows(self.GTFS), [
+            ("46642", "Perrache", 45.7493, 4.8262, "S1"),
+            ("99999", "Dépôt", None, None, None),
+            ("S1", "Perrache", 45.7494, 4.8263, None),
+        ])
+
+    def test_import_is_an_idempotent_upsert(self):
+        database = FakeDatabase()
+        with patch.dict("sys.modules", {"psycopg": database.driver}):
+            import_stops(stop_rows(self.GTFS), {})
+            import_stops(stop_rows(self.GTFS), {})
+        upserts = [rows for query, rows in database.statements if query == STOPS_UPSERT]
+        self.assertEqual(len(upserts), 2)
+        self.assertEqual(upserts[0], upserts[1])
+        self.assertIn("ON CONFLICT (stop_id) DO UPDATE SET", STOPS_UPSERT)
+        self.assertFalse(any(query.lstrip().startswith("DELETE") for query in database.queries()))
+
+    def test_table_is_created_once(self):
+        state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "stops.stop_id")]
+        self.assertEqual(pending_schema_migrations(state), [STOPS_CREATE])
+        self.assertIn("'stops'", SCHEMA_STATE_QUERY)
+        init = (Path(__file__).resolve().parent.parent / "postgres" / "init.sql").read_text(encoding="utf-8")
+        self.assertIn("CREATE TABLE IF NOT EXISTS stops (", init)
+
+    def test_database_failure_is_reported(self):
+        database = FakeDatabase()
+
+        def broken(**_):
+            raise OSError("connexion refusée")
+
+        database.driver.connect = broken
+        with patch.dict("sys.modules", {"psycopg": database.driver}):
+            with self.assertRaisesRegex(RuntimeError, "stops import failed: connexion refusée"):
+                import_stops(stop_rows(self.GTFS), {})
 
 
 class SyncServiceAlertsTests(unittest.TestCase):

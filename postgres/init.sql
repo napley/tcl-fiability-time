@@ -102,6 +102,16 @@ CREATE TABLE IF NOT EXISTS trip_stop_delays (
     CHECK (cardinality(stop_ids) = cardinality(delay_sec))
 );
 
+-- V3 : référentiel des arrêts (GTFS en vigueur, mis à jour à chaque import) ; coordonnées
+-- NULL si le GTFS ne les renseigne pas
+CREATE TABLE IF NOT EXISTS stops (
+    stop_id TEXT PRIMARY KEY,
+    stop_name TEXT NOT NULL,
+    stop_lat DOUBLE PRECISION,
+    stop_lon DOUBLE PRECISION,
+    parent_station TEXT
+);
+
 CREATE TABLE IF NOT EXISTS collection_gaps (
     gap_start_at TIMESTAMPTZ NOT NULL,
     gap_end_at TIMESTAMPTZ NOT NULL,

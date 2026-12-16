@@ -6,6 +6,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Calculs
 
+- **Retards à chaque arrêt** d’une course calculés et enregistrés (passages GPS interpolés à 30 m avant l’arrêt, sinon dernière estimation de TCL à chaque arrêt, jamais mélangés) ; fiches et grille inchangées, affichage à venir (README, « Retards à chaque arrêt (V3) »).
 - **Repli GPS de l’arrivée** : une course suivie par GPS sans arrivée mesurée ni estimée par TCL reçoit une arrivée estimée d’après sa dernière position sur le parcours, à 20 min prévues au plus du terminus (−48 s pour les bus) ; environ 150 à 300 courses de plus par jour, moins de 1 % des courses suivies (README, « Retards au départ et à l’arrivée »).
 
 ### Site

@@ -4,7 +4,9 @@ Ce document décrit l’état du projet et la suite. Le fonctionnement détaill�
 
 ## État — 16/12/2026
 
-**V1 et V2 terminées, en production** ; prochain chantier : la **V3** (détail d’une course arrêt par arrêt, [`doc/plan-v3.md`](doc/plan-v3.md)).
+**V1 et V2 terminées, en production** ; chantier en cours : la **V3** (détail d’une course arrêt par arrêt, [`doc/plan-v3.md`](doc/plan-v3.md)).
+
+- **V3, livraison A (calcul et base, 16/12/2026)** : retards à chaque arrêt de chaque course (GPS interpolé, sinon estimations `E`), tables `trip_stop_delays` et `stops` ; à déployer puis recalculer depuis le 04/12/2026. Livraison B (route et vue d’une course dans le panneau) à suivre.
 
 - **V2 (terminée le 11/12/2026)** : positions GPS des véhicules relevées toutes les 30 s depuis le 04/12/2026 ; départ et arrivée **mesurés** pour environ 90 % et 86 % des courses suivies (relais sur la course suivante du même véhicule, trajets modifiés ↺) ; à défaut, estimation `E`, repli `E` à 20 min du terminus, puis repli GPS (16/12/2026). Chaque retard porte sa source (README, « Calculs »).
 - **Site** : offre réduite des journées de grève, encart « Les données du projet » et bloc « Statut : collecte et calcul » (11 au 15/12/2026, étape 12).
@@ -125,7 +127,7 @@ Une date de service est le jour civil du départ prévu (00:00 → 23:59, Europe
 
 ### Données à ajouter
 
-Détail dans [`doc/plan-v3.md`](doc/plan-v3.md) (révisé le 08/12/2026) : table **`trip_stop_delays`**, une ligne par course avec ses arrêts, horaires prévus et retards (environ 10 Mo par jour de semaine ; rétention à décider), une seule source par course (positions GPS si la course est suivie, sinon estimations `E`, jamais mélangées : leur écart systématique créerait une fausse dérive) ; table **`stops`** (noms et coordonnées des arrêts, depuis le GTFS en vigueur), le flux ne donnant que des identifiants.
+**Livraison A faite le 16/12/2026** (README, « Retards à chaque arrêt (V3) » et « Base de données »). Détail dans [`doc/plan-v3.md`](doc/plan-v3.md) (révisé le 08/12/2026) : table **`trip_stop_delays`**, une ligne par course avec ses arrêts, horaires prévus et retards (environ 10 Mo par jour de semaine ; tout conservé, décision du 16/12/2026), une seule source par course (positions GPS si la course est suivie, sinon estimations `E`, jamais mélangées : leur écart systématique créerait une fausse dérive) ; table **`stops`** (noms et coordonnées des arrêts, depuis le GTFS en vigueur), le flux ne donnant que des identifiants.
 
 ### Gestion des déviations
 
