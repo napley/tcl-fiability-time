@@ -313,9 +313,12 @@ def locate_track(
             previous[1] + GPS_MAX_SPEED_MPS * max((moment - previous[0]).total_seconds(), 0) + GPS_OFF_ROUTE_M
             if previous is not None else math.inf
         )
+        # Abscisses croissantes : au-delà du premier segment qui commence après `limit`, aucun
+        # n'est atteignable ; inutile de projeter le relevé sur le reste du parcours.
+        end = bisect.bisect_right(offsets, limit, lo=current, hi=len(stop_points) - 1)
         candidates = [
             (index, distance, fraction)
-            for index in range(current, len(stop_points) - 1)
+            for index in range(current, end)
             if stop_points[index] is not None and stop_points[index + 1] is not None
             for distance, fraction in [_project(point, stop_points[index], stop_points[index + 1])]
             if offsets[index] + fraction * lengths[index] <= limit

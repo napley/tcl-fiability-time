@@ -405,7 +405,7 @@ class UnchangedJourneysTests(unittest.TestCase):
         with_stops = self.journeys()
         with mock.patch("scripts.aggregation.positions.measured_stop_delays",
                         lambda track, stops, *_: [None] * len(stops[0])), \
-                mock.patch("scripts.aggregation.journeys.stop_delay_estimate", return_value=None):
+                mock.patch("scripts.aggregation.journeys.stop_delays_record", return_value=None):
             without_stops = self.journeys(per_stop=False)
         self.assertTrue(all(journey["stop_delays"] is None for journey in without_stops))
         strip = [{k: v for k, v in journey.items() if k != "stop_delays"} for journey in with_stops]

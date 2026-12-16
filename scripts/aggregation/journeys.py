@@ -135,6 +135,14 @@ def endpoint_estimate(
     fresh = _fresh_estimate(passage, passage_time, schedule, stops, calendar_date)
     if fresh is None:
         return None
+    return _endpoint_delays(fresh, stops)
+
+
+def _endpoint_delays(
+    fresh: tuple[int, float, datetime], stops: tuple[tuple[str, ...], list[int], list[int]],
+) -> tuple[int, int | None, int | None, datetime] | None:
+    """Retards au départ et à l'arrivée d'une estimation fraîche (`_fresh_estimate`), selon les
+    fenêtres `ENDPOINT_STOP_WINDOW` et `ARRIVAL_FALLBACK_WINDOW` ; None hors des deux."""
     position, passage_seconds, observed_at = fresh
     _, arrivals, departures = stops
     window = ENDPOINT_STOP_WINDOW.total_seconds()
@@ -169,8 +177,13 @@ def stop_delay_estimate(
     ou None (arrêt inconnu de la course, estimation inutilisable).
     """
     fresh = _fresh_estimate(passage, passage_time, schedule, stops, calendar_date)
-    if fresh is None:
-        return None
+    return _stop_delay(fresh, stops) if fresh is not None else None
+
+
+def _stop_delay(
+    fresh: tuple[int, float, datetime], stops: tuple[tuple[str, ...], list[int], list[int]],
+) -> tuple[int, int, datetime]:
+    """(rang, retard à l'arrêt, heure d'observation) d'une estimation fraîche (`_fresh_estimate`)."""
     position, passage_seconds, observed_at = fresh
     _, arrivals, departures = stops
     scheduled = departures[0] if position == 0 else arrivals[position]
@@ -255,16 +268,17 @@ def aggregate_trip_journeys(passages: Iterable[dict], gtfs: dict | None) -> list
         if scheduled_trip_id not in stops_cache:
             stops_cache[scheduled_trip_id] = trip_stop_schedule(gtfs, schedule)
         # Retards à chaque arrêt (V3) : dernière estimation fraîche de chaque rang.
-        stop_estimate = stop_delay_estimate(
+        # Une seule lecture de l'estimation pour l'arrêt et pour les extrémités
+        # (`stop_delay_estimate`, `endpoint_estimate`).
+        fresh = _fresh_estimate(
             passage, passage_time, schedule, stops_cache[scheduled_trip_id], calendar_service_date
         )
-        if stop_estimate is not None:
-            rank, delay, observed_at = stop_estimate
-            if rank not in journey["_stops"] or observed_at >= journey["_stops"][rank][0]:
-                journey["_stops"][rank] = (observed_at, delay)
-        estimate = endpoint_estimate(
-            passage, passage_time, schedule, stops_cache[scheduled_trip_id], calendar_service_date
-        )
+        if fresh is None:
+            continue
+        rank, delay, observed_at = _stop_delay(fresh, stops_cache[scheduled_trip_id])
+        if rank not in journey["_stops"] or observed_at >= journey["_stops"][rank][0]:
+            journey["_stops"][rank] = (observed_at, delay)
+        estimate = _endpoint_delays(fresh, stops_cache[scheduled_trip_id])
         if estimate is None:
             continue
         position, start_delay, end_delay, observed_at = estimate
