@@ -131,7 +131,11 @@ function updateFiltersInUrl(
   window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
-export default function Dashboard() {
+// Résumé de la ligne de l'URL, rendu côté serveur (référencement, `app/page.tsx`) : affiché
+// tant que la ligne choisie est celle-là, masqué dès qu'on en change sans recharger la page.
+export type InitialLineSummary = { lineId: string; sentences: string[] };
+
+export default function Dashboard({ initialSummary = null }: { initialSummary?: InitialLineSummary | null }) {
   const [lines, setLines] = useState<LineOption[]>([]);
   const [selectedLine, setSelectedLine] = useState('');
   const [dateFrom, setDateFrom] = useState('');
@@ -404,6 +408,12 @@ export default function Dashboard() {
 
   return (
     <section className="dashboard-card" aria-label="Statistiques horaires">
+      {initialSummary && (!filtersInitialized || selectedLine === initialSummary.lineId) && (
+        <div className="line-summary">
+          <h2>Ligne {initialSummary.lineId}</h2>
+          {initialSummary.sentences.map((sentence) => <p key={sentence}>{sentence}</p>)}
+        </div>
+      )}
       <div className="toolbar">
         <button
           className="reset-filters-button"

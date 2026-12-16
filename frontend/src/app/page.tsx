@@ -3,26 +3,36 @@ import ProjectInfo from '@/components/ProjectInfo';
 import StatusInfo from '@/components/StatusInfo';
 import { DAY_ON_TIME_GREEN_MIN, DAY_ON_TIME_ORANGE_MIN, ON_TIME_MAX_SEC, PARTIAL_ARRIVAL_COVERAGE } from '@/lib/delays';
 import type { Metadata } from 'next';
-import { lineExists } from '@/lib/lines';
+import { lineExists, loadLineSummary } from '@/lib/lines';
+import { lineSummarySentences, summaryDescription, type LineSummaryData } from '@/lib/lineSummary';
 import { SITE_DESCRIPTION, SITE_NAME, lineDescription, lineParam, linePath, lineTitle, siteUrl } from '@/lib/seo';
 
 type PageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-// Référencement (README, « Référencement ») : un titre, une description et une URL canonique
-// par ligne. Une ligne inconnue ou une base injoignable retombent sur ceux de l'accueil.
-export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
+// Référencement (README, « Référencement ») : un titre, une description, une URL canonique et
+// un résumé rendu côté serveur par ligne. Une ligne inconnue ou une base injoignable
+// retombent sur l'accueil.
+async function resolveLine(
+  searchParams: PageProps['searchParams'],
+): Promise<{ lineId: string | null; summary: LineSummaryData | null }> {
   const requested = lineParam((await searchParams).line);
-  let lineId: string | null = null;
-  if (requested) {
-    try {
-      lineId = (await lineExists(requested)) ? requested : null;
-    } catch (error) {
-      console.error('Failed to check line for metadata:', error);
-    }
+  if (!requested) return { lineId: null, summary: null };
+  try {
+    const summary = await loadLineSummary(requested);
+    if (summary) return { lineId: requested, summary };
+    return { lineId: (await lineExists(requested)) ? requested : null, summary: null };
+  } catch (error) {
+    console.error('Failed to load line summary:', error);
+    return { lineId: null, summary: null };
   }
+}
+
+export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
+  const { lineId, summary } = await resolveLine(searchParams);
   const base = siteUrl();
   const title = lineId ? lineTitle(lineId) : SITE_NAME;
-  const description = lineId ? lineDescription(lineId) : SITE_DESCRIPTION;
+  const extra = summary ? summaryDescription(summary) : null;
+  const description = lineId ? [lineDescription(lineId), extra].filter(Boolean).join(' ') : SITE_DESCRIPTION;
   const path = linePath(lineId);
   return {
     title,
@@ -46,7 +56,8 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
 
 const percent = (share: number) => `${Math.round(share * 100)} %`;
 
-export default function HomePage() {
+export default async function HomePage({ searchParams }: PageProps) {
+  const { summary } = await resolveLine(searchParams);
   return (
     <main className="page-shell">
       <header className="page-header">
@@ -105,7 +116,9 @@ export default function HomePage() {
           </ul>
         </details>
       </header>
-      <Dashboard />
+      <Dashboard
+        initialSummary={summary ? { lineId: summary.lineId, sentences: lineSummarySentences(summary) } : null}
+      />
       <StatusInfo />
       <ProjectInfo />
       <footer className="page-footer">

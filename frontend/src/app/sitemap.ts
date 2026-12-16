@@ -1,8 +1,9 @@
 import type { MetadataRoute } from 'next';
-import { listLineIds } from '@/lib/lines';
+import { listRealtimeLineIds } from '@/lib/lines';
 import { linePath, siteUrl } from '@/lib/seo';
 
-// Lu à chaque requête : liste des lignes en base et SITE_URL de l'environnement du serveur.
+// Lu à chaque requête : SITE_URL de l'environnement du serveur et lignes avec temps réel
+// (`listRealtimeLineIds`) ; une page de ligne sans temps réel reste accessible, hors sitemap.
 export const dynamic = 'force-dynamic';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -11,7 +12,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   if (!base) return [];
   let lineIds: string[] = [];
   try {
-    lineIds = await listLineIds();
+    lineIds = await listRealtimeLineIds();
   } catch (error) {
     console.error('Failed to load lines for sitemap:', error);
   }
