@@ -1,12 +1,14 @@
 # Plan de la V3 — détail d’une course arrêt par arrêt
 
-Ce plan se suit étape par étape. Chaque étape est **petite, testable et commitable seule** ; ne passez à la suivante que lorsque ses critères d’acceptation sont remplis. Les décisions marquées **(à valider)** sont des propositions à confirmer avant de coder l’étape concernée.
+Ce plan se suit étape par étape. Chaque étape est **petite, testable et commitable seule** ; ne passez à la suivante que lorsque ses critères d’acceptation sont remplis. Les décisions autrefois « à valider » ont été tranchées le 16/12/2026 (interpolation, rétention complète, seuils de dérive du plan, pas de WFS des arrêts). Plan d’exécution tâche par tâche : [`plan-v3-etapes.md`](plan-v3-etapes.md).
 
 Révisé le 08/12/2026 après la V2 : les passages aux arrêts viennent en priorité des **positions des véhicules** ; les estimations `E` sont biaisées en début de ligne (ROADMAP, étape 3 des prochaines étapes). La version précédente de ce plan, fondée sur les seules estimations, est dans l’historique Git.
 
 ## 0. Avant de commencer
 
-**Prérequis** : V2 déployée et vérifiée sur le serveur ([`plan-v2.md`](plan-v2.md), étape 6).
+**Prérequis** : V2 déployée et vérifiée sur le serveur ([`plan-v2.md`](plan-v2.md), étape 6) : fait le 11/12/2026.
+
+**Deux livraisons** (16/12/2026) : **A** = étapes 1 à 4 (calcul, table, référentiel des arrêts), déployée puis recalculée depuis le 04/12/2026 ; **B** = étapes 5 à 7 (route, vue d’une course, documentation), construite sur des données déjà en base. Rien ne tourne en local : les « vérifications sur base locale » des critères d’acceptation se font par des tests avec une base simulée, puis sur le serveur après déploiement.
 
 **À lire d’abord** : [`AGENTS.md`](../AGENTS.md), puis dans [`README.md`](../README.md) les sections « Calculs » (dont « Départ et arrivée mesurés par la position des véhicules »), « Agrégation et import », « Base de données », « Frontend » et `make compare-positions`.
 
@@ -37,11 +39,11 @@ make frontend-check        # dès qu’une étape touche le frontend
 
 ## 2. Décisions de calcul
 
-1. **Une seule source par course** : si la course a des positions GPS (V2), tous ses retards par arrêt viennent du GPS ; sinon, des estimations `E`. Jamais de mélange dans une même course : l’écart systématique entre les deux (`E` en avance de 0,7 à 2,5 min aux arrêts 2 à 6, constat du 08/12/2026) créerait une fausse dérive au changement de source. La source est enregistrée par course (`mesure` / `estimation`).
-2. **Passage GPS à un arrêt** : `gps_passage` (relevé le plus proche, à moins de 80 m) ; au premier arrêt, `gps_departure` ; au terminus, `gps_arrival` (mêmes valeurs que la fiche V2). Précision ±30 s avec un relevé toutes les 60 s **(à valider : interpoler entre les deux relevés qui encadrent l’arrêt, plus précis, ou garder le relevé le plus proche, plus simple)**.
+1. **Une seule source par course** : si la course a des positions GPS (V2) et au moins un arrêt daté par elles, tous ses retards par arrêt viennent du GPS ; sinon, des estimations `E`. Jamais de mélange dans une même course : l’écart systématique entre les deux (`E` en avance de 0,7 à 2,5 min aux arrêts 2 à 6, constat du 08/12/2026) créerait une fausse dérive au changement de source. La source est enregistrée par course (`mesure` / `estimation`). Aux extrémités d’une course `mesure`, seule une valeur mesurée de la fiche est reprise (départ, arrivée directe ou par relais) ; une arrivée estimée (`E`, repli `E`, `repli_gps`) reste dans l’en-tête de la vue, pas dans la liste des arrêts (décidé le 16/12/2026).
+2. **Passage GPS à un arrêt intermédiaire : interpolé** (décidé le 16/12/2026, plutôt que le relevé le plus proche). Les relevés de la course sont situés sur le parcours par `locate_track` (repli GPS) ; abscisse le long des arrêts `s` = début du segment + fraction × longueur du segment. Passage à l’arrêt k = moment où `s` atteint l’abscisse de l’arrêt moins `STOP_APPROACH_M` (30 m), interpolé linéairement entre les deux relevés situés qui encadrent ce seuil, s’ils sont à `MAX_GAP` (3 min) au plus l’un de l’autre ; sinon arrêt non daté. Convention : **arrivée** à l’arrêt, comme l’horaire GTFS d’arrivée et les estimations `E` ; la marge de 30 m évite qu’un bus arrêté quelques mètres avant le poteau soit daté à son redépart. Arrêt sans coordonnées, ou hors de la partie desservie d’un trajet modifié : non daté. Premier arrêt et terminus : valeurs mesurées de la fiche V2 (`gps_departure`, `gps_arrival`, relais). Garde-fou : retard entre −20 et +120 min (`MEASURED_END_DELAY_RANGE`). À contrôler après le recalcul : passages interpolés face aux `E` des mêmes arrêts (`make compare-positions`).
 3. **Passage estimé** : dernière estimation `E` fraîche à l’arrêt (mêmes filtres que `endpoint_estimate` : fenêtre de ±10 min autour du passage annoncé).
 4. **Bruit** : avec ±30 s à chaque arrêt, une dérive de moins d’une minute entre deux arrêts n’est pas significative ; seuils de couleur en conséquence (étape 6).
-5. **Rétention** **(à valider)** : une ligne par course, environ 22 000 lignes et 10 Mo par jour de semaine. Tout garder (environ 3,5 Go par an), ou fenêtre glissante de 30 jours en base, l’historique restant recalculable depuis les archives.
+5. **Rétention : tout garder** (décidé le 16/12/2026) : une ligne par course, environ 22 000 lignes et 10 Mo par jour de semaine, environ 3,5 Go par an ; les statistiques par tronçon sur plusieurs semaines (§ 5) en auront besoin.
 
 ## 3. Ce qui existe déjà
 
@@ -104,7 +106,7 @@ Dans `init.sql` et en migration ; validation à l’import ; **chaque `DELETE` s
 
 ### Étape 4 — Référentiel des arrêts
 
-**Option** : compléter chaque arrêt par la couche WFS `tclarret` (même identifiant et même position que le GTFS, voir `doc/api-donnees-grand-lyon.md`, section 4) : `commune` pour distinguer des arrêts homonymes dans la liste, `pmr`, `ascenseur`, `escalator` pour des pictogrammes d’accessibilité ; chargée à chaque import, sans archive ; un échec de téléchargement laisse ces champs vides.
+**Option écartée pour l’instant** (16/12/2026, à reprendre plus tard) : compléter chaque arrêt par la couche WFS `tclarret` (même identifiant et même position que le GTFS, voir `doc/api-donnees-grand-lyon.md`, section 4) : `commune` pour distinguer des arrêts homonymes dans la liste, `pmr`, `ascenseur`, `escalator` pour des pictogrammes d’accessibilité ; chargée à chaque import, sans archive ; un échec de téléchargement laisse ces champs vides.
 
 Table `stops (stop_id PRIMARY KEY, stop_name, stop_lat, stop_lon, parent_station)` remplie à chaque import depuis le GTFS en vigueur (`INSERT … ON CONFLICT DO UPDATE`, environ 14 000 arrêts) ; un échec n’arrête pas le pipeline. Le chargeur GTFS lit déjà les coordonnées ; y ajouter `parent_station`.
 
@@ -135,7 +137,7 @@ Décidé le 08/12/2026 : pas de dialogue par-dessus le panneau, mais une **navig
 4. **Trajet modifié** (↺, V2) : les arrêts avant le premier arrêt desservi et après le dernier (`start_delay_stop_id`, `end_delay_stop_id` de la fiche, décidés par les positions) sont **prévus mais non desservis** : pastille grisée, nom barré, heure prévue, sans retard ni dérive ; un bandeau à l’endroit de la coupure (« Demi-tour à Cuire : 6 arrêts non desservis »). Ce ne sont pas des arrêts « — » (non datés) : le bus n’y est pas passé. Le 10/12/2026, 4 à 5 arrêts non desservis en médiane par trajet modifié (P90 11). Ajout du 11/12/2026 ; prérequis : faux trajets modifiés corrigés le même jour (bus arrivé au terminus, étiquette changée plus loin : 15 % des cas auraient barré des arrêts desservis).
 5. **Course sans aucun passage connu** (non collectée, sans temps réel) : en-tête, liste des arrêts avec les heures prévues seulement, mention « aucune donnée temps réel pour cette course ».
 
-**Seuils de dérive** dans `lib/delays.ts`, distincts de ceux des retards **(à valider)** : `< −60 s` bleu (rattrapé), `≤ 60 s` vert (dans le bruit de mesure), `≤ 180 s` orange, au-delà rouge.
+**Seuils de dérive** dans `lib/delays.ts`, distincts de ceux des retards (validés le 16/12/2026, à ajuster sur les données réelles) : `< −60 s` bleu (rattrapé), `≤ 60 s` vert (dans le bruit de mesure), `≤ 180 s` orange, au-delà rouge.
 
 **Accessibilité** : la liste est l’alternative textuelle de la courbe (courbe `aria-hidden`) ; focus placé sur le titre de la vue à l’ouverture, rendu à la ligne de la course au retour.
 
