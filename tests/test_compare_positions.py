@@ -460,6 +460,97 @@ class RouteModificationTests(unittest.TestCase):
         self.assertEqual(counts["trajets_modifies"], 2)
 
 
+class GapTurnTests(unittest.TestCase):
+    """Demi-tour pendant un trou de relevés (constat du 17/12/2026) : bus 2704 de la 115 le
+    16/12, course `…00601013` vers Irigny quittée à Gare d'Oullins, garé 40 min à 590 m du
+    parcours, puis 17 min sans relevé et repris à Gare d'Oullins sous `…00601014` vers
+    Bellecour ; aller au terminus et revenir prenait 55 min prévues."""
+
+    # Aller s1 → s4 (8:00 → 8:30) et retour s4 → s1 (8:35 → 9:05), 10 min entre arrêts.
+    GTFS = {
+        "trip_schedules": {
+            "aller": {"trip_id": "aller", "route_id": "115", "direction_id": "0",
+                      "departure_time_sec": 28800, "arrival_time_sec": 30600,
+                      "first_stop_id": "s1", "last_stop_id": "s4"},
+            "retour": {"trip_id": "retour", "route_id": "115", "direction_id": "1",
+                       "departure_time_sec": 30900, "arrival_time_sec": 32700,
+                       "first_stop_id": "s4", "last_stop_id": "s1"},
+        },
+        "trip_stop_times": {
+            "aller": (("s1", "s2", "s3", "s4"), [28800, 29400, 30000, 30600], [28800, 29400, 30000, 30600]),
+            "retour": (("s4", "s3", "s2", "s1"), [30900, 31500, 32100, 32700], [30900, 31500, 32100, 32700]),
+        },
+        "stops": {stop_id: {"stop_lat": lat, "stop_lon": lon} for stop_id, (lat, lon) in STOPS.items()},
+    }
+
+    def turns(self, *records, visited=(set(), set())):
+        return list(detect_turns(
+            [(at(minute).timestamp(), trip, point) for minute, trip, point in records],
+            self.GTFS["trip_schedules"], self.GTFS, STOPS, visited,
+        ))
+
+    @staticmethod
+    def north(km: float, metres: float) -> tuple[float, float]:
+        """Point à `metres` au nord du parcours, au kilomètre `km`."""
+        return (along(km)[0] + metres / 111_195, along(km)[1])
+
+    def test_a_gap_shorter_than_half_the_missing_trip_is_a_turn(self):
+        # Quitté à s2 (8:10), repris à s2 à 8:25 : aller au terminus s4 et revenir à s2
+        # prenait 40 min prévues (20 + 20), le trou de 15 min en représente moins de la moitié.
+        self.assertEqual(self.turns((10, "aller", along(1.0)), (25, "retour", along(1.0))),
+                         [("aller", "retour", along(1.0), along(1.0))])
+        # 25 min : plus de la moitié, le bus a pu aller au terminus sans être relevé.
+        self.assertEqual(self.turns((10, "aller", along(1.0)), (35, "retour", along(1.0))), [])
+
+    def test_a_short_missing_trip_is_not_enough(self):
+        # Quitté à 600 m du terminus (cas des boucles de la 143 et de la 140) : 2 × 6 min de
+        # trajet manquant, sous les 15 min, même avec un trou de 3 min.
+        self.assertEqual(self.turns((26, "aller", along(2.4)), (29, "retour", along(2.4))), [])
+
+    def test_the_turn_is_placed_at_the_most_advanced_record(self):
+        # Rame T4 893 le 15/12 : vue à Lénine, reprise 26 min plus tard à Part-Dieu en sens
+        # inverse ; elle a continué sur la course quittée avant de tourner.
+        self.assertEqual(self.turns((5, "aller", along(0.5)), (20, "retour", along(1.5))),
+                         [("aller", "retour", along(1.5), along(1.5))])
+
+    def test_a_vehicle_parked_off_the_route_left_its_trip_where_it_resumed(self):
+        # Bus 2704 : dernier relevé de la course quittée à 590 m du parcours.
+        self.assertEqual(self.turns((10, "aller", self.north(1.0, 590)), (25, "retour", along(1.0))),
+                         [("aller", "retour", along(1.0), along(1.0))])
+        # Au dépôt, à 4 km (106 le 15/12) : rien.
+        self.assertEqual(self.turns((10, "aller", self.north(1.0, 4000)), (25, "retour", along(1.0))), [])
+        # Point de reprise hors du parcours : rien.
+        self.assertEqual(self.turns((10, "aller", along(1.0)), (25, "retour", self.north(1.0, 300))), [])
+
+    def test_a_trip_seen_at_its_ends_by_another_vehicle_is_not_a_turn(self):
+        # Erreur d'étiquette : un autre véhicule a fait la course quittée jusqu'au terminus,
+        # ou est parti du premier arrêt de la suivante.
+        records = ((10, "aller", along(1.0)), (25, "retour", along(1.0)))
+        self.assertEqual(self.turns(*records, visited=({"aller"}, set())), [])
+        self.assertEqual(self.turns(*records, visited=(set(), {"retour"})), [])
+
+    def test_turns_are_read_from_the_vehicle_positions(self):
+        def tracks(records):
+            with tempfile.TemporaryDirectory() as temp_dir:
+                directory = Path(temp_dir)
+                for minute, trip, vehicle, (lat, lon) in records:
+                    moment = at(minute) - timedelta(hours=1)  # heure de Paris = UTC + 1
+                    name = f"{moment:%Y%m%dT%H%M%S}.{vehicle}Z.vm.json.xz"
+                    body = document(activity(trip, f"{moment:%Y-%m-%dT%H:%M:%S}Z", lat, lon, vehicle=vehicle))
+                    (directory / name).write_bytes(lzma.compress(json.dumps(body).encode()))
+                return load_vehicle_tracks(directory, DAY, self.GTFS)
+
+        records = [
+            (0, "aller", "2704", along(0.0)), (5, "aller", "2704", along(0.5)),
+            (10, "aller", "2704", along(1.0)),
+            (25, "retour", "2704", along(1.0)), (26, "retour", "2704", along(0.9)),
+        ]
+        self.assertEqual(tracks(records).turns,
+                         {"aller": {"end": along(1.0)}, "retour": {"start": along(1.0)}})
+        # Un autre véhicule publié au départ de « retour » : erreur d'étiquette.
+        self.assertEqual(tracks(records + [(36, "retour", "2522", along(3.0))]).turns, {})
+
+
 # Arrêts d'une ligne en boucle (GpsFallbackTests) : n2, 1 km au nord de s2.
 LOOP_POINTS = {**STOPS, "n2": (45.76 + 1000 / 111_195, along(1.0)[1])}
 

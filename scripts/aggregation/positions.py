@@ -503,6 +503,20 @@ RELAY_WINDOW = timedelta(minutes=30)
 TURN_MAX_GAP = timedelta(minutes=2)
 TURN_MAX_SHIFT_M = 300
 TURN_MIN_DISTANCE_M = 500
+# Demi-tour pendant un trou de relevés (constat du 17/12/2026, bus 2704 de la 115 le 16/12 :
+# garé 40 min à l'écart, 17 min sans relevé, puis repris à Gare d'Oullins sous la course
+# retour, alors qu'aller au terminus et revenir prenait 55 min prévues). Le trajet prévu
+# manquant (du dernier relevé au terminus de la course quittée, puis du premier arrêt de la
+# suivante au premier relevé) dure au moins TURN_MIN_MISSING et le trou en représente au plus
+# TURN_MAX_GAP_RATIO : le véhicule n'a pas pu faire la boucle. En deçà de 15 min (boucles de
+# terminus de la 143 ou de la 140, 4 à 9 min), l'horaire prévu ne suffit pas à l'exclure.
+# Point de reprise sur le parcours des deux courses (`GPS_OFF_ROUTE_M`), dernier relevé de la
+# course quittée à TURN_MAX_PARKED_M au plus (garé à l'écart ; un véhicule au dépôt, à 4 km,
+# est écarté) ; aucun véhicule vu au terminus de la course quittée ni au départ de la suivante
+# (erreur d'étiquette).
+TURN_MIN_MISSING = timedelta(minutes=15)
+TURN_MAX_GAP_RATIO = 0.5
+TURN_MAX_PARKED_M = 1000
 
 
 class VehicleTracks(dict):
@@ -517,20 +531,80 @@ class VehicleTracks(dict):
         self.turns: dict[str, dict[str, Point]] = {}
 
 
+def _route_position(point: Point, stop_points: list[Point | None]) -> tuple[float, int, float] | None:
+    """(distance au parcours, rang du segment, fraction) sur le segment le plus proche ; None si
+    aucun segment n'a ses deux arrêts géolocalisés."""
+    best = None
+    for index, (a, b) in enumerate(zip(stop_points, stop_points[1:])):
+        if a is None or b is None:
+            continue
+        distance, fraction = _project(point, a, b)
+        if best is None or distance < best[0]:
+            best = (distance, index, fraction)
+    return best
+
+
+def _gap_turn(
+    left: str, right: str, gap: float, p0: Point, p1: Point, gtfs: dict, schedules: dict,
+    coordinates: dict[str, Point],
+) -> tuple[Point, Point] | None:
+    """Demi-tour pendant un trou de relevés (`TURN_MIN_MISSING`) : (point de fin de la course
+    quittée, point de reprise de la suivante), ou None.
+
+    Le premier relevé de la course suivante est sur le parcours des deux courses ; le dernier
+    de la course quittée peut s'en écarter de `TURN_MAX_PARKED_M` (bus 2704 garé 40 min à
+    590 m du parcours près de Gare d'Oullins) : la course a alors été quittée au point de
+    reprise.
+
+    Le véhicule a pu continuer sur la course quittée avant de tourner (rame T4 893 le 15/12 :
+    vue à Lénine, reprise 26 min plus tard à Part-Dieu Villette en sens inverse) : la fin est
+    le plus avancé des deux relevés sur la course quittée, la reprise le moins avancé sur la
+    suivante.
+    """
+    ids_a, arrivals_a, _ = trip_stop_schedule(gtfs, schedules[left])
+    ids_b, arrivals_b, _ = trip_stop_schedule(gtfs, schedules[right])
+    points_a = [coordinates.get(stop_id) for stop_id in ids_a]
+    points_b = [coordinates.get(stop_id) for stop_id in ids_b]
+    on_a = [_route_position(point, points_a) for point in (p0, p1)]
+    on_b = [_route_position(point, points_b) for point in (p0, p1)]
+    if any(found is None for found in on_a + on_b):
+        return None
+    if on_a[1][0] > GPS_OFF_ROUTE_M or on_b[1][0] > GPS_OFF_ROUTE_M or on_a[0][0] > TURN_MAX_PARKED_M:
+        return None
+
+    def scheduled(arrivals, found) -> float:
+        _, index, fraction = found
+        return arrivals[index] + fraction * (arrivals[index + 1] - arrivals[index])
+
+    missing = (arrivals_a[-1] - scheduled(arrivals_a, on_a[0])) + (scheduled(arrivals_b, on_b[1]) - arrivals_b[0])
+    if missing < TURN_MIN_MISSING.total_seconds() or gap > TURN_MAX_GAP_RATIO * missing:
+        return None
+    if on_a[0][0] > GPS_OFF_ROUTE_M or on_b[0][0] > GPS_OFF_ROUTE_M:
+        return p1, p1  # garé hors du parcours : la course a été quittée là où il l'a reprise
+    end = p1 if (on_a[1][1], on_a[1][2]) > (on_a[0][1], on_a[0][2]) else p0
+    start = p0 if (on_b[0][1], on_b[0][2]) < (on_b[1][1], on_b[1][2]) else p1
+    return end, start
+
+
 def detect_turns(
     records: list[tuple[float, str, Point]], schedules: dict, gtfs: dict, coordinates: dict[str, Point],
+    visited: tuple[set[str], set[str]] = (set(), set()),
 ) -> Iterator[tuple[str, str, Point, Point]]:
-    """Retournements d'un véhicule : (course quittée, course suivante, dernier point, premier point).
+    """Retournements d'un véhicule : (course quittée, course suivante, point de fin, point de reprise).
 
     `records` : relevés du véhicule (t en secondes, course, position), dans l'ordre chronologique.
+    `visited` : (courses dont un véhicule a atteint le terminus, courses dont un véhicule a
+    été vu au premier arrêt), tous véhicules confondus (`load_vehicle_tracks`) ; ces courses
+    ne font pas de demi-tour pendant un trou de relevés (`_gap_turn`).
 
     Une course dont le véhicule est entré dans le rayon du terminus n'a pas fait demi-tour :
     le flux garde parfois l'ancienne course pendant que le bus repart en sens inverse, et ne
     change d'étiquette que loin du terminus (constat du 11/12/2026 : 22 faux trajets modifiés
-    sur 148 le 10/12, dont la C14 `…00401025`, 41 relevés sous la course après Jean Macé).
+    sur 148 le 10/12, dont la C14 `…00401025`, 41 relevés sous la même course après Jean Macé).
     """
     reached: set[str] = set()  # courses dont ce véhicule a atteint le terminus
     termini: dict[str, Point | None] = {}
+    reached_any, started_any = visited
     for (t0, left, p0), (t1, right, p1) in zip(records, records[1:]):
         if left not in termini:
             detailed = gtfs.get("trip_stop_times", {}).get(left)
@@ -538,19 +612,53 @@ def detect_turns(
         terminus = termini[left]
         if terminus and distance_m(terminus, p0) <= TERMINUS_RADIUS_M:
             reached.add(left)
-        if left == right or t1 - t0 > TURN_MAX_GAP.total_seconds() or left in reached:
+        if left == right or left in reached:
             continue
         a, b = schedules[left], schedules[right]
         if a.get("route_id") != b.get("route_id") or a.get("direction_id") == b.get("direction_id"):
             continue
         start = coordinates.get(trip_stop_schedule(gtfs, b)[0][0])
-        if (
+        if not (
             terminus and start
-            and distance_m(p0, p1) <= TURN_MAX_SHIFT_M
             and distance_m(terminus, p0) > TURN_MIN_DISTANCE_M
             and distance_m(start, p1) > TURN_MIN_DISTANCE_M
         ):
+            continue
+        if t1 - t0 <= TURN_MAX_GAP.total_seconds() and distance_m(p0, p1) <= TURN_MAX_SHIFT_M:
             yield left, right, p0, p1
+        elif left not in reached_any and right not in started_any and (
+            found := _gap_turn(left, right, t1 - t0, p0, p1, gtfs, schedules, coordinates)
+        ):
+            end, resumed = found
+            if distance_m(terminus, end) > TURN_MIN_DISTANCE_M and distance_m(start, resumed) > TURN_MIN_DISTANCE_M:
+                yield left, right, end, resumed
+
+
+def _visited_endpoints(
+    vehicle_points: dict[str, array], vehicle_trips: dict[str, list[str]], schedules: dict, gtfs: dict,
+    coordinates: dict[str, Point],
+) -> tuple[set[str], set[str]]:
+    """(courses dont un véhicule est entré dans le rayon du terminus, courses dont un véhicule
+    a été vu dans le rayon de départ), tous véhicules confondus (voir `detect_turns`)."""
+    ends: dict[str, tuple[Point | None, Point | None]] = {}
+    reached: set[str] = set()
+    started: set[str] = set()
+    for vehicle, trips in vehicle_trips.items():
+        points = vehicle_points[vehicle]
+        for index, trip_id in enumerate(trips):
+            if trip_id not in ends:
+                detailed = gtfs.get("trip_stop_times", {}).get(trip_id)
+                schedule = schedules[trip_id]
+                first_id = detailed[0][0] if detailed else schedule.get("first_stop_id")
+                last_id = detailed[0][-1] if detailed else schedule.get("last_stop_id")
+                ends[trip_id] = (coordinates.get(first_id), coordinates.get(last_id))
+            first, last = ends[trip_id]
+            point = (points[3 * index + 1], points[3 * index + 2])
+            if trip_id not in started and first and distance_m(first, point) <= DEPARTURE_RADIUS_M:
+                started.add(trip_id)
+            if trip_id not in reached and last and distance_m(last, point) <= TERMINUS_RADIUS_M:
+                reached.add(trip_id)
+    return reached, started
 
 
 def load_vehicle_tracks(directory: Path, service_date: date, gtfs: dict) -> VehicleTracks:
@@ -611,10 +719,11 @@ def load_vehicle_tracks(directory: Path, service_date: date, gtfs: dict) -> Vehi
         for vehicle, trips in vehicle_trips.items()
     }
     coordinates = stop_coordinates(gtfs)
+    visited = _visited_endpoints(vehicle_points, vehicle_trips, schedules, gtfs, coordinates)
     for vehicle, indices in ordered.items():
         points, trips = vehicle_points[vehicle], vehicle_trips[vehicle]
         records = [(points[3 * i], trips[i], (points[3 * i + 1], points[3 * i + 2])) for i in indices]
-        for left, right, p0, p1 in detect_turns(records, schedules, gtfs, coordinates):
+        for left, right, p0, p1 in detect_turns(records, schedules, gtfs, coordinates, visited):
             if left in tracks:
                 tracks.turns.setdefault(left, {})["end"] = p0
             if right in tracks:
