@@ -12,6 +12,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Site
 
+- **Changement de ligne** : titre de l’onglet et résumé de la ligne mis à jour sans recharger la page.
 - **Vue d’une course** : premier tronçon d’un départ en cours de route laissé gris, comme celui d’un départ au premier arrêt.
 - **Vue d’une course** : la barre de défilement de la liste des arrêts ne masque plus la fin de la colonne « Écart ».
 - **◉** : « Donnée issue des relevés GPS du véhicule » au survol, partout où il apparaît.

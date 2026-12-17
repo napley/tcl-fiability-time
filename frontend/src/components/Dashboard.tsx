@@ -23,6 +23,7 @@ import {
   minPeriodStart,
   parseCompareOffset,
 } from '@/lib/period';
+import { SITE_NAME, lineTitle } from '@/lib/seo';
 import type { HourlyStat, LineOption, RemovedLineDay } from '@/types';
 
 const LEGEND_ORDER: DelayStatus[] = ['bleu', 'vert', 'orange', 'rouge', 'indisponible'];
@@ -168,6 +169,9 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
   const closeDayPanel = useCallback(() => setDayPanel(null), []);
   // Lien vers une course, lu une fois au chargement : ouvert dès que la ligne est choisie.
   const [linkedTrip, setLinkedTrip] = useState<ReturnType<typeof getLinkedTrip>>(null);
+  // Résumé de la ligne : rendu par le serveur pour la ligne de l'URL, rechargé par
+  // /api/lines/summary quand on change de ligne (phrases vides : pas assez de données).
+  const [lineSummary, setLineSummary] = useState<InitialLineSummary | null>(initialSummary);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -241,6 +245,30 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
       compare: compareOffset ? String(compareOffset) : '',
     });
   }, [filtersInitialized, selectedLine, selectedDirection, dateFrom, dateTo, compareOffset]);
+
+  // Titre de l'onglet : celui que le serveur donne à la page de la ligne (lib/seo.ts).
+  useEffect(() => {
+    if (filtersInitialized) {
+      document.title = selectedLine ? lineTitle(selectedLine) : SITE_NAME;
+    }
+  }, [filtersInitialized, selectedLine]);
+
+  useEffect(() => {
+    if (!filtersInitialized || !selectedLine || lineSummary?.lineId === selectedLine) {
+      return;
+    }
+    const controller = new AbortController();
+    fetch(`/api/lines/summary?${new URLSearchParams({ line: selectedLine })}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = await response.json() as InitialLineSummary;
+        if (data.lineId === selectedLine) setLineSummary(data);
+      })
+      .catch(() => {
+        // Résumé facultatif : la grille s'affiche sans lui.
+      });
+    return () => controller.abort();
+  }, [filtersInitialized, selectedLine, lineSummary]);
 
   useEffect(() => {
     if (!selectedLine) {
@@ -408,10 +436,11 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
 
   return (
     <section className="dashboard-card" aria-label="Statistiques horaires">
-      {initialSummary && (!filtersInitialized || selectedLine === initialSummary.lineId) && (
+      {lineSummary && lineSummary.sentences.length > 0
+        && (!filtersInitialized || selectedLine === lineSummary.lineId) && (
         <div className="line-summary">
-          <h2>Ligne {initialSummary.lineId}</h2>
-          {initialSummary.sentences.map((sentence) => <p key={sentence}>{sentence}</p>)}
+          <h2>Ligne {lineSummary.lineId}</h2>
+          {lineSummary.sentences.map((sentence) => <p key={sentence}>{sentence}</p>)}
         </div>
       )}
       <div className="toolbar">
