@@ -14,7 +14,7 @@ DIAGNOSE_ARGS ?=
 COMPARE_ARGS ?=
 DIAGNOSE_SHAPES_ARGS ?=
 
-.PHONY: help install update update-here install-units collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives planned-offer gtfs-list gtfs-refresh gtfs-add diagnose compare-positions shapes-archive diagnose-shapes test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-test frontend-build frontend-check check compose-check compose-config up site-info down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
+.PHONY: help install update update-here install-units collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives planned-offer gtfs-list gtfs-refresh gtfs-add gtfs-prune diagnose compare-positions shapes-archive diagnose-shapes test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-test frontend-build frontend-check check compose-check compose-config up site-info down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
 
 help:
 	@printf '%s\n' \
@@ -36,6 +36,7 @@ help:
 	  '  planned-offer       Planned trips vs the GTFS of a week before (PLANNED_OFFER_ARGS="--service-date-from … --service-date-to …")' \
 	  '  gtfs-refresh        Download the published GTFS and archive it if it changed (.env or /etc/tcl-collect/credentials)' \
 	  '  gtfs-add            Archive a past GTFS (GTFS_FILE=path.zip GTFS_FIRST_SEEN=YYYY-MM-DD)' \
+	  '  gtfs-prune          Shrink replaced GTFS versions to the days they serve (dry run; GTFS_PRUNE_ARGS="--apply")' \
 	  '  diagnose            Check feed hypotheses at trip endpoints (default: yesterday UTC; DIAGNOSE_ARGS="--date-from YYYY-MM-DD ...")' \
 	  '  compare-positions   Compare E estimates with passages dated by vehicle positions (default: yesterday; COMPARE_ARGS="--lines T1,115 ...")' \
 	  '  shapes-archive      Archive Grand Lyon WFS line shapes when they change' \
@@ -169,6 +170,11 @@ gtfs-refresh:
 
 gtfs-add:
 	$(PYTHON) scripts/gtfs_versions.py add "$(GTFS_FILE)" --first-seen "$(GTFS_FIRST_SEEN)"
+
+# Versions remplacées réduites aux jours qu'elles servent (ROADMAP, étape 13) ; simulation
+# par défaut, GTFS_PRUNE_ARGS="--apply" pour remplacer les archives (sous tcl).
+gtfs-prune:
+	$(PYTHON) scripts/gtfs_prune.py $(GTFS_PRUNE_ARGS)
 
 test:
 	$(PYTHON) -m unittest discover -v
