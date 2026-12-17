@@ -1,6 +1,7 @@
 'use client';
 
 import { delayStatus, STATUS_COLORS } from '@/lib/delays';
+import { formatCompactDelta } from '@/lib/journeys';
 import type { StopDrift } from '@/lib/tripStops';
 import type { TripStop } from '@/types';
 
@@ -24,7 +25,9 @@ interface DelayCurveProps {
  * abscisse, retard en ordonnée, ligne de référence à 0 ; chaque tronçon prend la couleur de
  * sa dérive (une pente montante : du temps perdu). Cachée aux lecteurs d'écran : la liste des
  * arrêts en est l'alternative textuelle. SVG étiré à la largeur du panneau ; traits et points
- * gardent leur épaisseur (`vector-effect`).
+ * gardent leur épaisseur (`vector-effect`). Repères du retard le plus fort et le plus faible :
+ * trait pointillé à leur hauteur et valeur dans la marge de gauche, en HTML pour ne pas être
+ * déformée par l'étirement.
  */
 export default function DelayCurve({ stops, drifts, range, highlighted, onSelect }: DelayCurveProps) {
   const known = stops.flatMap((stop, index) => (
@@ -43,76 +46,109 @@ export default function DelayCurve({ stops, drifts, range, highlighted, onSelect
   const step = (WIDTH - 2 * PADDING) / (stops.length - 1);
   const x = (index: number) => PADDING + index * step;
   const y = (delay: number) => PADDING + ((high - delay) / (high - low)) * (HEIGHT - 2 * PADDING);
+  // Extrêmes arrondis à la minute affichée : un seul repère s'ils se confondent.
+  const maxMinutes = Math.round(Math.max(...delays) / 60);
+  const minMinutes = Math.round(Math.min(...delays) / 60);
+  const marks = (maxMinutes === minMinutes ? [maxMinutes] : [maxMinutes, minMinutes]).map((minutes, order) => ({
+    kind: order === 0 ? 'max' : 'min',
+    minutes,
+    top: y(order === 0 ? Math.max(...delays) : Math.min(...delays)),
+  }));
 
   return (
-    <svg
-      className="delay-curve"
-      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-      preserveAspectRatio="none"
-      aria-hidden="true"
-      focusable="false"
-    >
-      {range.first > 0 ? (
-        <rect className="delay-curve-unserved" x={0} y={0} width={x(range.first) - step / 2} height={HEIGHT} />
-      ) : null}
-      {range.last < stops.length - 1 ? (
-        <rect
-          className="delay-curve-unserved"
-          x={x(range.last) + step / 2}
-          y={0}
-          width={WIDTH - x(range.last) - step / 2}
-          height={HEIGHT}
-        />
-      ) : null}
-      <line className="delay-curve-zero" x1={0} x2={WIDTH} y1={y(0)} y2={y(0)} vectorEffect="non-scaling-stroke" />
-      {highlighted !== null ? (
-        <line
-          className="delay-curve-cursor"
-          x1={x(highlighted)}
-          x2={x(highlighted)}
-          y1={0}
-          y2={HEIGHT}
-          vectorEffect="non-scaling-stroke"
-        />
-      ) : null}
-      {known.slice(1).map((point, order) => {
-        const previous = known[order];
-        return (
+    <div className="delay-curve-frame">
+      <div className="delay-curve-scale" aria-hidden="true">
+        {marks.map((mark) => (
+          <span
+            key={mark.kind}
+            className="delay-curve-mark"
+            style={{ top: `${(mark.top / HEIGHT) * 100}%` }}
+            title={mark.kind === 'max' ? 'Retard le plus fort' : 'Retard le plus faible'}
+          >
+            {mark.kind} {formatCompactDelta(mark.minutes * 60)}
+          </span>
+        ))}
+      </div>
+      <svg
+        className="delay-curve"
+        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        focusable="false"
+      >
+        {range.first > 0 ? (
+          <rect className="delay-curve-unserved" x={0} y={0} width={x(range.first) - step / 2} height={HEIGHT} />
+        ) : null}
+        {range.last < stops.length - 1 ? (
+          <rect
+            className="delay-curve-unserved"
+            x={x(range.last) + step / 2}
+            y={0}
+            width={WIDTH - x(range.last) - step / 2}
+            height={HEIGHT}
+          />
+        ) : null}
+        <line className="delay-curve-zero" x1={0} x2={WIDTH} y1={y(0)} y2={y(0)} vectorEffect="non-scaling-stroke" />
+        {marks.map((mark) => (
           <line
-            key={`segment-${point.index}`}
-            className={`delay-curve-segment ${drifts[point.index]?.className ?? 'is-unknown'}`}
-            x1={x(previous.index)}
-            y1={y(previous.delay)}
-            x2={x(point.index)}
-            y2={y(point.delay)}
+            key={`mark-${mark.kind}`}
+            className="delay-curve-extreme"
+            x1={0}
+            x2={WIDTH}
+            y1={mark.top}
+            y2={mark.top}
             vectorEffect="non-scaling-stroke"
           />
-        );
-      })}
-      {known.map((point) => (
-        // Segment de longueur nulle à bouts ronds : un point rond même quand le SVG est étiré.
-        <path
-          key={`point-${point.index}`}
-          className="delay-curve-point"
-          d={`M ${x(point.index)} ${y(point.delay)} h 0`}
-          stroke={STATUS_COLORS[delayStatus(point.delay)]}
-          vectorEffect="non-scaling-stroke"
-        />
-      ))}
-      {stops.map((stop, index) => (
-        <rect
-          key={`target-${stop.position}`}
-          className="delay-curve-target"
-          x={x(index) - step / 2}
-          y={0}
-          width={step}
-          height={HEIGHT}
-          onPointerEnter={(event) => {
-            if (event.pointerType === 'mouse') onSelect(index);
-          }}
-          onClick={() => onSelect(index)}
-        />
-      ))}
-    </svg>
+        ))}
+        {highlighted !== null ? (
+          <line
+            className="delay-curve-cursor"
+            x1={x(highlighted)}
+            x2={x(highlighted)}
+            y1={0}
+            y2={HEIGHT}
+            vectorEffect="non-scaling-stroke"
+          />
+        ) : null}
+        {known.slice(1).map((point, order) => {
+          const previous = known[order];
+          return (
+            <line
+              key={`segment-${point.index}`}
+              className={`delay-curve-segment ${drifts[point.index]?.className ?? 'is-unknown'}`}
+              x1={x(previous.index)}
+              y1={y(previous.delay)}
+              x2={x(point.index)}
+              y2={y(point.delay)}
+              vectorEffect="non-scaling-stroke"
+            />
+          );
+        })}
+        {known.map((point) => (
+          // Segment de longueur nulle à bouts ronds : un point rond même quand le SVG est étiré.
+          <path
+            key={`point-${point.index}`}
+            className="delay-curve-point"
+            d={`M ${x(point.index)} ${y(point.delay)} h 0`}
+            stroke={STATUS_COLORS[delayStatus(point.delay)]}
+            vectorEffect="non-scaling-stroke"
+          />
+        ))}
+        {stops.map((stop, index) => (
+          <rect
+            key={`target-${stop.position}`}
+            className="delay-curve-target"
+            x={x(index) - step / 2}
+            y={0}
+            width={step}
+            height={HEIGHT}
+            onPointerEnter={(event) => {
+              if (event.pointerType === 'mouse') onSelect(index);
+            }}
+            onClick={() => onSelect(index)}
+          />
+        ))}
+      </svg>
+    </div>
   );
 }

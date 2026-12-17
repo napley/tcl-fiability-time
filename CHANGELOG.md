@@ -2,6 +2,13 @@
 
 Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres), **site** (affichage), **collecte** (données relevées) et **données** (constats sur le réseau ou les sources). Une ligne par changement ; le fonctionnement détaillé est dans le [README](README.md). Le serveur et le déploiement n’y figurent pas.
 
+## 17/12/2026
+
+### Site
+
+- **Courbe d’une course** : placée sous le récapitulatif de la course, retard le plus fort et le plus faible indiqués en marge, curseur placé sur l’arrêt survolé dans la liste (README, « Frontend »).
+- **« Lire cette vue »** d’une course : légende en liste avec les couleurs réelles des pastilles et des tronçons.
+
 ## 16/12/2026
 
 ### Calculs

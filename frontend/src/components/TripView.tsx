@@ -362,10 +362,12 @@ interface StopListProps {
   range: { first: number; last: number };
   notes: { start: string | null; end: string | null };
   highlighted: number | null;
+  /** Survol d'un arrêt à la souris : le curseur de la courbe se place sur lui. */
+  onHover: (index: number) => void;
   listRef: RefObject<HTMLOListElement | null>;
 }
 
-function StopList({ stops, source, drifts, segments, range, notes, highlighted, listRef }: StopListProps) {
+function StopList({ stops, source, drifts, segments, range, notes, highlighted, onHover, listRef }: StopListProps) {
   const unservedBefore = range.first;
   const unservedAfter = stops.length - 1 - range.last;
   const isServed = (index: number) => index >= range.first && index <= range.last;
@@ -403,6 +405,9 @@ function StopList({ stops, source, drifts, segments, range, notes, highlighted, 
               className={`trip-stop${served ? '' : ' is-unserved'}${served && !known ? ' is-undated' : ''}`
                 + `${highlighted === index ? ' is-highlighted' : ''}`}
               title={served && drift.biased ? DEPARTURE_SEGMENT_NOTE : undefined}
+              onPointerEnter={(event) => {
+                if (event.pointerType === 'mouse') onHover(index);
+              }}
             >
               {text ? (
                 <>
@@ -446,6 +451,55 @@ function StopList({ stops, source, drifts, segments, range, notes, highlighted, 
         );
       })}
     </ol>
+  );
+}
+
+/** Légende de la vue (« Lire cette vue ») : échantillons aux couleurs réelles, une ligne par signe. */
+function TripLegend() {
+  const drifts: [string, string][] = [
+    ['is-recovered', 'rattrape plus d’une minute'],
+    ['is-steady', '±1 min, dans la précision de la mesure'],
+    ['is-slow', 'perd jusqu’à 3 min'],
+    ['is-bad', 'perd plus de 3 min'],
+    ['is-unknown', 'inconnu'],
+  ];
+  return (
+    <div className="trip-legend">
+      <p className="trip-legend-title">Arrêts</p>
+      <ul>
+        <li>
+          <span className="trip-legend-dots" aria-hidden="true">
+            {(['bleu', 'vert', 'orange', 'rouge'] as const).map((status) => (
+              <span key={status} className="trip-legend-dot" style={{ backgroundColor: STATUS_COLORS[status] }} />
+            ))}
+          </span>
+          Pastille : retard à l’arrêt, mêmes couleurs que la grille
+        </li>
+        <li>
+          <span className="trip-legend-dot is-undated" aria-hidden="true" />
+          Cercle vide et « — » : passage non daté
+        </li>
+        <li>
+          <span className="trip-legend-dot is-unserved" aria-hidden="true" />
+          <span><s>Nom barré</s> : prévu mais non desservi (trajet modifié)</span>
+        </li>
+      </ul>
+      <p className="trip-legend-title">Trait entre deux arrêts : retard pris sur le tronçon</p>
+      <ul>
+        {drifts.map(([className, label]) => (
+          <li key={className}>
+            <span className={`trip-legend-line trip-stop-line ${className}`} aria-hidden="true" />
+            {label}
+          </li>
+        ))}
+      </ul>
+      <p className="trip-legend-title">Courbe</p>
+      <ul className="trip-legend-text">
+        <li>Retard le long de la ligne ; une pente montante signale du temps perdu.</li>
+        <li>« max » et « min » : plus fort et plus faible retard de la course.</li>
+        <li>Touchez la courbe pour aller à l’arrêt ; survolez un arrêt de la liste pour le situer.</li>
+      </ul>
+    </div>
   );
 }
 
@@ -530,17 +584,17 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
         <span className="hour-tooltip-journey-id" title="Identifiant de la course dans le GTFS">
           {journey.vehicle_label}
         </span>
-        {hasStops ? (
-          <DelayCurve
-            stops={stops}
-            drifts={drifts}
-            range={range}
-            highlighted={highlighted}
-            onSelect={showStop}
-          />
-        ) : null}
       </div>
       <TripSummary journey={journey} />
+      {hasStops ? (
+        <DelayCurve
+          stops={stops}
+          drifts={drifts}
+          range={range}
+          highlighted={highlighted}
+          onSelect={showStop}
+        />
+      ) : null}
       {error ? <p className="status-message status-error" role="alert">{error}</p> : null}
       {!error && !data ? <p className="status-message" role="status">Chargement des arrêts…</p> : null}
       {data && !hasStops ? (
@@ -553,14 +607,7 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
           <p className="trip-view-source">{source ? SOURCE_LABELS[source] : null}</p>
           <details className="panel-disclosure">
             <summary>Lire cette vue</summary>
-            <p className="trips-panel-note">
-              Pastille : retard à l’arrêt (mêmes couleurs que la grille) ; cercle vide et « — » :
-              passage non daté. Trait entre deux arrêts : retard pris sur le tronçon depuis le dernier
-              arrêt daté, bleu s’il en rattrape plus d’une minute, vert à ±1 min (dans la précision
-              de la mesure), orange jusqu’à +3 min, rouge au-delà, gris si inconnu. Arrêt barré :
-              prévu mais non desservi (trajet modifié). La courbe montre le retard le long de la
-              ligne : une pente montante signale du temps perdu ; touchez-la pour aller à l’arrêt.
-            </p>
+            <TripLegend />
           </details>
           <StopList
             stops={stops}
@@ -570,6 +617,7 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
             range={range}
             notes={headerOnlyNotes(journey, source, stops, range)}
             highlighted={highlighted}
+            onHover={setHighlighted}
             listRef={listRef}
           />
         </>
