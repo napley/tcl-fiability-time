@@ -156,6 +156,14 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(content.count("--record-task"), 1)
         self.assertNotIn("--record-task", (DEPLOYMENT.parent / "Makefile").read_text(encoding="utf-8"))
 
+    def test_gtfs_versions_are_pruned_after_the_daily_aggregation(self):
+        # Même service que le calcul : jamais pendant le téléchargement d'une version ; un
+        # mois de versions complètes gardé (suppression définitive, ROADMAP étape 13).
+        content = (DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
+        block = re.search(r"(?ms)^    aggregate\)$(.*?)^        ;;$", content).group(1)
+        self.assertLess(block.index("aggregate_tcl_passages.py"), block.index("gtfs_prune.py"))
+        self.assertIn('gtfs_prune.py --apply --min-age-days 30 --gtfs-dir "$TCL_DATA_DIR/gtfs"', block)
+
     def test_timers_start_existing_services(self):
         for name in TIMERS:
             with self.subTest(name):

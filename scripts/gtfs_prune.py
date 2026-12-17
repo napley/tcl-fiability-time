@@ -25,7 +25,10 @@ leurs horaires sont comparés jour par jour entre l'original et la version rédu
 
 Usage :
     python3 scripts/gtfs_prune.py [--gtfs-dir data/gtfs]           # simulation
-    python3 scripts/gtfs_prune.py --apply [--gtfs-dir data/gtfs]
+    python3 scripts/gtfs_prune.py --apply [--min-age-days 30] [--gtfs-dir data/gtfs]
+
+Service quotidien : après le calcul du matin (`deployment/run.sh aggregate`), avec un mois
+de marge (versions complètes gardées 30 jours après leur dernière date utile).
 """
 
 import argparse
@@ -160,10 +163,14 @@ def write_pruned(source_path: Path, destination: Path, days: set[date]) -> tuple
     return len(kept), total
 
 
-def prune_plan(versions: list[GtfsVersion], today: date) -> list[dict]:
-    """Versions à réduire, avec leurs jours gardés ; la plus récente n'est jamais réduite."""
+def prune_plan(versions: list[GtfsVersion], today: date, min_age_days: int = MIN_AGE_DAYS) -> list[dict]:
+    """Versions à réduire, avec leurs jours gardés ; la plus récente n'est jamais réduite.
+
+    `min_age_days` : âge minimal de la dernière date servie ou de référence (au moins
+    `MIN_AGE_DAYS`) ; le service quotidien garde ainsi un mois de versions complètes.
+    """
     plan = []
-    limit = today - timedelta(days=MIN_AGE_DAYS)
+    limit = today - timedelta(days=max(min_age_days, MIN_AGE_DAYS))
     for version in versions[:-1]:
         metadata = json.loads(version.path.with_suffix(".json").read_text(encoding="utf-8"))
         if metadata.get("pruned"):
@@ -227,13 +234,15 @@ def main() -> int:
     parser.add_argument("--apply", action="store_true", help="Remplace les archives (sinon simulation)")
     parser.add_argument("--gtfs-dir", type=Path, default=None,
                         help="Dossier du GTFS (défaut : TCL_DATA_DIR/gtfs, sinon data/gtfs)")
+    parser.add_argument("--min-age-days", type=int, default=MIN_AGE_DAYS,
+                        help=f"Âge minimal des dernières dates servies ou de référence (défaut et minimum : {MIN_AGE_DAYS})")
     parser.add_argument("--today", type=date.fromisoformat, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
     load_env_files()
     directory = args.gtfs_dir or gtfs_dir()
     today = args.today or datetime.now().date()
     versions = list_versions(directory, migrate_current=False)
-    plan = prune_plan(versions, today)
+    plan = prune_plan(versions, today, args.min_age_days)
     if not plan:
         print("Aucune version à réduire.")
         return 0

@@ -38,12 +38,16 @@ case "$service" in
     aggregate)
         # Chaque date de service close non encore importée (rattrapage inclus).
         # Fichiers temporaires dans CACHE_DIRECTORY (CacheDirectory= de l'unité).
-        exec "$PYTHON" -u scripts/aggregate_tcl_passages.py --daily-import --catch-up \
+        "$PYTHON" -u scripts/aggregate_tcl_passages.py --daily-import --catch-up \
             --output-dir "${CACHE_DIRECTORY:-$PROJECT_DIR/data}" \
             --input-dir "$TCL_DATA_DIR" --gtfs-dir "$TCL_DATA_DIR/gtfs" \
             --state-file "$TCL_DATA_DIR/daily_pipeline_state.json" \
             --vehicles-dir "$TCL_VEHICLES_DIR" \
             --record-task aggregate
+        # Puis réduction des versions du GTFS remplacées (ROADMAP, étape 13), dans le même
+        # service : jamais pendant le téléchargement d'une version. Suppression définitive :
+        # versions complètes gardées 30 jours après leur dernière date utile.
+        exec "$PYTHON" -u scripts/gtfs_prune.py --apply --min-age-days 30 --gtfs-dir "$TCL_DATA_DIR/gtfs"
         ;;
     pipeline)
         # Recalcul demandé par make pipeline-background (arguments validés par le script).

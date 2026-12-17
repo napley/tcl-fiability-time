@@ -83,6 +83,13 @@ class GtfsPruneTests(unittest.TestCase):
         # Le 14/12 : dates de référence de la première passées depuis 2 jours, pas celles de la deuxième.
         self.assertEqual([item["version"] for item in prune_plan(versions, date(2026, 12, 14))], versions[:1])
         self.assertEqual([item["version"] for item in prune_plan(versions, date(2026, 12, 16))], versions[:2])
+        # Marge du service quotidien : rien avant 30 jours après la dernière date utile.
+        self.assertEqual(prune_plan(versions, date(2026, 12, 16), min_age_days=30), [])
+        self.assertEqual([item["version"] for item in prune_plan(versions, date(2027, 1, 11), min_age_days=30)],
+                         versions[:1])
+        # Une marge plus courte que 2 jours n'est pas acceptée.
+        self.assertEqual([item["version"] for item in prune_plan(versions, date(2026, 12, 14), min_age_days=0)],
+                         versions[:1])
         # Jamais la plus récente, même longtemps après.
         self.assertEqual([item["version"] for item in prune_plan(versions, date(2027, 6, 1))], versions[:2])
 
