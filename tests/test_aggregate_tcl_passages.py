@@ -2070,6 +2070,82 @@ class SnapshotArchiveTests(unittest.TestCase):
             # Référentiel des arrêts : une fois par version du GTFS chargée (V3).
             self.assertEqual(import_stops.call_count, 2)
 
+    def test_daily_main_keeps_one_past_gtfs_version_in_memory_at_a_time(self):
+        # Une version occupe environ 285 Mo : un recalcul de 17 jours chargeait 17 versions
+        # avant de commencer (constat du 17/12/2026). Chacune se charge au moment de son
+        # groupe de dates, la précédente est libérée.
+        import gc
+        import weakref
+        from tests.test_gtfs_versions import write_gtfs
+        from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, register_version
+
+        class LoadedGtfs(dict):  # un dict ordinaire n'accepte pas de référence faible
+            pass
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            data_dir, gtfs_dir = root / "data", root / "gtfs"
+            data_dir.mkdir()
+            gtfs_dir.mkdir()
+            november, _ = register_version(
+                gtfs_dir, write_gtfs(root / "nov.zip", "20261101", "20261130"), date(2026, 11, 1)
+            )
+            december, _ = register_version(
+                gtfs_dir, write_gtfs(root / "dec.zip", "20261201", "20261231"), date(2026, 11, 28)
+            )
+            january, _ = register_version(
+                gtfs_dir, write_gtfs(root / "jan.zip", "20270101", "20270131"), date(2026, 12, 28)
+            )
+            (gtfs_dir / CURRENT_GTFS_FILENAME).write_bytes(january.path.read_bytes())
+            for day, capture in (("2026-11-20", "20261120T070000.000000Z"),
+                                 ("2026-12-02", "20261202T070000.000000Z")):
+                content = json.dumps({"values": [{
+                    "ligne": "31", "direction": "Vieux Lyon", "coursetheorique": "trip-1",
+                    "id": "stop-1", "heurepassage": f"{day} 08:00:00", "delaipassage": "0 min",
+                }]}).encode("utf-8")
+                with tarfile.open(data_dir / f"{day}.tar.gz", "w:gz") as archive:
+                    member = tarfile.TarInfo(f"{capture}.json")
+                    member.size = len(content)
+                    archive.addfile(member, io.BytesIO(content))
+
+            loaded: list[weakref.ref] = []
+            previous_alive: list[bool] = []
+
+            def load_version(path):
+                gc.collect()
+                previous_alive.extend(reference() is not None for reference in loaded)
+                version = LoadedGtfs(self._daily_gtfs())
+                loaded.append(weakref.ref(version))
+                return version
+
+            argv_patch, env_patch, gtfs_patch, alerts_patch, config_patch, import_patch = (
+                self._daily_main_patches()
+            )
+            with (
+                argv_patch, env_patch, gtfs_patch, alerts_patch, config_patch, import_patch,
+                patch("scripts.import_to_db.import_collection_gaps"),
+                patch("scripts.aggregate_tcl_passages.load_gtfs_file", side_effect=load_version) as loader,
+                patch("scripts.import_to_db.import_planned_offer"),
+                patch("scripts.import_to_db.record_service_date_imports"),
+                patch("scripts.import_to_db.import_stops") as import_stops,
+            ):
+                sys.argv = [
+                    "aggregate_tcl_passages.py",
+                    "--input-dir", str(data_dir),
+                    "--output", str(root / "daily.json"),
+                    "--daily-import",
+                    "--gtfs-dir", str(gtfs_dir),
+                ]
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    result = main()
+
+            self.assertEqual(result, 0, output.getvalue())
+            self.assertEqual([call.args[0] for call in loader.call_args_list], [november.path, december.path])
+            # Novembre libéré avant le chargement de décembre.
+            self.assertEqual(previous_alive, [False])
+            self.assertEqual(import_stops.call_count, 2)
+
     def test_daily_main_uses_alerts_archived_by_the_collection(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

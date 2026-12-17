@@ -265,13 +265,20 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
     }
     imported_service_dates = []
     # Verrou partagé : l'archivage quotidien de la collecte attend la fin de la lecture.
-    stops_stored: set[int] = set()  # versions du GTFS dont les arrêts sont enregistrés
+    stops_stored: set[str] = set()  # versions du GTFS dont les arrêts sont enregistrés
     with snapshot_directory_lock(args.input_dir, exclusive=False):
-        for group_gtfs, group_from, group_to in groups:
+        for load_group_gtfs, group_key, group_path, group_from, group_to in groups:
             if group_from or group_to:
                 print(f"\n── Dates de service {group_from or 'début'} → {group_to or 'fin'}")
-            if id(group_gtfs) not in stops_stored:
-                stops_stored.add(id(group_gtfs))
+            # Une seule version en mémoire à la fois (en plus de la courante) : la précédente
+            # n'est plus référencée quand celle-ci se charge.
+            group_gtfs = vehicle_tracks_for = None
+            group_gtfs = load_group_gtfs()
+            if not group_gtfs:
+                print(f"❌ Version GTFS illisible : {group_path}", file=sys.stderr)
+                return 1
+            if group_key not in stops_stored:
+                stops_stored.add(group_key)
                 _store_stops(group_gtfs)
             capture_date_from, capture_date_to = capture_window_for_service_dates(
                 group_from, group_to
@@ -493,13 +500,14 @@ def _store_stops(gtfs: dict) -> None:
 def _plan_gtfs_groups(args, current_gtfs, requested_from, requested_to):
     """Découpe les dates de service à traiter par version du GTFS en vigueur.
 
-    Renvoie ([(gtfs, date_début, date_fin)], dates_sans_gtfs), ou (None, []) en cas d'erreur.
+    Renvoie ([(chargement, empreinte, chemin, date_début, date_fin)], dates_sans_gtfs), ou
+    (None, []) en cas d'erreur ; `chargement()` lit la version quand son groupe est traité.
     Sans historique de versions, ou si une seule version sert toutes les dates,
     le traitement se fait en une passe avec les filtres demandés.
     """
     versions = list_versions(args.gtfs_dir)
     if not versions:
-        return [(current_gtfs, requested_from, requested_to)], []
+        return [(lambda: current_gtfs, "courant", "GTFS courant", requested_from, requested_to)], []
 
     if requested_from and requested_to:
         candidate_dates = [
@@ -525,29 +533,26 @@ def _plan_gtfs_groups(args, current_gtfs, requested_from, requested_to):
 
     current_path = args.gtfs_dir / CURRENT_GTFS_FILENAME
     current_sha = file_sha256(current_path) if current_path.is_file() else None
-    loaded = {}
 
-    def gtfs_for(version):
-        if version.sha256 == current_sha:
-            return current_gtfs
-        if version.sha256 not in loaded:
+    def group_for(version, date_from, date_to):
+        # Chargée au moment de traiter le groupe, libérée après : une version occupe environ
+        # 285 Mo, et un recalcul de 17 jours en chargeait 17 d'un coup (constat du 17/12/2026).
+        def load():
+            if version.sha256 == current_sha:
+                return current_gtfs
             print(f"Chargement de la version GTFS {version.label()}")
-            loaded[version.sha256] = load_gtfs_file(version.path)
-        return loaded[version.sha256]
+            return load_gtfs_file(version.path)
+        return (load, version.sha256, str(version.path), date_from, date_to)
 
     if len(plan) == 1 and not uncovered:
         version = plan[0][0]
         print(f"GTFS utilisé : {version.label()}")
-        return [(gtfs_for(version), requested_from, requested_to)], []
+        return [group_for(version, requested_from, requested_to)], []
 
     groups = []
     for version, dates in plan:
         print(f"GTFS {version.label()} pour {dates[0]} → {dates[-1]}")
-        version_gtfs = gtfs_for(version)
-        if not version_gtfs:
-            print(f"❌ Version GTFS illisible : {version.path}", file=sys.stderr)
-            return None, []
-        groups.append((version_gtfs, dates[0], dates[-1]))
+        groups.append(group_for(version, dates[0], dates[-1]))
     return groups, uncovered
 
 
