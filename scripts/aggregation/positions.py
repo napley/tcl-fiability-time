@@ -862,13 +862,13 @@ def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: dat
                 result["gps_fallback"] = fallback
         # Retards à chaque arrêt (V3) : passages interpolés hors extrémités, rien hors de la
         # partie desservie ; aux extrémités desservies, les mesures de la fiche (départ au
-        # premier arrêt prévu, arrivée directe ou par relais au dernier arrêt desservi).
+        # premier arrêt desservi, arrivée directe ou par relais au dernier ; départ en cours de
+        # route : C13 du 16/12/2026, partie de Cuire, son départ manquait à la liste).
         stop_delays = [
             delay if first <= rank <= last else None
             for rank, delay in enumerate(measured_stop_delays(points, stops, coordinates, calendar_day))
         ]
-        if first == 0:
-            stop_delays[0] = result["start_delay_sec"]
+        stop_delays[first] = result["start_delay_sec"]
         stop_delays[last] = result["end_delay_sec"]
         result["stop_delays"] = stop_delays
         if (

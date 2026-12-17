@@ -455,7 +455,8 @@ class RouteModificationTests(unittest.TestCase):
             "start_delay_sec": 30, "end_delay_sec": -30, "rejected": [], "relayed": False,
             "served_start_stop_id": "s2", "served_end_stop_id": None,
             "served_start_offset_sec": 240, "served_end_lead_sec": 0, "served_duration_sec": 120,
-            "stop_delays": [None, None, None, -30],  # rien avant le premier arrêt desservi (V3)
+            # Rien avant le premier arrêt desservi, départ mesuré à celui-ci (V3).
+            "stop_delays": [None, None, 30, -30],
         })
         self.assertEqual(counts["trajets_modifies"], 2)
 

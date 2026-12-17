@@ -73,14 +73,18 @@ export interface StopDrift {
   biased: boolean;
 }
 
-/** Dérive affichée à chaque arrêt (classe, texte, tronçon de départ biaisé d'une course `mesure`). */
-export function stopDrifts(stops: TripStop[], source: TripStopsSource): StopDrift[] {
+/**
+ * Dérive affichée à chaque arrêt (classe, texte, tronçon de départ biaisé d'une course `mesure`).
+ * `departureIndex` : rang du premier arrêt desservi (`servedRange`), où le départ est mesuré
+ * (0, sauf départ en cours de route d'un trajet modifié).
+ */
+export function stopDrifts(stops: TripStop[], source: TripStopsSource, departureIndex = 0): StopDrift[] {
   let previousKnown: number | null = null;
   return stops.map((stop, index) => {
     const from = stop.drift_sec === null ? null : previousKnown;
     if (stop.delay_sec !== null) previousKnown = index;
-    // En `mesure`, un retard au rang 0 est toujours le départ mesuré (rayon de 250 m).
-    const biased = source === 'mesure' && from === 0;
+    // En `mesure`, le retard au premier arrêt desservi est toujours le départ mesuré (rayon de 250 m).
+    const biased = source === 'mesure' && from === departureIndex;
     return {
       from,
       biased,

@@ -101,6 +101,13 @@ test('course mesurée sans départ daté : aucun tronçon neutre', () => {
   assert.equal(drifts[2].className, 'is-bad');
 });
 
+test('départ en cours de route : tronçon neutre depuis le premier arrêt desservi', () => {
+  const drifts = stopDrifts(course([null, null, 48, -75, -16]), 'mesure', 2);
+  assert.deepEqual(drifts.map((drift) => drift.biased), [false, false, false, true, false]);
+  assert.equal(drifts[3].className, 'is-unknown');
+  assert.equal(drifts[4].className, 'is-steady');
+});
+
 test('course estimée : premier tronçon coloré normalement', () => {
   const drifts = stopDrifts(course([0, -90]), 'estimation');
   assert.equal(drifts[1].biased, false);

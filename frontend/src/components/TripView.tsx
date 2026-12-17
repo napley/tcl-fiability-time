@@ -568,7 +568,7 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
   const source = data?.source ?? null;
   const hasStops = source !== null && stops.length > 0;
   const range = servedRange(stops, journey);
-  const drifts = stopDrifts(stops, source);
+  const drifts = stopDrifts(stops, source, range.first);
   const segments = segmentClasses(drifts, stops);
 
   return (

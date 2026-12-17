@@ -8,8 +8,11 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 - **Demi-tours pendant un trou de relevés GPS** reconnus comme trajets modifiés : un véhicule repris en sens inverse alors qu’il n’a pas pu aller au terminus et revenir (trou de moins de la moitié du trajet prévu manquant, au moins 15 min) ; environ 25 trajets modifiés de plus par jour, et la course n’hérite plus du départ annoncé à un premier arrêt jamais desservi (115 de 13:40 le 16/12 : +24 min fictifs) (README, « Départ et arrivée mesurés par la position des véhicules »).
 
+- **Départ en cours de route** d’un trajet modifié : son départ mesuré par GPS figure aussi à son premier arrêt desservi dans la liste des arrêts (C13 de 17:50 le 16/12, partie de Cuire) (README, « Retards à chaque arrêt (V3) »).
+
 ### Site
 
+- **Vue d’une course** : premier tronçon d’un départ en cours de route laissé gris, comme celui d’un départ au premier arrêt.
 - **Vue d’une course** : la barre de défilement de la liste des arrêts ne masque plus la fin de la colonne « Écart ».
 - **◉** : « Donnée issue des relevés GPS du véhicule » au survol, partout où il apparaît.
 - **Vue d’une course** : lieu des mesures et source des retards par arrêt affichés seulement quand ils sortent de l’ordinaire (estimations TCL, arrivée estimée avant le terminus) ; ◉ suffit pour une mesure GPS au premier arrêt ou au terminus.
