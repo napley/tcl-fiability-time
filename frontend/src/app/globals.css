@@ -1888,6 +1888,7 @@ h1 {
   font-size: 0.72em;
   font-weight: 400;
   vertical-align: 1px;
+  cursor: help;
 }
 .trip-table-delta.is-on-time { color: #15803d; }
 .trip-table-delta.is-delayed { color: #c2410c; }

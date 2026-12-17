@@ -36,7 +36,7 @@ export function RouteModifiedMark() {
 export function MeasuredMark() {
   return (
     <>
-      <span className="trip-measured" aria-hidden="true">◉</span>
+      <span className="trip-measured" aria-hidden="true" title="Donnée issue des relevés GPS du véhicule">◉</span>
       <span className="visually-hidden"> mesuré par GPS</span>
     </>
   );
