@@ -12,6 +12,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Site
 
+- **Alertes** : les simples informations de TCL (tarification de la Rhônexpress…) s’affichent ℹ️ en gris, séparées des perturbations ⚠️ (« 1 perturbation · 1 information ») (README, « Frontend »).
 - **Changement de ligne** : titre de l’onglet et résumé de la ligne mis à jour sans recharger la page.
 - **Vue d’une course** : premier tronçon d’un départ en cours de route laissé gris, comme celui d’un départ au premier arrêt.
 - **Vue d’une course** : la barre de défilement de la liste des arrêts ne masque plus la fin de la colonne « Écart ».

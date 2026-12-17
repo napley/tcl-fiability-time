@@ -1400,6 +1400,12 @@ h1 {
   font-weight: 600;
 }
 
+/* Information seule (tarification, accessibilité…) : neutre, pas une alerte trafic. */
+.alert-badge.is-information {
+  background: #f1f5f9;
+  color: #475569;
+}
+
 .alert-badge:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
@@ -1410,6 +1416,12 @@ h1 {
   transform: translateY(-1px);
   background: #ffe4e6;
   box-shadow: 0 0 0 3px rgb(190 24 93 / 12%), 0 2px 5px rgb(190 24 93 / 18%);
+}
+
+.alert-badge.is-information:hover,
+.alert-badge.is-information:focus-visible {
+  background: #e2e8f0;
+  box-shadow: 0 0 0 3px rgb(71 85 105 / 12%), 0 2px 5px rgb(71 85 105 / 18%);
 }
 
 .alert-popover .hour-tooltip-heading {

@@ -1,5 +1,6 @@
 import { dayOffer, formatOfferChange } from '@/lib/offer';
 import type { HourlyStat } from '@/types';
+import { alertCountLabel, alertIcon } from '@/lib/alerts';
 import { AlertList, collectAlerts } from './AlertBadge';
 import { CollectionGapList, collectGaps, formatGapDuration } from './CollectionGapBadge';
 import { OfferDetail } from './OfferBadge';
@@ -11,12 +12,13 @@ interface PanelNoticesProps {
 }
 
 /**
- * Alertes trafic et coupures de collecte dans un panneau latéral, repliées par défaut :
+ * Alertes (perturbations et informations) et coupures de collecte dans un panneau latéral, repliées par défaut :
  * le bandeau donne leur nombre (et la durée totale des coupures), un clic déplie le même
  * contenu que les popovers des badges ⚠️ et ⏸️. Rien si le panneau n'en a aucune.
  */
 export default function PanelNotices({ stats, scope }: PanelNoticesProps) {
-  const alertCount = collectAlerts(stats).count;
+  const alerts = collectAlerts(stats);
+  const alertCount = alerts.count;
   const gaps = collectGaps(stats);
   const gapCount = gaps.length;
   const offer = dayOffer(stats);
@@ -48,7 +50,7 @@ export default function PanelNotices({ stats, scope }: PanelNoticesProps) {
       {alertCount > 0 ? (
         <details className="panel-disclosure panel-notice alert-popover">
           <summary className="panel-notice-title">
-            {'\u26A0\uFE0F'} {alertCount} alerte{alertCount > 1 ? 's' : ''} trafic
+            {alertIcon(alerts)} {alertCountLabel(alerts)}
           </summary>
           <AlertList stats={stats} />
         </details>

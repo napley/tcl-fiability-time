@@ -1,7 +1,9 @@
 'use client';
 
 import {
+  alertCountLabel,
   alertDetailLine,
+  alertIcon,
   alertSeverityLabel,
   cleanAlertTitle,
   isDisruption,
@@ -30,19 +32,28 @@ function alertContentKey(alert: ServiceAlert): string {
 const fallbackKey = (label: string) => `label:${label}`;
 
 /**
- * Alertes distinctes des statistiques, et libellés seuls des alertes sans détail, sauf
- * celles dont la clé est dans `excludeKeys`.
+ * Alertes distinctes des statistiques (perturbations d'abord), et libellés seuls des alertes
+ * sans détail, sauf celles dont la clé est dans `excludeKeys`. `disruptions` et
+ * `informations` les comptent par nature ; un libellé sans détail compte comme perturbation.
  */
 export function collectAlerts(stats: HourlyStat[], excludeKeys?: ReadonlySet<string>) {
   const alerts = [...new Map(
     stats.flatMap((stat) => stat.alerts ?? []).map((alert) => [alertContentKey(alert), alert]),
-  ).entries()].filter(([key]) => !excludeKeys?.has(key)).map(([, alert]) => alert);
+  ).entries()].filter(([key]) => !excludeKeys?.has(key)).map(([, alert]) => alert)
+    .sort((a, b) => Number(isDisruption(b.severity)) - Number(isDisruption(a.severity)));
   const fallbackLabels = [...new Set(
     stats
       .filter((stat) => stat.has_alert && stat.alert_label && (stat.alerts?.length ?? 0) === 0)
       .map((stat) => stat.alert_label),
   )].filter((label) => !excludeKeys?.has(fallbackKey(label)));
-  return { alerts, fallbackLabels, count: alerts.length + fallbackLabels.length };
+  const informations = alerts.filter((alert) => !isDisruption(alert.severity)).length;
+  return {
+    alerts,
+    fallbackLabels,
+    count: alerts.length + fallbackLabels.length,
+    disruptions: alerts.length - informations + fallbackLabels.length,
+    informations,
+  };
 }
 
 /** Clés des alertes d'un créneau (contenu, ou libellé seul), pour les comparer entre créneaux. */
@@ -101,24 +112,27 @@ export function AlertList({ stats, compact = false, excludeKeys }: {
 export default function AlertBadge({
   stats, tooltipsEnabled, excludeKeys, scope = 'du créneau',
 }: AlertBadgeProps) {
-  const alertCount = collectAlerts(stats, excludeKeys).count;
+  const counts = collectAlerts(stats, excludeKeys);
 
-  if (alertCount === 0) {
+  if (counts.count === 0) {
     return null;
   }
 
+  // Le badge compte les perturbations (⚠️, rouge), à défaut les informations (ℹ️, neutre).
+  const informationOnly = counts.disruptions === 0;
+  const label = alertCountLabel(counts);
   return (
     <HoverPopover
-      triggerClassName="alert-badge"
-      triggerLabel={`${alertCount} alerte(s) de service, afficher les détails`}
-      triggerContent={`${'\u26A0\uFE0F'} ${alertCount}`}
+      triggerClassName={`alert-badge${informationOnly ? ' is-information' : ''}`}
+      triggerLabel={`${label}, afficher les détails`}
+      triggerContent={`${alertIcon(counts)} ${informationOnly ? counts.informations : counts.disruptions}`}
       popoverClassName="alert-popover"
       tooltipsEnabled={tooltipsEnabled}
     >
       <div className="hour-tooltip-heading">
         <div>
           <span className="hour-tooltip-kicker">Alertes {scope}</span>
-          <strong>{alertCount} alerte(s)</strong>
+          <strong>{label}</strong>
         </div>
       </div>
       <AlertList stats={stats} compact excludeKeys={excludeKeys} />

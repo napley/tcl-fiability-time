@@ -30,6 +30,28 @@ export function isDisruption(severity: string): boolean {
   return severity.trim() !== 'OTHER_EFFECT' && severity.trim() !== 'UNKNOWN_EFFECT';
 }
 
+/** Nombre de perturbations et d'informations, chaque nature comptée à part. */
+export interface AlertCounts {
+  disruptions: number;
+  informations: number;
+}
+
+/**
+ * Libellé des alertes (« 1 perturbation · 2 informations ») : une information (tarification
+ * de la Rhônexpress, valable de 2025 à 2100) n'est pas une alerte trafic.
+ */
+export function alertCountLabel({ disruptions, informations }: AlertCounts): string {
+  return [
+    disruptions ? `${disruptions} perturbation${disruptions > 1 ? 's' : ''}` : '',
+    informations ? `${informations} information${informations > 1 ? 's' : ''}` : '',
+  ].filter(Boolean).join(' · ');
+}
+
+/** Pictogramme d'un groupe d'alertes : ⚠️ dès qu'il y a une perturbation, ℹ️ sinon. */
+export function alertIcon({ disruptions }: AlertCounts): string {
+  return disruptions > 0 ? '\u26A0\uFE0F' : '\u2139\uFE0F';
+}
+
 /**
  * Titre sans le tiret final que TCL ajoute à la plupart des titres (« Déviée deux sens - ») ;
  * le tiret qui précède une précision devient un point médian

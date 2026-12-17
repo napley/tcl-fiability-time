@@ -102,7 +102,8 @@ export default async function HomePage({ searchParams }: PageProps) {
             </li>
             <li>
               ⏸️ <strong>coupure de collecte</strong> : des relevés manquent, les statistiques peuvent
-              être incomplètes. ⚠️ <strong>alerte trafic</strong> publiée par TCL sur la période.
+              être incomplètes. ⚠️ <strong>perturbation</strong> publiée par TCL sur la période ;
+              ℹ️ <strong>information</strong> seulement (tarification, travaux à venir…).
             </li>
             <li>
               Les <strong>annonces incohérentes</strong> du flux (une course publiée sous l’identifiant
