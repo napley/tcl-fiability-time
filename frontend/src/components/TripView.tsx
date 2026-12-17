@@ -12,8 +12,6 @@ import {
 import { delayStatus, STATUS_COLORS } from '@/lib/delays';
 import {
   formatCompactDelta,
-  formatDuration,
-  formatDurationDelta,
   formatJourneyTime,
   getDifferenceClass,
   gpsFallbackArrivalPlace,
@@ -28,6 +26,7 @@ import {
   DEPARTURE_SEGMENT_NOTE,
   fetchTripStops,
   formatStopTime,
+  formatTripDuration,
   segmentClasses,
   servedRange,
   stopDrifts,
@@ -188,93 +187,90 @@ export function useTripView(serviceDate: string, panelRef: RefObject<HTMLElement
  * (repli GPS) n'en a pas ; sans aucune estimation, seule la durée prévue.
  */
 function TripSummary({ journey }: { journey: TripJourney }) {
-  const hasEstimate = journey.effective_departure_time_sec !== null
-    || journey.effective_arrival_time_sec !== null
-    || journey.duration_delta_sec !== null
-    || journey.end_delay_sec !== null;
   const measured = measuredDeltas(journey);
   const modified = routeModification(journey);
   const modificationNote = routeModificationNote(journey);
+  const places = journey.is_observed
+    ? [
+      measured.departure
+        ? (modified.start ? 'Départ mesuré par GPS au premier arrêt desservi' : 'Départ mesuré par GPS au premier arrêt')
+        : measurementPlace(journey.start_delay_stop_id, journey.start_stop_id,
+          'Départ estimé au premier arrêt', 'Départ estimé à un arrêt proche du départ'),
+      measured.arrival
+        ? (modified.end ? 'arrivée mesurée par GPS au dernier arrêt desservi' : 'arrivée mesurée par GPS au terminus')
+        : isGpsFallbackArrival(journey) ? gpsFallbackArrivalPlace(journey.end_delay_lead_sec)
+        : modified.end ? null : estimatedArrivalPlace(journey),
+    ].filter(Boolean).join(' · ')
+      || 'Dans le flux avec l’horaire théorique seulement : aucune estimation temps réel près des terminus'
+    : null;
   return (
-    <div className="hour-tooltip-journey">
+    <div className="trip-summary">
       {!journey.is_observed ? (
-        <span className="hour-tooltip-no-observations">Course absente du flux temps réel collecté.</span>
+        <p className="trip-summary-note">Course absente du flux temps réel collecté.</p>
       ) : null}
       {journey.is_suspect ? (
-        <span className="hour-tooltip-suspect-note">
+        <p className="trip-summary-note is-warning">
           Heures publiées par TCL conservées telles quelles, mais avance de plus de 20 min
           impossible : sans doute l’identifiant d’une autre course du même véhicule. Course
           exclue des couleurs et des pourcentages.
-        </span>
+        </p>
       ) : null}
-      {modificationNote ? (
-        <span className="hour-tooltip-route-modified-note">{modificationNote}</span>
-      ) : null}
-      <div className="hour-tooltip-journey-times" role="table" aria-label="Horaires prévus et estimés">
-        <div className="hour-tooltip-time-header" role="row">
-          <span role="columnheader">Étape</span>
-          <span role="columnheader">Heure prévue</span>
-          <span role="columnheader">Heure réelle</span>
-        </div>
-        <div className="hour-tooltip-time-row" role="row">
-          <span role="rowheader">Départ</span>
-          <strong role="cell">{formatJourneyTime(journey.scheduled_departure_time_sec)}</strong>
-          <strong role="cell">
-            {formatJourneyTime(journey.effective_departure_time_sec)}
-            {measured.departure ? <MeasuredMark /> : null}
-          </strong>
-        </div>
-        <div className="hour-tooltip-time-row" role="row">
-          <span role="rowheader">Arrivée</span>
-          <strong role="cell">{formatJourneyTime(journey.scheduled_arrival_time_sec)}</strong>
-          <strong role="cell">
-            {formatJourneyTime(journey.effective_arrival_time_sec)}
-            {measured.arrival ? <MeasuredMark /> : null}
-          </strong>
-        </div>
-      </div>
-      {journey.is_observed ? (
-        <span className="hour-tooltip-measurement-places">
-          {[
-            measured.departure
-              ? (modified.start ? 'Départ mesuré par GPS au premier arrêt desservi' : 'Départ mesuré par GPS au premier arrêt')
-              : measurementPlace(journey.start_delay_stop_id, journey.start_stop_id,
-                'Départ estimé au premier arrêt', 'Départ estimé à un arrêt proche du départ'),
-            measured.arrival
-              ? (modified.end ? 'arrivée mesurée par GPS au dernier arrêt desservi' : 'arrivée mesurée par GPS au terminus')
-              : isGpsFallbackArrival(journey) ? gpsFallbackArrivalPlace(journey.end_delay_lead_sec)
-              : modified.end ? null : estimatedArrivalPlace(journey),
-          ].filter(Boolean).join(' · ') || 'Dans le flux avec l’horaire théorique seulement : aucune estimation temps réel près des terminus'}
-        </span>
-      ) : null}
-      <div className="hour-tooltip-journey-metrics">
-        <div className="hour-tooltip-metric">
-          <span>{modified.start || modified.end ? 'Durée prévue (partie desservie)' : 'Durée prévue'}</span>
-          <strong>{formatDuration(journey.scheduled_duration_sec)}</strong>
-        </div>
-        {hasEstimate ? (
-          <>
-            <div className="hour-tooltip-metric">
-              <span>{measured.duration ? 'Durée totale mesurée' : 'Durée totale estimée'}</span>
-              <strong className={`hour-tooltip-delta${getDifferenceClass(journey.duration_delta_sec)}`}>
-                {formatDuration(journey.effective_duration_sec)}
-              </strong>
-            </div>
-            <div className="hour-tooltip-metric">
-              <span>Écart de durée</span>
-              <strong className={`hour-tooltip-delta${getDifferenceClass(journey.duration_delta_sec)}`}>
-                {formatDurationDelta(journey.duration_delta_sec)}
-              </strong>
-            </div>
-            <div className="hour-tooltip-metric">
-              <span>Écart à l’arrivée</span>
-              <strong className={`hour-tooltip-delta${getDifferenceClass(journey.end_delay_sec)}`}>
-                {formatDurationDelta(journey.end_delay_sec)}
-              </strong>
-            </div>
-          </>
-        ) : null}
-      </div>
+      {modificationNote ? <p className="trip-summary-note is-modified">{modificationNote}</p> : null}
+      <dl className="trip-summary-tiles">
+        <SummaryTile
+          label="Départ"
+          value={formatJourneyTime(journey.effective_departure_time_sec)}
+          planned={formatJourneyTime(journey.scheduled_departure_time_sec)}
+          delta={journey.start_delay_sec}
+          measured={measured.departure}
+          struck={journey.is_suspect}
+        />
+        <SummaryTile
+          label="Arrivée"
+          value={formatJourneyTime(journey.effective_arrival_time_sec)}
+          planned={formatJourneyTime(journey.scheduled_arrival_time_sec)}
+          delta={journey.end_delay_sec}
+          measured={measured.arrival}
+          struck={journey.is_suspect}
+        />
+        <SummaryTile
+          label={modified.start || modified.end ? 'Trajet (partie desservie)' : 'Trajet'}
+          value={formatTripDuration(journey.effective_duration_sec)}
+          planned={formatTripDuration(journey.scheduled_duration_sec)}
+          delta={journey.duration_delta_sec}
+          measured={measured.duration}
+          struck={journey.is_suspect}
+        />
+      </dl>
+      {places ? <p className="trip-summary-places">{places}</p> : null}
+    </div>
+  );
+}
+
+interface SummaryTileProps {
+  label: string;
+  value: string;
+  planned: string;
+  delta: number | null;
+  measured: boolean;
+  /** Annonce incohérente : écart barré, comme dans le tableau des courses. */
+  struck: boolean;
+}
+
+/** Une valeur du récapitulatif : réelle en grand (◉ si mesurée), prévue dessous, écart coloré. */
+function SummaryTile({ label, value, planned, delta, measured, struck }: SummaryTileProps) {
+  const known = delta !== null;
+  return (
+    <div className="trip-summary-tile">
+      <dt>{label}</dt>
+      <dd className="trip-summary-value">
+        {value}
+        {measured ? <MeasuredMark /> : null}
+      </dd>
+      <dd className="trip-summary-planned">prévu {planned}</dd>
+      <dd className={`trip-summary-delta${known ? getDifferenceClass(delta) : ' is-unknown'}${struck ? ' is-struck' : ''}`}>
+        {known ? `${formatCompactDelta(delta)} min` : 'écart inconnu'}
+      </dd>
     </div>
   );
 }
@@ -575,53 +571,63 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
         <button type="button" className="trip-view-back" onClick={onBack}>
           <span aria-hidden="true">← </span>{backLabel}
         </button>
-        <div className="hour-tooltip-journey-heading trip-view-heading">
+        <div className="trip-view-heading">
           <h3 id="trip-view-title" ref={titleRef} tabIndex={-1}>
             Course de {formatJourneyTime(journey.scheduled_departure_time_sec)} → {journey.direction_id}
           </h3>
-          <span>{journeyDataStatus(journey)}</span>
+          <span className="trip-view-status">{journeyDataStatus(journey)}</span>
         </div>
-        <span className="hour-tooltip-journey-id" title="Identifiant de la course dans le GTFS">
+        <span className="trip-view-id" title="Identifiant de la course dans le GTFS">
           {journey.vehicle_label}
         </span>
+        <TripSummary journey={journey} />
+        {hasStops ? (
+          <div className="trip-view-curve">
+            <p className="trip-view-source">{source ? SOURCE_LABELS[source] : null}</p>
+            <DelayCurve
+              stops={stops}
+              drifts={drifts}
+              range={range}
+              highlighted={highlighted}
+              onSelect={showStop}
+            />
+          </div>
+        ) : null}
       </div>
-      <TripSummary journey={journey} />
-      {hasStops ? (
-        <DelayCurve
-          stops={stops}
-          drifts={drifts}
-          range={range}
-          highlighted={highlighted}
-          onSelect={showStop}
-        />
-      ) : null}
-      {error ? <p className="status-message status-error" role="alert">{error}</p> : null}
-      {!error && !data ? <p className="status-message" role="status">Chargement des arrêts…</p> : null}
-      {data && !hasStops ? (
-        <p className="status-message trip-view-empty">
-          Aucune donnée temps réel arrêt par arrêt pour cette course.
-        </p>
-      ) : null}
-      {hasStops ? (
-        <>
-          <p className="trip-view-source">{source ? SOURCE_LABELS[source] : null}</p>
-          <details className="panel-disclosure">
-            <summary>Lire cette vue</summary>
-            <TripLegend />
-          </details>
-          <StopList
-            stops={stops}
-            source={source}
-            drifts={drifts}
-            segments={segments}
-            range={range}
-            notes={headerOnlyNotes(journey, source, stops, range)}
-            highlighted={highlighted}
-            onHover={setHighlighted}
-            listRef={listRef}
-          />
-        </>
-      ) : null}
+      <div className="trip-view-scroll">
+        {error ? <p className="status-message status-error" role="alert">{error}</p> : null}
+        {!error && !data ? <p className="status-message" role="status">Chargement des arrêts…</p> : null}
+        {data && !hasStops ? (
+          <p className="status-message trip-view-empty">
+            Aucune donnée temps réel arrêt par arrêt pour cette course.
+          </p>
+        ) : null}
+        {hasStops ? (
+          <>
+            <div className="trip-stops-head" aria-hidden="true">
+              <span />
+              <span>Arrêt</span>
+              <span>Prévu</span>
+              <span>Écart</span>
+            </div>
+            <StopList
+              stops={stops}
+              source={source}
+              drifts={drifts}
+              segments={segments}
+              range={range}
+              notes={headerOnlyNotes(journey, source, stops, range)}
+              highlighted={highlighted}
+              onHover={setHighlighted}
+              listRef={listRef}
+            />
+            <details className="panel-disclosure trip-view-legend">
+              <summary>Lire cette vue</summary>
+              <TripLegend />
+            </details>
+          </>
+        ) : null}
+      </div>
     </section>
   );
 }

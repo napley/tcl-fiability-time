@@ -170,6 +170,18 @@ export function formatStopTime(seconds: number): string {
   return `${String(Math.floor(minutesInDay / 60)).padStart(2, '0')}:${String(minutesInDay % 60).padStart(2, '0')}`;
 }
 
+/**
+ * Durée d'un trajet arrondie à la minute (« 44 min », « 1 h 05 ») ; « — » sans durée. Les
+ * dixièmes de minute (« 22,7 min ») donnaient une précision que les mesures n'ont pas.
+ */
+export function formatTripDuration(seconds: number | null): string {
+  if (seconds === null) return '—';
+  const minutes = Math.round(Math.abs(seconds) / 60);
+  const sign = seconds < 0 && minutes > 0 ? '−' : '';
+  if (minutes < 60) return `${sign}${minutes} min`;
+  return `${sign}${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
+}
+
 /** Arrêts d'une course (route /api/trips/stops). */
 export async function fetchTripStops(
   params: { lineId: string; serviceDate: string; tripId: string },

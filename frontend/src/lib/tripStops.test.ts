@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   driftClass,
   driftLabel,
+  formatTripDuration,
   segmentClasses,
   servedRange,
   stopDrifts,
@@ -166,4 +167,13 @@ test('boucle : même arrêt à deux rangs, dérives et partie desservie par rang
   }));
   // Le rang 2 laisserait le retard connu du rang 3 hors de la partie desservie.
   assert.deepEqual(range, { first: 0, last: 4 });
+});
+
+test('durée d’un trajet arrondie à la minute, en heures au-delà d’une heure', () => {
+  assert.equal(formatTripDuration(2640), '44 min'); // 115 de 13:40 le 16/12, durée prévue
+  assert.equal(formatTripDuration(1359), '23 min'); // 22 min 39 s
+  assert.equal(formatTripDuration(3900), '1 h 05');
+  assert.equal(formatTripDuration(7200), '2 h 00');
+  assert.equal(formatTripDuration(20), '0 min');
+  assert.equal(formatTripDuration(null), '—');
 });
