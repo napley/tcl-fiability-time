@@ -24,6 +24,7 @@ from scripts.aggregation.positions import (
     measured_stop_delays,
     relayed_arrival,
     track_points,
+    turn_dwell,
     vehicle_activities,
     vehicle_positions,
 )
@@ -423,6 +424,41 @@ class RouteModificationTests(unittest.TestCase):
         self.assertEqual(self.turns(
             (5, "aller", along(1.5)), (8, "aller", along(2.0)), (9, "retour", along(1.95)),
         ), [("aller", "retour", along(2.0), along(1.95))])
+
+    def test_a_long_wait_before_the_turn_ends_the_trip_where_the_vehicle_stopped(self):
+        # C14 du 14/12/2026 (bus 3343) : à s2 à 8:04, garé 15 min un peu plus loin (plus près
+        # de s2), demi-tour à 8:21 plus près de s3. Sans tenir compte de l'attente : s3 compté
+        # comme desservi et arrivée non datable (jamais dans son rayon) ou datée à la manœuvre.
+        records = [
+            (0, "aller", along(0.0)), (1, "aller", along(0.0)), (2, "aller", along(0.5)),
+            (3, "aller", along(0.95)), (4, "aller", along(1.0)), (5, "aller", along(1.2)),
+            *((minute, "aller", along(1.45)) for minute in range(6, 21)),
+            (21, "aller", along(1.55)), (22, "retour", along(1.54)),
+        ]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            directory = Path(temp_dir)
+            for minute, trip, (lat, lon) in records:
+                moment = at(minute) - timedelta(hours=1)  # heure de Paris = UTC + 1
+                name = f"{moment:%Y%m%dT%H%M%S}.000000Z.vm.json.xz"
+                body = document(activity(trip, f"{moment:%Y-%m-%dT%H:%M:%S}Z", lat, lon, vehicle="3343"))
+                (directory / name).write_bytes(lzma.compress(json.dumps(body).encode()))
+            tracks = load_vehicle_tracks(directory, DAY, self.GTFS)
+        self.assertEqual(tracks.turns["aller"], {"end": along(1.55)})
+
+        measured, _ = measure_service_date(tracks, self.GTFS, DAY)
+        # Fin à s2 : entré dans son rayon entre 8:02 et 8:03 (8:02:30 pour 8:02 prévu).
+        self.assertEqual(measured["aller"]["served_end_stop_id"], "s2")
+        self.assertEqual(measured["aller"]["end_delay_sec"], 30)
+        self.assertEqual(measured["aller"]["stop_delays"][2:], [None, None])
+
+    def test_a_short_wait_before_the_turn_is_kept(self):
+        points = [(at(minute), along(1.45)) for minute in range(6, 15)] + [(at(15), along(1.55))]
+        self.assertIsNone(turn_dwell(points))  # 9 min
+        self.assertEqual(turn_dwell(points[:1] + [(at(16), along(1.55))]), ([(at(6), along(1.45))], along(1.45)))
+        # Relevés gardés 2 min après l'arrivée dans la zone (entrée dans le rayon d'un arrêt).
+        kept, point = turn_dwell([(at(5), along(1.2))] + points + [(at(20), along(1.55))])
+        self.assertEqual((kept[-1][0], point), (at(8), along(1.45)))
+        self.assertIsNone(turn_dwell([]))
 
     def test_modified_trips_are_measured_at_the_served_stops(self):
         records = [  # (minute, course, position) du bus 2522

@@ -8,6 +8,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 - **Demi-tours pendant un trou de relevés GPS** reconnus comme trajets modifiés : un véhicule repris en sens inverse alors qu’il n’a pas pu aller au terminus et revenir (trou de moins de la moitié du trajet prévu manquant, au moins 15 min) ; environ 25 trajets modifiés de plus par jour, et la course n’hérite plus du départ annoncé à un premier arrêt jamais desservi (115 de 13:40 le 16/12 : +24 min fictifs) (README, « Départ et arrivée mesurés par la position des véhicules »).
 
+- **Attente avant un demi-tour** : une course dont le bus attend au moins 10 min avant de faire demi-tour se termine là où il s’est arrêté, attente non comptée (C14 de 19:15 le 14/12 : arrivée à St-Vincent à −1 min au lieu de La Feuillée à +51 min) (README, « Départ et arrivée mesurés par la position des véhicules »).
 - **Départ en cours de route** d’un trajet modifié : son départ mesuré par GPS figure aussi à son premier arrêt desservi dans la liste des arrêts (C13 de 17:50 le 16/12, partie de Cuire) (README, « Retards à chaque arrêt (V3) »).
 
 ### Site

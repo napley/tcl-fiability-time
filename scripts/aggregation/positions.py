@@ -517,6 +517,15 @@ TURN_MIN_DISTANCE_M = 500
 TURN_MIN_MISSING = timedelta(minutes=15)
 TURN_MAX_GAP_RATIO = 0.5
 TURN_MAX_PARKED_M = 1000
+# Attente avant un demi-tour (constat du 17/12/2026, bus 3343 de la C14 le 14/12 : à l'heure à
+# St-Vincent à 19:45, garé 52 min à 100 m de là, puis demi-tour à 146 m de La Feuillée à
+# 20:38) : la course se termine quand le véhicule arrive dans la zone de TURN_DWELL_M autour
+# du point de demi-tour, s'il y est resté au moins TURN_MIN_DWELL (`turn_dwell`). Relevés gardés
+# TURN_DWELL_MARGIN après cette arrivée : l'entrée dans le rayon d'un arrêt peut la suivre de
+# peu (C16 du 16/12/2026 : zone atteinte à 13:31:05, rayon de Grange Blanche à 13:31:35).
+TURN_DWELL_M = 150
+TURN_MIN_DWELL = timedelta(minutes=10)
+TURN_DWELL_MARGIN = timedelta(minutes=2)
 
 
 class VehicleTracks(dict):
@@ -754,6 +763,30 @@ def track_points(track: array) -> list[tuple[datetime, Point]]:
     )
 
 
+def turn_dwell(
+    points: list[tuple[datetime, Point]],
+) -> tuple[list[tuple[datetime, Point]], Point] | None:
+    """Attente avant le demi-tour d'une course quittée en route : relevés gardés jusqu'à
+    TURN_DWELL_MARGIN après l'arrivée du véhicule dans la zone d'attente, et point de cette
+    arrivée (nouveau point de retournement), ou None.
+
+    Zone d'attente : derniers relevés consécutifs à TURN_DWELL_M au plus du dernier relevé
+    (le demi-tour) ; prise en compte si le véhicule y est resté au moins TURN_MIN_DWELL.
+    Sinon l'arrivée et le dernier arrêt desservi se mesureraient au moment de la manœuvre,
+    attente comprise (+51 min pour la C14 du 14/12/2026, arrêt suivant compté comme desservi).
+    """
+    if not points:
+        return None
+    last_moment, last_point = points[-1]
+    index = len(points) - 1
+    while index > 0 and distance_m(points[index - 1][1], last_point) <= TURN_DWELL_M:
+        index -= 1
+    entered, point = points[index]
+    if last_moment - entered < TURN_MIN_DWELL:
+        return None
+    return [record for record in points if record[0] <= entered + TURN_DWELL_MARGIN], point
+
+
 def stop_coordinates(gtfs: dict) -> dict[str, Point]:
     """Coordonnées des arrêts du GTFS qui en ont (`stop_lat`, `stop_lon`)."""
     return {
@@ -826,11 +859,13 @@ def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: dat
         calendar_day = gtfs_calendar_date_for_service_date(service_date.isoformat(), schedule["departure_time_sec"])
         stops = trip_stop_schedule(gtfs, schedule)
         turn = turns.get(trip_id, {})
+        points = track_points(track)
+        if "end" in turn and (dwell := turn_dwell(points)) is not None:
+            points, turn = dwell[0], {**turn, "end": dwell[1]}
         first, last = served_stops(stops, coordinates, turn)
         modified = (first, last) != (0, len(stops[0]) - 1)
         served = tuple(column[first:last + 1] for column in stops)
         relay = track_points(relays[trip_id]) if trip_id in relays and "end" not in turn else []
-        points = track_points(track)
         result = measured_endpoints(points, served, coordinates, calendar_day, relay)
         if modified:
             stop_ids, arrivals, departures = stops
