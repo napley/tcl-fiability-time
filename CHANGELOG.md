@@ -10,6 +10,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Site
 
+- **Vue d’une course** : la barre de défilement de la liste des arrêts ne masque plus la fin de la colonne « Écart ».
 - **◉** : « Donnée issue des relevés GPS du véhicule » au survol, partout où il apparaît.
 - **Vue d’une course** : lieu des mesures et source des retards par arrêt affichés seulement quand ils sortent de l’ordinaire (estimations TCL, arrivée estimée avant le terminus) ; ◉ suffit pour une mesure GPS au premier arrêt ou au terminus.
 - **Vue d’une course** revue : récapitulatif en trois tuiles (départ, arrivée, trajet) avec la valeur réelle en grand, la valeur prévue et l’écart coloré, durées arrondies à la minute (« 1 h 05 ») ; récapitulatif et courbe restent visibles, seule la liste des arrêts défile (README, « Frontend »).

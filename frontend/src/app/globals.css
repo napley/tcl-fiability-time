@@ -2147,6 +2147,10 @@ h1 {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Place réservée à la barre de défilement : les barres superposées (macOS, mobile)
+     ne prennent pas de place et masquaient la fin de la colonne Écart. */
+  scrollbar-gutter: stable;
+  padding-right: 10px;
 }
 
 @media (max-height: 620px) {
