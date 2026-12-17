@@ -190,19 +190,22 @@ function TripSummary({ journey }: { journey: TripJourney }) {
   const measured = measuredDeltas(journey);
   const modified = routeModification(journey);
   const modificationNote = routeModificationNote(journey);
-  const places = journey.is_observed
-    ? [
-      measured.departure
-        ? (modified.start ? 'Départ mesuré par GPS au premier arrêt desservi' : 'Départ mesuré par GPS au premier arrêt')
-        : measurementPlace(journey.start_delay_stop_id, journey.start_stop_id,
-          'Départ estimé au premier arrêt', 'Départ estimé à un arrêt proche du départ'),
-      measured.arrival
-        ? (modified.end ? 'arrivée mesurée par GPS au dernier arrêt desservi' : 'arrivée mesurée par GPS au terminus')
-        : isGpsFallbackArrival(journey) ? gpsFallbackArrivalPlace(journey.end_delay_lead_sec)
-        : modified.end ? null : estimatedArrivalPlace(journey),
-    ].filter(Boolean).join(' · ')
-      || 'Dans le flux avec l’horaire théorique seulement : aucune estimation temps réel près des terminus'
-    : null;
+  // Lieu des mesures, seulement quand il sort de l'ordinaire : ◉ dit déjà qu'une valeur est
+  // mesurée au premier arrêt ou au terminus, et la note de trajet modifié dit où il a été coupé.
+  const departurePlace = measured.departure || modified.start ? null
+    : measurementPlace(journey.start_delay_stop_id, journey.start_stop_id,
+      '', 'départ estimé à un arrêt proche du départ') || null;
+  const arrivalPlace = measured.arrival || modified.end ? null
+    : isGpsFallbackArrival(journey) ? gpsFallbackArrivalPlace(journey.end_delay_lead_sec)
+    : journey.end_delay_stop_id !== null && journey.end_delay_stop_id !== journey.end_stop_id
+      ? estimatedArrivalPlace(journey) : null;
+  const noEstimate = journey.is_observed && journey.start_delay_stop_id === null
+    && journey.end_delay_stop_id === null && !measured.departure && !measured.arrival
+    && !isGpsFallbackArrival(journey);
+  const placesText = noEstimate
+    ? 'Dans le flux avec l’horaire théorique seulement : aucune estimation temps réel près des terminus.'
+    : [departurePlace, arrivalPlace].filter(Boolean).join(' · ');
+  const places = placesText ? placesText.charAt(0).toUpperCase() + placesText.slice(1) : null;
   return (
     <div className="trip-summary">
       {!journey.is_observed ? (
@@ -287,10 +290,8 @@ function estimatedArrivalPlace(journey: TripJourney): string | null {
  * Liste des arrêts (« thermomètre »).
  * ---------------------------------------------------------------------------------------- */
 
-const SOURCE_LABELS: Record<Exclude<TripStopsSource, null>, string> = {
-  mesure: 'Retards aux arrêts mesurés par GPS, ±30 s.',
-  estimation: 'Retards aux arrêts estimés par TCL, en avance en début de ligne (1 à 2 min).',
-};
+/** Retards de la liste estimés par TCL (course non suivie par GPS) : seul cas signalé. */
+const ESTIMATED_STOPS_NOTE = 'Retards aux arrêts estimés par TCL, en avance en début de ligne (1 à 2 min).';
 
 /**
  * Extrémité de l'en-tête absente de la liste (la fiche et la liste peuvent différer) :
@@ -461,6 +462,11 @@ function TripLegend() {
   ];
   return (
     <div className="trip-legend">
+      <p className="trip-legend-title">Valeurs</p>
+      <ul className="trip-legend-text">
+        <li>◉ : mesuré par la position GPS du véhicule (±30 s aux arrêts).</li>
+        <li>Sans ◉ : estimé par TCL, ou d’après la dernière position GPS si le lieu est précisé.</li>
+      </ul>
       <p className="trip-legend-title">Arrêts</p>
       <ul>
         <li>
@@ -583,7 +589,7 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
         <TripSummary journey={journey} />
         {hasStops ? (
           <div className="trip-view-curve">
-            <p className="trip-view-source">{source ? SOURCE_LABELS[source] : null}</p>
+            {source === 'estimation' ? <p className="trip-view-source">{ESTIMATED_STOPS_NOTE}</p> : null}
             <DelayCurve
               stops={stops}
               drifts={drifts}
