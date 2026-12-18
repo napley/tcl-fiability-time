@@ -253,4 +253,4 @@ db-restore: compose-check
 	@test -n "$(BACKUP_FILE)" || { printf '%s\n' 'Indiquez la sauvegarde : make db-restore BACKUP_FILE=chemin.dump CONFIRM=oui'; exit 1; }
 	@test -f "$(BACKUP_FILE)" || { printf '%s\n' 'Fichier introuvable : $(BACKUP_FILE)'; exit 1; }
 	@test "$(CONFIRM)" = "oui" || { printf '%s\n' 'Cette commande remplace toute la base par $(BACKUP_FILE). Relancez avec CONFIRM=oui.'; exit 1; }
-	$(COMPOSE) exec -T db sh -c 'exec pg_restore --clean --if-exists --no-owner -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"' < "$(BACKUP_FILE)"
+	$(COMPOSE) exec -T db sh -c 'exec pg_restore --clean --if-exists --no-owner --no-privileges -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"' < "$(BACKUP_FILE)"

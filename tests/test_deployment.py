@@ -409,3 +409,13 @@ class StatusScheduleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ComposeTests(unittest.TestCase):
+    """Docker publie ses ports en contournant le pare-feu de l'hôte (ufw) : rien n'est ouvert
+    au réseau par défaut, le site public passe par le proxy."""
+
+    def test_ports_are_published_on_localhost_by_default(self):
+        content = (PROJECT_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+        ports = re.findall(r'^\s+- "([^"]+)"$', content, flags=re.MULTILINE)
+        self.assertEqual(ports, ["127.0.0.1:5432:5432", "${FRONTEND_BIND:-127.0.0.1}:3000:3000"])

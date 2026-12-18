@@ -27,7 +27,9 @@ from scripts.import_to_db import (
     STOPS_CREATE,
     STOPS_UPSERT,
     database_config,
+    ensure_frontend_role,
     ensure_schema,
+    frontend_role_statements,
     import_collection_gaps,
     import_planned_offer,
     import_stops,
@@ -767,6 +769,52 @@ def journey_with_stop_delays(**stop_delays):
         **stop_delays,
     }
     return journey
+
+
+class FrontendRoleTests(unittest.TestCase):
+    """Rôle PostgreSQL en lecture seule du frontend (FRONTEND_DB_USER, make db-migrate)."""
+
+    def test_new_role_gets_login_and_select_only(self):
+        statements = frontend_role_statements("tcl_frontend", "s3cret", "tcluser", exists=False)
+        self.assertEqual(statements[0], "CREATE ROLE tcl_frontend WITH LOGIN NOSUPERUSER NOCREATEDB "
+                                        "NOCREATEROLE NOREPLICATION PASSWORD 's3cret'")
+        self.assertIn("GRANT SELECT ON ALL TABLES IN SCHEMA public TO tcl_frontend", statements)
+        self.assertIn("ALTER DEFAULT PRIVILEGES FOR ROLE tcluser IN SCHEMA public "
+                      "GRANT SELECT ON TABLES TO tcl_frontend", statements)
+        self.assertFalse(any(word in s for s in statements for word in ("INSERT", "UPDATE", "DELETE", "ALL PRIVILEGES")))
+
+    def test_existing_role_is_altered_and_password_quotes_are_doubled(self):
+        statements = frontend_role_statements("tcl_frontend", "a'b", "tcluser", exists=True)
+        self.assertTrue(statements[0].startswith("ALTER ROLE tcl_frontend WITH LOGIN"))
+        self.assertTrue(statements[0].endswith("PASSWORD 'a''b'"))
+
+    def test_unsafe_names_and_the_owner_are_refused(self):
+        for role, owner in (('x"; DROP TABLE stops; --', "tcluser"), ("Frontend", "tcluser"),
+                            ("tcl_frontend", "bad-owner"), ("tcluser", "tcluser")):
+            with self.subTest(role=role, owner=owner), self.assertRaises(RuntimeError):
+                frontend_role_statements(role, "pw", owner, exists=False)
+
+    def test_role_existence_is_read_before_the_grants(self):
+        executed, commits = [], []
+
+        class Cursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def execute(self, query, parameters=None):
+                executed.append((query, parameters))
+
+            def fetchone(self):
+                return (1,)
+
+        connection = SimpleNamespace(cursor=Cursor, commit=lambda: commits.append(len(executed)))
+        ensure_frontend_role(connection, "tcl_frontend", "pw", owner="tcluser")
+        self.assertEqual(executed[0], ("SELECT 1 FROM pg_roles WHERE rolname = %s", ("tcl_frontend",)))
+        self.assertTrue(executed[1][0].startswith("ALTER ROLE tcl_frontend"))
+        self.assertEqual(commits, [len(executed)])
 
 
 class TripStopDelaysTests(unittest.TestCase):

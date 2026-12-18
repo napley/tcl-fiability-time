@@ -903,11 +903,15 @@ def _read_env_file(path):
     return values
 
 
+def _env_setting(file_env, name, fallback=None):
+    return os.environ.get(name) or file_env.get(name) or fallback
+
+
 def database_config():
     file_env = _read_env_file(PROJECT_ROOT / ".env")
 
     def setting(name, fallback=None):
-        return os.environ.get(name) or file_env.get(name) or fallback
+        return _env_setting(file_env, name, fallback)
 
     # DB_HOST in the root .env is often set to the Compose-only hostname "db".
     # A host-run importer must use localhost unless explicitly overridden in its process environment.
@@ -1140,8 +1144,59 @@ def sync_service_alerts(alerts, config, covered_from: datetime, apply: bool = Fa
     return added, obsolete
 
 
-def migrate_schema(config) -> list[str]:
-    """Applique seulement les migrations manquantes (make db-migrate, make update)."""
+ROLE_NAME_PATTERN = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+
+
+def frontend_role_settings():
+    """(rôle, mot de passe) du frontend en lecture seule, ou None (FRONTEND_DB_USER vide)."""
+    file_env = _read_env_file(PROJECT_ROOT / ".env")
+    role = _env_setting(file_env, "FRONTEND_DB_USER")
+    if not role:
+        return None
+    password = _env_setting(file_env, "FRONTEND_DB_PASSWORD")
+    if not password:
+        raise RuntimeError("FRONTEND_DB_USER est défini sans FRONTEND_DB_PASSWORD.")
+    return role, password
+
+
+def frontend_role_statements(role, password, owner, exists):
+    """Requêtes qui donnent au frontend un rôle en lecture seule sur les tables du schéma public.
+
+    Les noms ne sont pas des paramètres possibles en SQL : ils sont limités à [a-z0-9_] ;
+    le mot de passe est une chaîne SQL littérale (apostrophes doublées).
+    """
+    for name in (role, owner):
+        if not ROLE_NAME_PATTERN.match(name):
+            raise RuntimeError(f"Nom de rôle PostgreSQL refusé (attendu : [a-z_][a-z0-9_]*) : {name!r}")
+    if role == owner:
+        raise RuntimeError("FRONTEND_DB_USER doit différer du propriétaire de la base (POSTGRES_USER).")
+    if "\0" in password:
+        raise RuntimeError("Mot de passe du rôle du frontend invalide.")
+    literal = "'" + password.replace("'", "''") + "'"
+    return [
+        f"{'ALTER' if exists else 'CREATE'} ROLE {role} WITH LOGIN NOSUPERUSER NOCREATEDB "
+        f"NOCREATEROLE NOREPLICATION PASSWORD {literal}",
+        f"GRANT USAGE ON SCHEMA public TO {role}",
+        f"GRANT SELECT ON ALL TABLES IN SCHEMA public TO {role}",
+        # Tables créées plus tard par les migrations (propriétaire : owner).
+        f"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA public GRANT SELECT ON TABLES TO {role}",
+    ]
+
+
+def ensure_frontend_role(connection, role, password, owner) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,))
+        exists = cursor.fetchone() is not None
+        for statement in frontend_role_statements(role, password, owner, exists):
+            cursor.execute(statement)
+    connection.commit()
+
+
+def migrate_schema(config, frontend_role=None) -> list[str]:
+    """Applique seulement les migrations manquantes (make db-migrate, make update).
+
+    Avec frontend_role (rôle, mot de passe), crée ou met à jour le rôle en lecture seule du frontend.
+    """
     try:
         import psycopg
     except ImportError as error:
@@ -1151,7 +1206,10 @@ def migrate_schema(config) -> list[str]:
         ) from error
     try:
         with psycopg.connect(**config) as connection:
-            return ensure_schema(connection)
+            applied = ensure_schema(connection)
+            if frontend_role:
+                ensure_frontend_role(connection, *frontend_role, owner=config["user"])
+            return applied
     except (psycopg.Error, OSError) as error:
         raise RuntimeError(f"PostgreSQL migration failed: {error}") from error
 
@@ -1187,11 +1245,14 @@ def main():
 
     if args.migrate_only:
         try:
-            applied = migrate_schema(database_config())
+            frontend_role = frontend_role_settings()
+            applied = migrate_schema(database_config(), frontend_role)
         except RuntimeError as error:
             print(f"Migration failed: {error}", file=sys.stderr)
             return 1
         print(f"Schéma à jour : {len(applied)} migration(s) appliquée(s).")
+        if frontend_role:
+            print(f"Rôle du frontend {frontend_role[0]} : lecture seule sur les tables.")
         return 0
 
     try:

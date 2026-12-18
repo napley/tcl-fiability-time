@@ -32,14 +32,18 @@ services:
       FRONTEND_MODE: ${FRONTEND_MODE:-development}
       DB_HOST: db
       DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-tcluser}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-tclpass}
+      # Rôle en lecture seule si FRONTEND_DB_USER est défini (créé par make db-migrate),
+      # sinon le compte propriétaire de la base.
+      DB_USER: ${FRONTEND_DB_USER:-${POSTGRES_USER:-tcluser}}
+      DB_PASSWORD: ${FRONTEND_DB_PASSWORD:-${POSTGRES_PASSWORD:-tclpass}}
       DB_NAME: ${POSTGRES_DB:-tclfiability}
       NEXT_ALLOWED_DEV_ORIGINS: ${NEXT_ALLOWED_DEV_ORIGINS:-}
       # Adresse publique du site (URL canonique, robots.txt, sitemap.xml) ; vide : pas de sitemap.
       SITE_URL: ${SITE_URL:-}
     ports:
-      - "3000:3000"
+      # Machine seulement par défaut : le site public passe par le proxy (nginx…). Docker
+      # contourne le pare-feu de l'hôte (ufw) : 0.0.0.0 ouvre le port à tout le réseau.
+      - "${FRONTEND_BIND:-127.0.0.1}:3000:3000"
     volumes:
       - ./frontend:/app
       - frontend-node-modules:/app/node_modules
