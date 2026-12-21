@@ -81,6 +81,12 @@ export default function DelayCurve({ stops, drifts, range, highlighted, onSelect
   return (
     <div className="delay-curve-frame">
       <div className="delay-curve-scale" aria-hidden="true">
+        {/* Copie invisible des repères (placés en absolu) : donne sa largeur à la marge. */}
+        <span className="delay-curve-sizer">
+          {marks.map((mark) => (
+            <span key={mark.kind}>{mark.kind} {formatCompactDelta(mark.minutes * 60)}</span>
+          ))}
+        </span>
         {marks.map((mark) => (
           <span
             key={mark.kind}

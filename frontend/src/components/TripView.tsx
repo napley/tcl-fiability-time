@@ -590,6 +590,7 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
         <TripSummary journey={journey} />
         {hasStops ? (
           <div className="trip-view-curve">
+            <p className="trip-view-curve-title" aria-hidden="true">Retard au fil des arrêts</p>
             {source === 'estimation' ? <p className="trip-view-source">{ESTIMATED_STOPS_NOTE}</p> : null}
             <DelayCurve
               stops={stops}

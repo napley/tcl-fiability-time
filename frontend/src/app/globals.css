@@ -2320,6 +2320,17 @@ h1 {
   gap: 2px;
 }
 
+/* Titre de la courbe, au style des en-têtes de colonnes de la liste ; caché aux lecteurs
+   d'écran comme la courbe. */
+.trip-view-curve-title {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
 /* En-tête des colonnes de la liste, collé en haut de la zone qui défile. */
 .trip-stops-head {
   position: sticky;
@@ -2371,16 +2382,27 @@ h1 {
 }
 
 /* Courbe du retard (DelayCurve) : étirée à la largeur, environ 60 px de haut, repères
-   min/max dans une marge à gauche. */
+   min/max dans une marge à gauche, juste assez large pour eux (une largeur en `em` se
+   calculait sur la police du cadre, plus grande que celle des repères). */
 .delay-curve-frame {
   display: grid;
-  grid-template-columns: 4.6em minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   column-gap: 4px;
 }
 
 .delay-curve-scale {
   position: relative;
   height: 60px;
+}
+
+.delay-curve-sizer {
+  display: grid;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .delay-curve-mark {
