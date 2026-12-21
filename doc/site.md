@@ -80,7 +80,7 @@ Coque commune `SidePanel` ; le panneau ne se ferme pas quand le pointeur s’él
 - **Historique** : le panneau ajoute une entrée (`tclPanel` dans l’état d’historique, même URL), la vue d’une course une autre au-dessus (`tclTrip`). Le « précédent » du navigateur ou du téléphone revient de la course à la liste, puis ferme le panneau. Fermer, Échap ou le fond retirent ces entrées en une fois (`history.go(-1)` ou `-2`), sans laisser de « précédent » vide ; l’état de Next.js est toujours recopié.
 
 - **Créneau** (`TripsPanel`) : tableau des courses, chargées à l’ouverture ; note « couleur peu fiable » si la barre est hachurée (`partialColorNote`, `lib/journeys.ts`).
-- **Journée** (`DayPanel`) : aide repliée, puis une ligne par heure : couleur, prévues, suivies, part à l’heure, ⏸️, ↺ (total dans l’en-tête), ⚠. Une heure se déplie sur ses courses (`HourTrips`), chargées à ce moment (plusieurs centaines par jour).
+- **Journée** (`DayPanel`) : aide repliée, puis une ligne par heure : couleur, prévues, suivies, part à l’heure, ⏸️, ↺ (total dans l’en-tête), ⚠. Une heure (chevron ▸/▾) se déplie sur ses courses (`HourTrips`), chargées à ce moment (plusieurs centaines par jour), sur un fond gris clair qui prolonge sa ligne.
 - **Avis** (`PanelNotices`) en tête des deux panneaux :
   - coupures ⏸️ (nombre, durée) et alertes en bandeau replié, déplié sur le contenu des popovers (`CollectionGapList`, `AlertList`) ;
   - offre réduite en bandeau toujours déplié ;
@@ -88,7 +88,7 @@ Coque commune `SidePanel` ; le panneau ne se ferme pas quand le pointeur s’él
 
 ## Tableau des courses
 
-Courses groupées par terminus, sous `DirectionSummary` (`SlotSummary.tsx` ; seul pendant le chargement) :
+Courses groupées par terminus, séparés par un trait, sous `DirectionSummary` (`SlotSummary.tsx` ; seul pendant le chargement), une ligne de sous-titre sans encadré :
 
 - « Arrivée (médiane) » : écart médian à l’arrivée ;
 - « Suivies N sur M » : départ et arrivée mesurés ou estimés, sur prévues ;
@@ -97,12 +97,12 @@ Courses groupées par terminus, sous `DirectionSummary` (`SlotSummary.tsx` ; seu
 
 `TripTable`, une ligne par course :
 
-- Colonnes « Départ », « Arrivée », « Trajet », sous-titrées « prévu · écart » : heure ou durée prévue, puis écart en minutes (coloré, barré pour une annonce incohérente).
-- **◉** (`MeasuredMark`) : mesuré par GPS ; la durée l’est si départ et arrivée le sont.
+- Colonnes « Départ », « Arrivée », « Trajet », sous-titrées « prévu · écart » (en petit gris, sur la même ligne si elle le permet) : heure ou durée prévue, puis écart en minutes (coloré, barré pour une annonce incohérente).
+- **◉** (`MeasuredMark`, discret) : mesuré par GPS ; la durée l’est si départ et arrivée le sont.
 - Survol : sens et nature en toutes lettres (« Arrivée mesurée par GPS 3 min après l’heure prévue » ; le repli sur la dernière position GPS n’a pas ◉).
 - État : pastille pleine (départ et arrivée connus), demi-pastille (l’un des deux), cercle vide (horaire théorique seulement), point (non collectée), ⚠ (annonce incohérente).
 - **↺** trajet modifié, détail au survol (« terminé 8 min avant le terminus prévu »).
-- Clic : vue de la course dans le même panneau.
+- Clic : vue de la course dans le même panneau ; « › » en bout de ligne l’indique.
 
 ## Vue d’une course
 

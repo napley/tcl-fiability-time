@@ -18,6 +18,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 - **Mobile** : période de service et comparaison repliées derrière « Plus de filtres », qui indique combien sont actives.
 - **Mobile** : liens repliables (« Plus de filtres » et « Légende », « Statut » et « Les données du projet ») resserrés, heure alignée sur la barre du jour quand une comparaison ajoute une seconde barre ; badges ⚠️ et ⏸️ placés sous leur barre, comme sur ordinateur, pour que toutes les barres gardent le même axe, avec ou sans badge.
 - **Comparaison** : les badges ⚠️ et ⏸️ de la période comparée sont estompés et plus petits, comme sa barre (nets au survol ou ouverts).
+- **Panneaux** : tableau des courses allégé : terminus en une ligne sans encadré, en-têtes en petit gris, ◉ plus discret, « › » au bout de chaque course ; dans le détail d’une journée, chevron ▸/▾ devant chaque heure et courses dépliées sur un fond qui prolonge leur ligne.
 - **Icône du site** : une horloge sur fond bleu dans l’onglet et sur l’écran d’accueil du téléphone.
 - **Vue d’une course** : sans valeur réelle, l’horaire prévu s’affiche en gris à sa place au lieu de « — » et de trois « écart inconnu » ; retour à la liste en simple lien, message sur les arrêts allégé.
 
