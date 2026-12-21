@@ -1757,10 +1757,10 @@ h1 {
   }
 
   /* Heure alignée sur la barre du jour (la première), pas centrée entre elle et la barre
-     comparée : 8 px de marge + la moitié de la ligne de 20 px, moins la demi-hauteur du texte. */
+     comparée : 8 px de marge + la moitié de la ligne de 22 px, moins la demi-hauteur du texte. */
   .mobile-hour-table th {
     vertical-align: top;
-    padding-top: 11px;
+    padding-top: 12px;
     width: 64px;
     color: #475569;
     font-size: 0.75rem;
@@ -1771,24 +1771,8 @@ h1 {
     width: auto;
   }
 
-  /* Badges ⏸️ et ⚠️ à droite de la barre, sur la même ligne : une heure = une ligne. */
-  /* Toutes les lignes de barre ont la même hauteur, avec ou sans badge : l'emoji ⚠️, plus
-     haut que le texte, ne doit pas agrandir sa ligne (barre du jour comme barre comparée). */
-  /* Colonne des badges de largeur fixe, même vide : toutes les barres sont centrées sur le
-     même axe, qu'une ligne ait des badges ou non (sinon la barre glisse vers la gauche). */
-  .mobile-hour-table .hour-profile,
-  .mobile-hour-table .hour-profile.is-compared {
-    grid-template-columns: minmax(48px, 1fr) 76px;
-    gap: 6px;
-    min-height: 20px;
-    height: 20px;
-  }
-
-  .mobile-hour-table .hour-profile-indicators {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-  }
+  /* Badges ⏸️ et ⚠️ sous leur barre, comme sur ordinateur (règles générales de
+     .hour-profile) : les barres prennent toute la largeur, donc le même axe. */
 
   .mobile-hour-table .bar-track {
     min-width: 48px;
@@ -1798,6 +1782,7 @@ h1 {
     font-size: 0.72rem;
   }
 
+  /* Hauteur fixe : l'emoji, plus haut que le texte, n'agrandit pas sa ligne. */
   .mobile-hour-table .alert-badge,
   .mobile-hour-table .collection-gap-badge {
     box-sizing: border-box;

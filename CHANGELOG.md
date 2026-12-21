@@ -16,7 +16,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 - **Mobile** : « Détail de la journée » devient une ligne pleine largeur sous la date, alignée sur les heures, au lieu d’un petit bouton isolé.
 - **Mobile** : la comparaison (« Comparer avec ») s’affiche aussi sur téléphone : seconde barre sous chaque heure, date comparée et sa pastille sous l’en-tête du jour, détail de chacune des deux journées.
 - **Mobile** : période de service et comparaison repliées derrière « Plus de filtres », qui indique combien sont actives.
-- **Mobile** : liens repliables (« Plus de filtres » et « Légende », « Statut » et « Les données du projet ») resserrés, heure alignée sur la barre du jour quand une comparaison ajoute une seconde barre ; badges ⚠️ et ⏸️ de hauteur et de colonne fixes, pour que toutes les heures aient la même hauteur et toutes les barres le même axe, avec ou sans badge.
+- **Mobile** : liens repliables (« Plus de filtres » et « Légende », « Statut » et « Les données du projet ») resserrés, heure alignée sur la barre du jour quand une comparaison ajoute une seconde barre ; badges ⚠️ et ⏸️ placés sous leur barre, comme sur ordinateur, pour que toutes les barres gardent le même axe, avec ou sans badge.
 
 ## 17/12/2026
 

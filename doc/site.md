@@ -47,7 +47,7 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 ### Disposition
 
 - Une colonne par jour, la plus récente à droite ; 24 créneaux de 00:00 à 23:00.
-- Mobile : cartes empilées, la plus récente en haut et dépliée, chevron ▸/▾ ; badges d’un créneau à droite de sa barre.
+- Mobile : cartes empilées, la plus récente en haut et dépliée, chevron ▸/▾ ; badges ⏸️ et ⚠️ sous leur barre, comme sur ordinateur, à hauteur fixe ; avec une comparaison, l’heure s’aligne sur la barre du jour.
 
 ### Barre d’un créneau
 
