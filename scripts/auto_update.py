@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Déploiement automatique du dernier tag (doc/archives/plan-deploiement.md, étape 3).
+"""Déploiement automatique du dernier tag (doc/exploitation.md, « Déploiement automatique par tag »).
 
 Lancé par tcl-auto-update.timer (toutes les 15 min), sous tcl. Prend le tag le plus
 récent de la forme vAAAA.MM.JJ[.n] et le déploie avec `UPDATE_REF=<tag>

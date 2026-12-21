@@ -2,7 +2,7 @@
 # Installation des unités systemd et de la règle polkit du projet (root).
 # Lancement : sudo make install-units (ou sudo bash deployment/install.sh), après la
 # création de l'utilisateur tcl et le changement de propriétaire des données (commandes
-# manuelles, une fois : doc/archives/plan-deploiement.md, étape 2, « Migration sur le serveur »).
+# manuelles, une fois : doc/plan-deploiement.md, étape 2, « Migration sur le serveur »).
 #
 # Les services tournent sous tcl, avec les protections de systemd ; les unités appellent
 # deployment/run.sh, qui porte les réglages (intervalles, options) : seule une
@@ -23,7 +23,7 @@ UNITS=(tcl-collect.service tcl-collect-vehicles.service tcl-aggregate.service tc
 
 [ "$(id -u)" -eq 0 ] || { echo "À lancer en root : sudo make install-units" >&2; exit 1; }
 if ! id "$TCL_USER" &>/dev/null; then
-    echo "L'utilisateur $TCL_USER n'existe pas : créez-le d'abord (doc/archives/plan-deploiement.md, étape 2, « Migration sur le serveur »)" >&2
+    echo "L'utilisateur $TCL_USER n'existe pas : créez-le d'abord (doc/plan-deploiement.md, étape 2, « Migration sur le serveur »)" >&2
     exit 1
 fi
 
@@ -41,10 +41,10 @@ fi
 # --- Alertes d'échec (tcl-notify-failure@) : courriel par /usr/sbin/sendmail, groupe msmtp.
 # Sans eux, l'alerte échoue (visible dans le journal) mais les services tournent.
 if [ ! -x /usr/sbin/sendmail ]; then
-    echo "⚠️  /usr/sbin/sendmail absent : pas d'alerte par courriel en cas d'échec (relais msmtp-mta, doc/exploitation.md)."
+    echo "⚠️  /usr/sbin/sendmail absent : pas d'alerte par courriel en cas d'échec (relais msmtp-mta, README)."
 fi
 if ! getent group msmtp >/dev/null; then
-    echo "⚠️  Groupe msmtp absent : tcl-notify-failure@ ne démarrera pas (configuration du relais, doc/exploitation.md)."
+    echo "⚠️  Groupe msmtp absent : tcl-notify-failure@ ne démarrera pas (configuration du relais, README)."
 fi
 
 # --- Ancienne collecte 04h30-01h00 : timers d'arrêt et de démarrage

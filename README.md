@@ -16,7 +16,7 @@ Ce README donne la vue d’ensemble ; le détail est dans `doc/`. Ensemble, ils 
 | [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md) | Format réel des sources (passages, alertes, GTFS, tracés WFS, SIRI Lite, NeTEx, bus-tracker.fr), extraits, hypothèses ouvertes |
 | [`CHANGELOG.md`](CHANGELOG.md) | Changements visibles des lecteurs du site, datés (calculs, site, collecte, données) |
 | [`ROADMAP.md`](ROADMAP.md) | État du projet et suite ; plan en cours : [`doc/plan-v4.md`](doc/plan-v4.md) (carte de la course) |
-| [`doc/archives/`](doc/archives/) | Plans terminés (V2 positions, V3 détail par arrêt, statut, déploiement) : historique des décisions |
+| [`doc/archives/`](doc/archives/) | Plans terminés (V2 positions, V3 détail par arrêt, statut) : historique des décisions |
 | [`AGENTS.md`](AGENTS.md) | Consignes pour les agents qui modifient le code |
 
 ## Sommaire

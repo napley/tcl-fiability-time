@@ -1,4 +1,4 @@
-"""Déploiement automatique par tag (scripts/auto_update.py, doc/archives/plan-deploiement.md, étape 3).
+"""Déploiement automatique par tag (scripts/auto_update.py, doc/exploitation.md, « Déploiement automatique par tag »).
 
 Décisions testées sur de vrais dépôts Git temporaires (un dépôt « origin » nu, un clone
 qui joue le serveur) et sur des réponses de l'API GitHub au format réel.

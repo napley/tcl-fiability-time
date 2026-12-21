@@ -122,7 +122,7 @@ main() {
         # Anciennes unités, en root (avant la migration vers l'utilisateur tcl).
         if touches '^(scripts/|deployment/|requirements\.txt$)'; then
             echo "⚠️  Anciennes unités en root : migration vers l'utilisateur tcl à faire"
-            echo "   (doc/archives/plan-deploiement.md, étape 2). En attendant, collecte redémarrée (sudo)."
+            echo "   (doc/exploitation.md, « Installation sur un serveur »). En attendant, collecte redémarrée (sudo)."
             sudo systemctl restart tcl-collect.service tcl-collect-vehicles.service
         else
             echo "→ Services systemd : code de collecte inchangé, pas de redémarrage"

@@ -1,4 +1,4 @@
-"""Unités systemd, lanceur, règle polkit et scripts d'installation (doc/archives/plan-deploiement.md, étape 2).
+"""Unités systemd, lanceur, règle polkit et scripts d'installation (doc/exploitation.md, « Installation sur un serveur »).
 
 Vérifie hors serveur ce qui garantit qu'aucun service ne tourne en root, que seuls la
 sauvegarde et la mise à jour ont accès à Docker, et que la règle polkit ne permet que
