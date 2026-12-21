@@ -208,6 +208,7 @@ Sous la courbe, une **ligne de détail** de hauteur réservée : arrêt sélecti
 - `/sitemap.xml` (`app/sitemap.ts`) : l’accueil et les lignes **avec temps réel** (une arrivée mesurée ou estimée sur les 30 dernières journées, `listRealtimeLineIds`, `lib/lines.ts`) ; les autres (métro, JD…) restent accessibles, hors sitemap.
 - **Résumé de la ligne** rendu côté serveur en tête de la grille (`loadLineSummary`, `lib/lines.ts` ; phrases dans `lib/lineSummary.ts`) : sur 7 journées, courses prévues, arrivées connues, part à ±5 min (dès 20 arrivées), retard médian, part GPS, terminus ; annonces incohérentes exclues, toutes heures comprises (contrairement à la pastille du jour). La part à l’heure s’ajoute à la meta description.
 - Changement de ligne sans rechargement : `Dashboard` met à jour le titre de l’onglet (`lineTitle`) et recharge le résumé par `/api/lines/summary` (l’ancien disparaît aussitôt).
+- Icône : `app/icon.svg` (horloge blanche sur fond bleu, aiguille des minutes verte), et `app/apple-icon.tsx` qui en génère une version PNG 180 px pour l’écran d’accueil iOS ; Next.js ajoute les balises.
 - Adresse publique : `SITE_URL` ([Configuration](../README.md#configuration)), jamais dans le dépôt. Sans elle : ni canonique, ni lien vers le sitemap, sitemap vide.
 
 ## Routes d’API
