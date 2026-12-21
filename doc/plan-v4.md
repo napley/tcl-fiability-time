@@ -16,7 +16,7 @@ Révisé le 08/12/2026 : **source unique, le WFS Grand Lyon** (données officiel
 
 ## 1. Objectif et périmètre
 
-**Objectif** : dans la vue d’une course (V3), un onglet « Carte » montre son parcours, chaque tronçon coloré par sa dérive, les arrêts en pastilles colorées par leur retard, sur fond plan ou satellite.
+**Objectif** : dans la vue d’une course (V3), un onglet « Carte » montre son parcours, chaque tronçon coloré par sa dérive, les arrêts en pastilles colorées par leur retard, sur un fond plan (satellite reporté, voir § 4).
 
 **Hors périmètre** : véhicules en mouvement, carte de toute une ligne ou du réseau, calculs sur le tracé.
 
@@ -76,21 +76,21 @@ Paramètres `line`, `date`, `trip` ; versions choisies d’après la date de ser
 
 - Onglets « Arrêts » / « Carte » dans la vue d’une course (`TripView`, V3) ; carte chargée au premier clic sur l’onglet (`next/dynamic`, `ssr: false`).
 - Tronçons colorés par la dérive (seuils de la V3), arrêts colorés par le retard, nom et retard au survol ou au toucher ; vue cadrée sur la course ; mention « tracé approximatif » pour les segments droits.
-- Sélecteur plan / satellite, attributions visibles en permanence, zoom au clavier ; hauteur adaptée sur mobile.
+- Attributions visibles en permanence, mention du fournisseur des fonds (adresse IP, § 4), zoom au clavier ; hauteur adaptée sur mobile.
 - La liste des arrêts reste l’alternative textuelle de la carte.
 
-**Acceptation** : `make frontend-check` ; contrôle visuel sur ordinateur et mobile (tracé WFS, segments droits, plan et satellite) ; rien ajouté au chargement initial de la page.
+**Acceptation** : `make frontend-check` ; contrôle visuel sur ordinateur et mobile (tracé WFS, segments droits) ; rien ajouté au chargement initial de la page.
 
 ### Étape 7 — Documentation
 
 Documentation : `doc/calculs.md` (rapprochement), `doc/site.md` et `doc/exploitation.md` (fonds de carte et leur configuration, attributions, volumétrie), ROADMAP (V4 livrée).
 
-## 4. Décisions à prendre
+## 4. Décisions
 
-1. **Bibliothèque** **(à valider)** : Leaflet (léger, tuiles raster, licence BSD-2-Clause) recommandé ; MapLibre GL pour des tuiles vectorielles.
-2. **Fonds de carte** **(responsable du projet)** : plan OpenStreetMap (politique d’usage défavorable à un usage intensif : fournisseur dédié ou serveur de tuiles pour un site public) ; satellite IGN (Géoplateforme, WMTS ouvert, sans clé) ; URL et attribution configurables (`NEXT_PUBLIC_MAP_TILES_PLAN`, `NEXT_PUBLIC_MAP_TILES_SATELLITE`).
-3. **Données personnelles** **(responsable du projet)** : les tuiles sont demandées par le navigateur de chaque visiteur, qui transmet son adresse IP au fournisseur : le mentionner, ou relayer les tuiles par le serveur.
-4. **Licence des tracés WFS** : vérifier la licence du jeu « Réseau transport commun lyonnais » sur le portail et la mention à afficher.
+1. **Bibliothèque** (décidé le 21/12/2026) : **MapLibre GL** (licence BSD-3-Clause), comme bus-tracker.fr ; tuiles vectorielles nettes à tout zoom ; son poids (environ 250 Ko compressé) ne pèse pas, la carte n’étant chargée qu’au clic sur l’onglet.
+2. **Fond de carte** (décidé le 21/12/2026) : **plan seul, OpenFreeMap** (style Liberty ; gratuit, sans clé ni limite de vues, sans garantie de service ; attribution « © OpenMapTiles © OpenStreetMap » obligatoire), URL du style configurable (`NEXT_PUBLIC_MAP_STYLE_URL`) pour changer de fournisseur sans code. **Satellite reporté** (pas primordial) : orthophotographies IGN en tuiles raster, possibles plus tard avec MapLibre.
+3. **Données personnelles** (décidé le 21/12/2026) : les tuiles sont demandées par le navigateur de chaque visiteur, qui transmet son adresse IP au fournisseur : **mention près de la carte**, pas de relais par le serveur.
+4. **Licence des tracés WFS** (vérifiée le 21/12/2026 sur le miroir data.gouv.fr, le portail Grand Lyon étant rendu en JavaScript) : jeux « Lignes de bus / de tramway / de métro et funiculaire du réseau Transports en Commun Lyonnais », **Licence Ouverte v2.0** (Etalab), producteur SYTRAL Mobilités ; mention à afficher sous la carte : « Tracés : SYTRAL Mobilités (Licence Ouverte) ». À confirmer sur la fiche du portail avant la livraison.
 
 ## 5. Points ouverts
 
