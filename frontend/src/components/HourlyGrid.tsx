@@ -438,33 +438,57 @@ export default function HourlyGrid({
       </div>
 
       <div className="hourly-grid-mobile" role="region" aria-label="Grille horaire par journée">
-        {comparing ? (
-          <p className="status-message">La comparaison s’affiche sur un écran plus large.</p>
-        ) : null}
-        {/* Jour le plus récent déplié d'emblée : une grille visible sans toucher. */}
-        {dates.map((date, index) => (
-          <details className="mobile-day-card" key={date} open={index === 0}>
-            <summary>
-              <time dateTime={date}>{formatServiceDate(date)}</time>
-              <span className="mobile-day-summary">{renderDailySummary(date)}</span>
-            </summary>
-            {onOpenDay && dailySummaries.get(date) ? (
-              <button type="button" className="day-open-mobile" onClick={() => openDay(date)}>
-                Détail de la journée
-              </button>
-            ) : null}
-            <table className="mobile-hour-table">
-              <tbody>
-                {Array.from({ length: 24 }, (_, hour) => (
-                  <tr key={hour}>
-                    <th scope="row">{`${String(hour).padStart(2, '0')}:00`}</th>
-                    <td>{renderHourContent(date, hour, false)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </details>
-        ))}
+        {/* Jour le plus récent déplié d'emblée : une grille visible sans toucher. Comparaison :
+            date comparée sous l'en-tête, seconde barre sous chaque heure, détail de chaque jour. */}
+        {dates.map((date, index) => {
+          const compareDate = comparedDate(date);
+          const compareHasData = comparing && (Boolean(comparedSummaries.get(compareDate)?.plannedTrips)
+            || comparedStats.some((stat) => stat.service_date === compareDate));
+          return (
+            <details className="mobile-day-card" key={date} open={index === 0}>
+              <summary>
+                <time dateTime={date}>{formatServiceDate(date)}</time>
+                <span className="mobile-day-summary">{renderDailySummary(date)}</span>
+              </summary>
+              {comparing ? (
+                <div className="mobile-day-compared">
+                  <span>
+                    comparé au <time dateTime={compareDate}>{formatServiceDate(compareDate)}</time>
+                  </span>
+                  <span className="mobile-day-summary">
+                    {compareLoading ? null : compareHasData ? renderDailySummary(compareDate, true) : (
+                      <span className="day-heading-empty">sans données</span>
+                    )}
+                  </span>
+                </div>
+              ) : null}
+              {onOpenDay && dailySummaries.get(date) ? (
+                <button type="button" className="day-open-mobile" onClick={() => openDay(date)}>
+                  {comparing ? `Détail du ${formatServiceDate(date)}` : 'Détail de la journée'}
+                </button>
+              ) : null}
+              {onOpenDay && compareHasData && comparedSummaries.get(compareDate) ? (
+                <button
+                  type="button"
+                  className="day-open-mobile is-compared"
+                  onClick={() => openDay(compareDate, true)}
+                >
+                  Détail du {formatServiceDate(compareDate)}
+                </button>
+              ) : null}
+              <table className="mobile-hour-table">
+                <tbody>
+                  {Array.from({ length: 24 }, (_, hour) => (
+                    <tr key={hour}>
+                      <th scope="row">{`${String(hour).padStart(2, '0')}:00`}</th>
+                      <td>{renderHourContent(date, hour)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          );
+        })}
       </div>
     </div>
   );

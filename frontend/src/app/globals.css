@@ -1673,6 +1673,25 @@ h1 {
     text-align: right;
   }
 
+  /* Comparaison : date comparée et sa pastille, en petit sous l'en-tête du jour. */
+  .mobile-day-compared {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px 8px 30px;
+    background: #f8fafc;
+    color: #64748b;
+    font-size: 0.72rem;
+  }
+
+  .mobile-day-compared > .mobile-day-summary {
+    margin-left: auto;
+  }
+
+  .mobile-day-compared .day-status {
+    opacity: 0.6;
+  }
+
   .mobile-hour-table {
     width: 100%;
     border-collapse: collapse;
@@ -2776,6 +2795,12 @@ h1 {
 .day-open-mobile:hover,
 .day-open-mobile:focus-visible {
   background: #eff6ff;
+}
+
+/* Détail de la journée comparée : même ligne, plus discrète. */
+.day-open-mobile.is-compared {
+  color: #64748b;
+  font-weight: 500;
 }
 
 .day-table {

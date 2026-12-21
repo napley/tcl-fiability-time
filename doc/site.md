@@ -39,7 +39,8 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 - **Comparaison** (« Comparer avec », `compare=-7`) : chaque date est comparée à la date décalée de N jours (−7, −14, −28, ou « Autre date… » ; un décalage non multiple de 7 est signalé).
   - Deux barres par heure, même échelle ; la comparée, plus fine et plus pâle, ouvre ses courses.
   - Seconde ligne dans l’en-tête du jour : date comparée et sa pastille, ou « sans données ».
-  - Second appel à `/api/stats`. Absente sur mobile.
+  - Second appel à `/api/stats`.
+  - **Mobile** : même seconde barre sous chaque heure ; sous l’en-tête du jour, « comparé au dim. 13/12 » avec sa pastille (ou « sans données ») ; deux lignes « Détail du … › », la journée affichée puis la journée comparée, plus discrète.
 
 ## Grille horaire
 
