@@ -2745,17 +2745,37 @@ h1 {
   text-decoration-color: currentColor;
 }
 
+/* Détail d'une journée (mobile) : ligne d'action pleine largeur entre l'en-tête du jour et
+   les heures, alignée sur elles (mêmes marges, même trait), chevron à droite. */
 .day-open-mobile {
-  margin: 8px 12px 0;
-  padding: 4px 10px;
-  border: 1px solid #cbd5e1;
-  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-top: 1px solid #edf1f5;
   background: #fff;
   color: #1e3a8a;
   font: inherit;
-  font-size: 0.75rem;
+  font-size: 0.8rem;
   font-weight: 600;
+  text-align: left;
   cursor: pointer;
+}
+
+.day-open-mobile::after {
+  content: '›';
+  content: '›' / ''; /* décoratif : non lu par les lecteurs d'écran */
+  color: #64748b;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.day-open-mobile:hover,
+.day-open-mobile:focus-visible {
+  background: #eff6ff;
 }
 
 .day-table {

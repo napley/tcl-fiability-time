@@ -13,6 +13,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 - **Vue d’une course** redessinée : récapitulatif en billet (départ, durée du trajet sur le trait, arrivée), en-tête allégé, courbe plus haute à l’échelle d’au moins ±3 min graduée en minutes, écarts courants en texte neutre, dérives des tronçons montrées par la seule couleur du trait et détaillées sous la courbe pour l’arrêt sélectionné (doc/site.md, « Vue d’une course »).
 - **Panneaux** : le « précédent » du navigateur ou du téléphone ferme le panneau (après être revenu de la vue d’une course à la liste), au lieu de quitter la page.
 - **Vue d’une course** : traits de séparation entre le titre, le billet et la courbe.
+- **Mobile** : « Détail de la journée » devient une ligne pleine largeur sous la date, alignée sur les heures, au lieu d’un petit bouton isolé.
 
 ## 17/12/2026
 

@@ -68,7 +68,7 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 - **⚠️** : alertes du jour, compte des perturbations (ℹ️ neutre s’il n’y a que des informations) ; détail perturbations d’abord.
 - ⏸️ et ⚠️ portent le sélecteur de variante `U+FE0F` (même rendu quelle que soit la police).
 - Étiquettes « Offre −30 % » et « Ligne retirée » : voir [Offre réduite](#offre-réduite).
-- Clic sur la date (« Détail de la journée » sur mobile) : panneau de la journée.
+- Clic sur la date : panneau de la journée ; sur mobile, ligne « Détail de la journée › » pleine largeur sous l’en-tête du jour, alignée sur les heures.
 
 `HoverPopover`, commun aux badges et à la pastille : ouvert au survol, clic, toucher ou focus ; fermé au clic extérieur ou par Échap ; rendu dans `document.body`, au-dessus ou en dessous du déclencheur.
 
