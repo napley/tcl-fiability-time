@@ -1918,7 +1918,9 @@ h1 {
 
 /* Sous-titre des en-têtes : l'heure ou la durée est la valeur prévue, le nombre coloré l'écart. */
 .trip-table-subhead {
+  display: inline-block; /* passe à la ligne d'un bloc, sous l'intitulé, si la colonne est étroite */
   margin-left: 4px;
+  white-space: nowrap;
   color: #94a3b8;
   font-size: 0.62rem;
   font-weight: 400;
@@ -2903,7 +2905,9 @@ h1 {
   font-variant-numeric: tabular-nums;
 }
 
-.day-table th {
+/* Sélecteurs d'enfant : sans eux, ces règles s'appliqueraient aussi au tableau des courses
+   imbriqué dans une heure dépliée (capitales, sans retour à la ligne, largeurs). */
+.day-table > thead > tr > th {
   padding: 4px;
   border-bottom: 1px solid #e2e8f0;
   color: #64748b;
@@ -2915,11 +2919,11 @@ h1 {
   white-space: nowrap;
 }
 
-.day-table th:nth-child(1) { width: 26%; }
+.day-table > thead > tr > th:nth-child(1) { width: 26%; }
 /* Colonne des signalements (⏸️, ⚠ N) étroite : « À l’heure » tient sur une ligne à 360 px. */
-.day-table th:nth-child(5) { width: 14%; }
+.day-table > thead > tr > th:nth-child(5) { width: 14%; }
 
-.day-table td {
+.day-table > tbody > tr > td {
   padding: 5px 4px;
   border-bottom: 1px solid #f1f5f9;
 }
@@ -2934,7 +2938,7 @@ h1 {
 }
 
 /* Chevron des heures : même dessin que les blocs repliables (.panel-disclosure). */
-.day-table .trip-table-toggle[aria-expanded]::before {
+.day-table-row .trip-table-toggle[aria-expanded]::before {
   content: '▸' / '';
   display: inline-block;
   width: 1em;
@@ -2943,12 +2947,12 @@ h1 {
   font-weight: 400;
 }
 
-.day-table .trip-table-toggle[aria-expanded='true']::before {
+.day-table-row .trip-table-toggle[aria-expanded='true']::before {
   content: '▾' / '';
 }
 
 /* Heure ouverte : pas de trait entre elle et son détail, qui la prolonge. */
-.day-table-row.is-open > td {
+.day-table > tbody > .day-table-row.is-open > td {
   border-bottom-color: transparent;
 }
 
@@ -2977,7 +2981,7 @@ h1 {
   margin-left: 6px;
 }
 
-.day-table-detail > td {
+.day-table > tbody > .day-table-detail > td {
   padding: 2px 8px 12px 20px;
   background: #f8fafc;
   border-bottom: 1px solid #e2e8f0;
@@ -2988,7 +2992,7 @@ h1 {
  * Après la règle de base (même spécificité : la dernière déclarée l'emporte).
  */
 @media (max-width: 640px) {
-  .day-table-detail > td {
+  .day-table > tbody > .day-table-detail > td {
     padding-left: 8px;
   }
 }
