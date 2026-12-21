@@ -6,15 +6,18 @@ const allowedDevOrigins = (process.env.NEXT_ALLOWED_DEV_ORIGINS ?? "")
   .map((origin) => origin.trim())
   .filter(Boolean);
 
-// Le site ne charge rien d'extérieur. 'unsafe-inline' : scripts d'hydratation de Next.
+// Seul extérieur : le fond de la carte d'une course (V4), tuiles, style, polices et icônes
+// d'OpenFreeMap ; worker de MapLibre servi par le site (/api/map-worker).
+// 'unsafe-inline' : scripts d'hydratation de Next.
 // En développement, Next a besoin d'eval et du WebSocket de rechargement à chaud : pas de CSP.
 const contentSecurityPolicy = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  "img-src 'self' data: blob: https://tiles.openfreemap.org",
   "font-src 'self'",
-  "connect-src 'self'",
+  "connect-src 'self' https://tiles.openfreemap.org",
+  "worker-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

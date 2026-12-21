@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { toTripShape } from './tripShape.ts';
+import { DRIFT_COLORS, straightShape, toTripShape, tripMapData } from './tripShape.ts';
 
 // Ligne de `pattern_shapes` au format réel (scripts/pattern_shapes.py) : JSONB décodé par pg.
 const segments = [
@@ -31,4 +31,57 @@ test('tronçons incohérents avec les arrêts : pas de tracé plutôt qu’une c
   const outOfRange = [{ coordinates: [[200, 45.76], [4.84, 45.76]], on_route: true }, segments[1]];
   assert.equal(toTripShape({ gid: '3571', segments: outOfRange }, 3).route, null);
   assert.equal(toTripShape({ gid: '3571', segments: 'pas un tableau' }, 3).route, null);
+});
+
+// Carte : données GeoJSON (tracé coloré comme la liste des arrêts, arrêts colorés par leur retard).
+const stop = (position: number, lon: number | null, delay: number | null) => ({
+  position,
+  stop_id: `3000${position}`,
+  stop_name: `Arrêt ${position}`,
+  stop_lat: lon === null ? null : 45.76,
+  stop_lon: lon,
+  scheduled_sec: 36_000 + position * 120,
+  delay_sec: delay,
+  drift_sec: null,
+});
+const shape = {
+  route: 'wfs' as const,
+  segments: [
+    { coordinates: [[4.83, 45.76], [4.835, 45.76]] as [number, number][], on_route: true },
+    { coordinates: [[4.835, 45.76], [4.84, 45.76]] as [number, number][], on_route: false },
+    { coordinates: [[4.84, 45.76], [4.845, 45.76]] as [number, number][], on_route: true },
+  ],
+};
+
+test('tronçons colorés comme la liste, pointillés hors du tracé ou non desservis', () => {
+  const stops = [stop(0, 4.83, 60), stop(1, 4.835, 120), stop(2, 4.84, null), stop(3, 4.845, 400)];
+  const classes = [null, 'is-steady', 'is-unknown', 'is-bad'] as const;
+  const data = tripMapData(stops, shape, [...classes], { first: 0, last: 2 });
+  const lines = data.lines.features.map((feature) => feature.properties);
+  assert.deepEqual(lines.map((line) => line.color), [DRIFT_COLORS['is-steady'], DRIFT_COLORS['is-unknown'], DRIFT_COLORS['is-unserved']]);
+  assert.deepEqual(lines.map((line) => line.dashed), [false, true, true]);
+  const points = data.points.features.map((feature) => feature.properties);
+  assert.deepEqual(points.map((point) => point.index), [0, 1, 2, 3]);
+  assert.deepEqual(points.map((point) => point.state), ['known', 'known', 'undated', 'unserved']);
+  assert.equal(points[0].color, '#22c55e');
+  assert.deepEqual(data.bounds, [[4.83, 45.76], [4.845, 45.76]]);
+});
+
+test('arrêt sans coordonnées : pas de pastille, tracé gardé', () => {
+  const stops = [stop(0, 4.83, 60), stop(1, null, 120), stop(2, 4.84, 90), stop(3, 4.845, 100)];
+  const data = tripMapData(stops, shape, [null, 'is-steady', 'is-steady', 'is-steady'], { first: 0, last: 3 });
+  assert.deepEqual(data.points.features.map((feature) => feature.properties.index), [0, 2, 3]);
+  assert.equal(data.lines.features.length, 3);
+});
+
+test('sans tracé calculé : arrêts reliés en ligne droite', () => {
+  const stops = [stop(0, 4.83, 60), stop(1, 4.835, null), stop(2, 4.84, 90)];
+  const straight = straightShape(stops);
+  assert.equal(straight.route, 'segments-droits');
+  assert.deepEqual(straight.segments, [
+    { coordinates: [[4.83, 45.76], [4.835, 45.76]], on_route: false },
+    { coordinates: [[4.835, 45.76], [4.84, 45.76]], on_route: false },
+  ]);
+  // Un arrêt sans coordonnées : pas de tronçon inventé, rien à dessiner.
+  assert.deepEqual(straightShape([stop(0, 4.83, 60), stop(1, null, 60)]), { route: null, segments: [] });
 });

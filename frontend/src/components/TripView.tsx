@@ -35,8 +35,15 @@ import {
   type TripStopsSource,
 } from '@/lib/tripStops';
 import type { TripJourney, TripStop, TripStopsResponse } from '@/types';
+import dynamic from 'next/dynamic';
 import DelayCurve from './DelayCurve';
 import { MeasuredMark } from './TripTable';
+
+// Carte (V4) chargée au premier clic sur l'onglet : MapLibre n'alourdit pas le reste du site.
+const TripMap = dynamic(() => import('./TripMap'), {
+  ssr: false,
+  loading: () => <p className="status-message" role="status">Chargement de la carte…</p>,
+});
 
 /* ------------------------------------------------------------------------------------------
  * Navigation : la vue d'une course remplace la liste dans le même panneau (plan-v3, étape 6).
@@ -644,6 +651,8 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
   const [highlighted, setHighlighted] = useState<number | null>(null);
   // Arrêt figé par un clic : le survol (courbe ou liste) ne déplace plus le curseur.
   const [pinned, setPinned] = useState(false);
+  // Onglet sous la courbe : liste des arrêts ou carte (V4).
+  const [tab, setTab] = useState<'stops' | 'map'>('stops');
 
   useEffect(() => {
     titleRef.current?.focus({ preventScroll: true });
@@ -739,6 +748,47 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
         ) : null}
         {hasStops ? (
           <>
+            <div className="trip-view-tabs" role="tablist" aria-label="Affichage de la course">
+              {([['stops', 'Arrêts'], ['map', 'Carte']] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  id={`trip-tab-${value}`}
+                  aria-selected={tab === value}
+                  aria-controls={`trip-panel-${value}`}
+                  className={`trip-view-tab${tab === value ? ' is-active' : ''}`}
+                  onClick={() => setTab(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {tab === 'map' ? (
+              <div id="trip-panel-map" role="tabpanel" aria-labelledby="trip-tab-map">
+                <TripMap
+                  lineId={lineId}
+                  serviceDate={serviceDate}
+                  tripId={journey.trip_id}
+                  stops={stops}
+                  segments={segments}
+                  range={range}
+                  highlighted={highlighted}
+                  onHover={(index) => {
+                    if (!pinned) setHighlighted(index);
+                  }}
+                  onPick={(index, touch) => {
+                    if (touch) {
+                      setPinned(false);
+                      setHighlighted(index);
+                    } else {
+                      pickStop(index, false);
+                    }
+                  }}
+                />
+              </div>
+            ) : null}
+            <div id="trip-panel-stops" role="tabpanel" aria-labelledby="trip-tab-stops" hidden={tab !== 'stops'}>
             <div className="trip-stops-head" aria-hidden="true">
               <span />
               <span>Arrêt</span>
@@ -763,6 +813,7 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
               }}
               listRef={listRef}
             />
+            </div>
             <details className="panel-disclosure trip-view-legend">
               <summary>Lire cette vue</summary>
               <TripLegend />

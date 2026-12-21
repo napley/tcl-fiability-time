@@ -2455,6 +2455,76 @@ h1 {
   text-transform: uppercase;
 }
 
+/* Onglets « Arrêts » / « Carte » (V4) : sélecteur segmenté sous la courbe. */
+.trip-view-tabs {
+  display: flex;
+  gap: 2px;
+  width: max-content;
+  margin: 8px 0 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: #f1f5f9;
+}
+
+.trip-view-tab {
+  min-height: 30px;
+  padding: 4px 16px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #475569;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.trip-view-tab.is-active {
+  background: #fff;
+  color: #10233f;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
+}
+
+.trip-view-tab:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+}
+
+/* Carte d'une course (V4, TripMap) : hauteur fixe, mentions en petit gris dessous. */
+.trip-map {
+  display: grid;
+  gap: 6px;
+}
+
+.trip-map-canvas {
+  height: 340px;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.trip-map-note {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.72rem;
+}
+
+.trip-map .maplibregl-ctrl-attrib {
+  font-size: 0.62rem;
+}
+
+@media (max-width: 640px) {
+  .trip-map-canvas {
+    height: 300px;
+  }
+}
+
+@media (pointer: coarse) {
+  .trip-view-tab {
+    min-height: 40px;
+  }
+}
+
 /* En-tête des colonnes de la liste, collé en haut de la zone qui défile. */
 .trip-stops-head {
   position: sticky;

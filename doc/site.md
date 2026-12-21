@@ -10,7 +10,7 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 - `frontend/start.sh` lit `FRONTEND_MODE` : développement par défaut (`npm run dev`) ou production (`npm run build` puis `npm run start` ; build à chaque démarrage, site indisponible environ une minute).
 - Commandes npm dans le conteneur : `make frontend-dev` (service), `make frontend-check` (lint, TypeScript, build), `make frontend-install` (après un changement de dépendances), `make frontend-test` (tests de `lib/`).
 - Image `node:26-alpine`. eslint reste en 9 (les plugins de `eslint-config-next` 16.4 ne gèrent pas eslint 10, malgré l’avertissement « deprecated ») ; TypeScript en 5.x (`typescript-eslint` exige moins de 6.1).
-- `next.config.mjs` : en-têtes de sécurité (`nosniff`, pas de cadre, `Referrer-Policy`, `Permissions-Policy`, sans `X-Powered-By`) ; CSP limitée au site en production seulement (le développement a besoin d’`eval` et du WebSocket).
+- `next.config.mjs` : en-têtes de sécurité (`nosniff`, pas de cadre, `Referrer-Policy`, `Permissions-Policy`, sans `X-Powered-By`) ; CSP limitée au site en production seulement (le développement a besoin d’`eval` et du WebSocket), plus `tiles.openfreemap.org` pour le fond de la carte d’une course et `worker-src 'self'` pour le worker de MapLibre.
 - `lib/db.ts` : requêtes interrompues après 15 s, connexion après 5 s ; une requête bloquée (verrou d’import) renvoie une 500. Erreurs écrites par `console.error` (`make logs-frontend`).
 
 ## Page et sélecteurs
@@ -119,7 +119,7 @@ Courses groupées par terminus, séparés par un trait, sous `DirectionSummary` 
 ### Mise en page
 
 - Partie fixe en haut : retour, « Course de 08:04 → terminus » (état et identifiant GTFS au survol), billet, courbe, ligne de détail ; un trait fin sépare le titre, le billet, la courbe et la liste.
-- Seule la liste des arrêts défile, sous l’en-tête Arrêt, Prévu, Écart ; « Lire cette vue » en fin de liste.
+- Seule la partie basse défile : onglets **Arrêts** et **Carte**, puis la liste sous l’en-tête Arrêt, Prévu, Écart, ou la carte ; « Lire cette vue » en fin de liste.
 - Écran de moins de 620 px de haut : tout défile.
 
 ### Billet
@@ -153,6 +153,17 @@ Sous la courbe, une **ligne de détail** de hauteur réservée : arrêt sélecti
 - arrêt non daté : cercle vide et « — » ; la dérive suivante part du dernier arrêt daté ;
 - entre deux arrêts, **trait coloré par la dérive** (`DRIFT_*` dans `lib/delays.ts`, `driftClass` dans `lib/tripStops.ts`) : `< −60 s` bleu (rattrapée), `≤ 60 s` vert (bruit de mesure), `≤ 180 s` orange, au-delà rouge, gris inconnue ;
 - le texte de la dérive (au-delà d’une minute : « ▲ +3 min sur ce tronçon », « ▼ −2 min rattrapées », « … depuis <arrêt> ») n’est pas dans la liste : ligne de détail, survol de l’arrêt, lecteurs d’écran.
+
+### Carte
+
+Onglet « Carte » (`TripMap.tsx`, V4), chargé au premier clic (`next/dynamic`, sans rendu serveur) : MapLibre GL et son worker ne pèsent pas sur le reste du site.
+
+- **Fond** : plan OpenFreeMap (style Liberty), demandé par le navigateur du visiteur ; mention sous la carte (adresse IP transmise à OpenFreeMap). Attributions toujours visibles : OpenFreeMap, OpenMapTiles, OpenStreetMap et « Tracés : SYTRAL Mobilités (Licence Ouverte) ».
+- **Worker** : servi par le site (`/api/map-worker`, lu dans `node_modules`, adresse versionnée, cache d’un an), MapLibre ne le trouvant pas une fois empaqueté.
+- **Tracé** (`/api/trips/shape`, `tripMapData` dans `lib/tripShape.ts`) : tronçon coloré comme le trait de la liste (gris inconnu un peu plus foncé, lisible sur le plan), sur un liseré blanc ; pointillé hors du tracé WFS ou s’il touche un arrêt non desservi. Sans tracé calculé : arrêts reliés en ligne droite (`straightShape`). Mention « tracé approximatif » dans ces deux cas.
+- **Arrêts** : pastilles colorées par le retard comme dans la liste (cercle vide non daté, gris non desservi) ; l’arrêt sélectionné est entouré, ramené dans le cadre s’il en sort. Clic, survol et toucher sélectionnent comme dans la liste (14 px de tolérance), la ligne de détail sous la courbe en donne le nom et l’écart.
+- **Gestes** : zoom à la molette avec Ctrl (⌘ sur Mac), déplacement à deux doigts sur mobile, pour ne pas piéger le défilement du panneau ; pas de rotation ; boutons ± ; clavier quand la carte a le focus. Libellés de MapLibre en français.
+- WebGL absent : message à la place de la carte ; la liste des arrêts reste l’alternative textuelle.
 
 ### Cas particuliers
 
@@ -221,6 +232,7 @@ Sous la courbe, une **ligne de détail** de hauteur réservée : arrêt sélecti
 | `GET /api/trips?line=T4&date=YYYY-MM-DD&hour=8[&direction=…]` | Courses d’un créneau, chargées à l’ouverture du panneau ou de l’heure |
 | `GET /api/trips/stops?line=T1&date=YYYY-MM-DD&trip=<trip_id>` | Arrêts d’une course dans l’ordre (`trip_stop_delays` dépliée par `unnest … WITH ORDINALITY`, noms de `stops`) : rang, horaire prévu, retard (null si inconnu), dérive (retard − retard du dernier arrêt connu, `withDrifts`), `source` ; `{ "source": null, "stops": [] }` sans retards par arrêt ; erreur 500 générique |
 | `GET /api/trips/shape?line=T1&date=YYYY-MM-DD&trip=<trip_id>` | Tracé d’une course pour la carte (V4) : tronçons de son motif dans `pattern_shapes`, retrouvé par `md5(array_to_string(stop_ids, '|'))` ; version des tracés en vigueur à la date, sinon la plus proche après ; `route` `wfs`, `segments-droits` ou null ; tronçons en nombre différent des arrêts ou mal formés : pas de tracé (`toTripShape`, `lib/tripShape.ts`) ; erreur 500 générique |
+| `GET /api/map-worker?v=<version>` | Worker de MapLibre (`maplibre-gl-worker.mjs` lu dans `node_modules`), en `text/javascript`, cache d’un an ; voir « Carte » |
 | `GET /api/offer?line=JD1&from=YYYY-MM-DD[&to=…]` | Journées où la ligne a été retirée (aucune course prévue, au moins une dans l’horaire d’une semaine avant), avec l’offre du réseau |
 | `GET /api/status` | Bloc « Statut » : dernière réussite et tentative des trois tâches (`task_runs`) ; `tasks` à `null` sans table ou sans base (gardée 30 s) |
 | `GET /api/about` | Encart « Les données du projet » (gardée 5 min) |

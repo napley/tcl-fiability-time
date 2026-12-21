@@ -80,6 +80,8 @@ Paramètres `line`, `date`, `trip` ; versions choisies d’après la date de ser
 
 ### Étape 6 — Composant carte
 
+**Fait le 21/12/2026**, sans contrôle visuel (rien ne tourne en local) : `TripMap.tsx`, MapLibre GL 6.23.0, onglets « Arrêts » / « Carte » ; écarts au plan : pas de sélecteur de fond (satellite reporté), style OpenFreeMap fixé dans le code plutôt que par `NEXT_PUBLIC_MAP_STYLE_URL` (variable lue à la construction de l’image, inutile tant qu’un seul fond existe), worker servi par `/api/map-worker`, repli en lignes droites tant que le tracé n’est pas calculé. Détail dans `doc/site.md`, « Carte ». Prévu initialement :
+
 - Onglets « Arrêts » / « Carte » dans la vue d’une course (`TripView`, V3) ; carte chargée au premier clic sur l’onglet (`next/dynamic`, `ssr: false`).
 - Tronçons colorés par la dérive (seuils de la V3), arrêts colorés par le retard, nom et retard au survol ou au toucher ; vue cadrée sur la course ; mention « tracé approximatif » pour les segments droits.
 - Attributions visibles en permanence, mention du fournisseur des fonds (adresse IP, § 4), zoom au clavier ; hauteur adaptée sur mobile.
