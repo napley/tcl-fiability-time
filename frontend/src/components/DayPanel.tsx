@@ -106,7 +106,7 @@ export default function DayPanel({ lineId, serviceDate, stats, summary, onClose 
         <details className="panel-disclosure">
           <summary>Aide</summary>
           <p className="trips-panel-note">
-            Une ligne par heure de départ : à l’heure = arrivée estimée à ±5 min, parmi les arrivées
+            Une ligne par heure de départ : suivies = départ et arrivée connus ; à l’heure = arrivée estimée à ±5 min, parmi les arrivées
             estimées. ⏸ heure touchée par une coupure de collecte (exclue du pourcentage du jour).
             ↺ trajets modifiés : bus retourné avant le terminus ou parti en cours de route, d’après
             sa position ; les usagers des arrêts non desservis n’ont pas eu leur bus.
@@ -119,7 +119,7 @@ export default function DayPanel({ lineId, serviceDate, stats, summary, onClose 
             <tr>
               <th scope="col">Heure</th>
               <th scope="col">Prévues</th>
-              <th scope="col">Estimées</th>
+              <th scope="col">Suivies</th>
               <th scope="col">À l’heure</th>
               <th scope="col"><span className="visually-hidden">Signalements</span></th>
             </tr>

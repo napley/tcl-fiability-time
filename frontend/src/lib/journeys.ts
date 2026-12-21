@@ -133,8 +133,8 @@ export const JOURNEY_DATA_LABELS: Record<JourneyDataKind, string> = {
   complete: 'Départ et arrivée connus',
   'start-only': 'Départ connu seulement',
   'end-only': 'Arrivée connue seulement',
-  theoretical: 'Sans temps réel',
-  missing: 'Non collectée',
+  theoretical: 'Planifiée',
+  missing: 'Planifiée, absente du flux',
   suspect: 'Annonce incohérente',
 };
 

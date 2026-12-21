@@ -44,7 +44,7 @@ export function DirectionSummary({ name, stat }: { name: string; stat?: HourlySt
               className="slot-summary-metric"
               title={`Départ et arrivée mesurés par GPS ou estimés en temps réel, sur ${planned} course(s) prévue(s) ; `
                 + `${stat.arrival_estimated_trip_count} arrivée(s) estimée(s), `
-                + `${stat.trip_count} course(s) vue(s) dans le flux`}
+                + `${stat.trip_count} course(s) avec du temps réel`}
             >
               <span className="slot-summary-label">Suivies</span>
               <strong>{stat.estimated_trip_count} sur {planned}</strong>
@@ -64,7 +64,7 @@ export function DirectionSummary({ name, stat }: { name: string; stat?: HourlySt
             ) : null}
           </>
         ) : (
-          <span className="slot-summary-empty">{planned} prévue(s), aucune dans le flux</span>
+          <span className="slot-summary-empty">{planned} prévue(s), toutes planifiées</span>
         )}
       </div>
     </div>

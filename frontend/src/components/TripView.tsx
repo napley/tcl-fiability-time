@@ -197,7 +197,27 @@ export function useTripView(serviceDate: string, panelRef: RefObject<HTMLElement
  * position GPS du véhicule est suivie de ◉ ; une arrivée estimée d'après sa dernière position
  * (repli GPS) n'en a pas ; sans aucune estimation, seule la durée prévue.
  */
-function TripSummary({ journey }: { journey: TripJourney }) {
+/**
+ * Course vue dans le flux sans aucune heure réelle au départ ni à l'arrivée (horaire
+ * théorique `T` seulement aux extrémités) : des arrêts intermédiaires peuvent être estimés.
+ */
+function hasNoEstimate(journey: TripJourney): boolean {
+  const measured = measuredDeltas(journey);
+  return journey.is_observed && journey.start_delay_stop_id === null
+    && journey.end_delay_stop_id === null && !measured.departure && !measured.arrival
+    && !isGpsFallbackArrival(journey);
+}
+
+/** Note d'une course planifiée (sans temps réel), selon ce qu'on en sait. */
+function plannedNote(journey: TripJourney, hasStops: boolean): string | null {
+  if (!journey.is_observed) return 'Planifiée : aucune donnée temps réel collectée pour cette course.';
+  if (!hasNoEstimate(journey)) return null;
+  return hasStops
+    ? 'Planifiée : pas de temps réel au départ ni à l’arrivée, seulement à quelques arrêts (ci-dessous).'
+    : 'Planifiée : TCL n’a publié aucun temps réel pour cette course.';
+}
+
+function TripSummary({ journey, hasStops }: { journey: TripJourney; hasStops: boolean }) {
   const measured = measuredDeltas(journey);
   const modified = routeModification(journey);
   const modificationNote = routeModificationNote(journey);
@@ -210,18 +230,12 @@ function TripSummary({ journey }: { journey: TripJourney }) {
     : isGpsFallbackArrival(journey) ? gpsFallbackArrivalPlace(journey.end_delay_lead_sec)
     : journey.end_delay_stop_id !== null && journey.end_delay_stop_id !== journey.end_stop_id
       ? estimatedArrivalPlace(journey) : null;
-  const noEstimate = journey.is_observed && journey.start_delay_stop_id === null
-    && journey.end_delay_stop_id === null && !measured.departure && !measured.arrival
-    && !isGpsFallbackArrival(journey);
-  const placesText = noEstimate
-    ? 'Dans le flux avec l’horaire théorique seulement : aucune estimation temps réel près des terminus.'
-    : [departurePlace, arrivalPlace].filter(Boolean).join(' · ');
+  const placesText = [departurePlace, arrivalPlace].filter(Boolean).join(' · ');
+  const planned = plannedNote(journey, hasStops);
   const places = placesText ? placesText.charAt(0).toUpperCase() + placesText.slice(1) : null;
   return (
     <div className="trip-summary">
-      {!journey.is_observed ? (
-        <p className="trip-summary-note">Course absente du flux temps réel collecté : horaires prévus seulement.</p>
-      ) : null}
+      {planned ? <p className="trip-summary-note">{planned}</p> : null}
       {journey.is_suspect ? (
         <p className="trip-summary-note is-warning">
           Heures publiées par TCL conservées telles quelles, mais avance de plus de 20 min
@@ -690,7 +704,7 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
             Course de {formatJourneyTime(journey.scheduled_departure_time_sec)} → {journey.direction_id}
           </h3>
         </div>
-        <TripSummary journey={journey} />
+        <TripSummary journey={journey} hasStops={hasStops} />
         {hasStops ? (
           <div className="trip-view-curve">
             <p className="trip-view-curve-title" aria-hidden="true">Retard au fil des arrêts</p>
@@ -717,8 +731,8 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
       <div className="trip-view-scroll">
         {error ? <p className="status-message status-error" role="alert">{error}</p> : null}
         {!error && !data ? <p className="status-message" role="status">Chargement des arrêts…</p> : null}
-        {/* Course absente du flux : la note du billet le dit déjà. */}
-        {data && !hasStops && journey.is_observed ? (
+        {/* Course planifiée (absente du flux ou sans temps réel) : la note du billet le dit déjà. */}
+        {data && !hasStops && journey.is_observed && !hasNoEstimate(journey) ? (
           <p className="trip-view-empty">
             Aucune donnée temps réel arrêt par arrêt pour cette course.
           </p>

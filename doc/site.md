@@ -80,7 +80,7 @@ Coque commune `SidePanel` ; le panneau ne se ferme pas quand le pointeur s’él
 - **Historique** : le panneau ajoute une entrée (`tclPanel` dans l’état d’historique, même URL), la vue d’une course une autre au-dessus (`tclTrip`). Le « précédent » du navigateur ou du téléphone revient de la course à la liste, puis ferme le panneau. Fermer, Échap ou le fond retirent ces entrées en une fois (`history.go(-1)` ou `-2`), sans laisser de « précédent » vide ; l’état de Next.js est toujours recopié.
 
 - **Créneau** (`TripsPanel`) : tableau des courses, chargées à l’ouverture ; note « couleur peu fiable » si la barre est hachurée (`partialColorNote`, `lib/journeys.ts`).
-- **Journée** (`DayPanel`) : aide repliée, puis une ligne par heure : couleur, prévues, suivies, part à l’heure, ⏸️, ↺ (total dans l’en-tête), ⚠. Une heure (chevron ▸/▾) se déplie sur ses courses (`HourTrips`), chargées à ce moment (plusieurs centaines par jour), sur un fond gris clair qui prolonge sa ligne.
+- **Journée** (`DayPanel`) : aide repliée, puis une ligne par heure : couleur, prévues, suivies (départ et arrivée connus), part à l’heure, ⏸️, ↺ (total dans l’en-tête), ⚠. Une heure (chevron ▸/▾) se déplie sur ses courses (`HourTrips`), chargées à ce moment (plusieurs centaines par jour), sur un fond gris clair qui prolonge sa ligne.
 - **Avis** (`PanelNotices`) en tête des deux panneaux :
   - coupures ⏸️ (nombre, durée) et alertes en bandeau replié, déplié sur le contenu des popovers (`CollectionGapList`, `AlertList`) ;
   - offre réduite en bandeau toujours déplié ;
@@ -91,7 +91,7 @@ Coque commune `SidePanel` ; le panneau ne se ferme pas quand le pointeur s’él
 Courses groupées par terminus, séparés par un trait, sous `DirectionSummary` (`SlotSummary.tsx` ; seul pendant le chargement), une ligne de sous-titre sans encadré :
 
 - « Arrivée (médiane) » : écart médian à l’arrivée ;
-- « Suivies N sur M » : départ et arrivée mesurés ou estimés, sur prévues ;
+- « Suivies N sur M » : départ et arrivée mesurés ou estimés, sur prévues ; « N prévue(s), toutes planifiées » si aucune n’a de temps réel ;
 - « ↺ N trajets modifiés » (`modified_trip_count`, compté sur `trip_journeys.route_modified`) ;
 - « ⚠ N annonces écartées » : annonces incohérentes.
 
@@ -100,7 +100,7 @@ Courses groupées par terminus, séparés par un trait, sous `DirectionSummary` 
 - Colonnes « Départ », « Arrivée », « Trajet », sous-titrées « prévu · écart » (en petit gris, sur la même ligne si elle le permet) : heure ou durée prévue, puis écart en minutes (coloré, barré pour une annonce incohérente).
 - **◉** (`MeasuredMark`, discret) : mesuré par GPS ; la durée l’est si départ et arrivée le sont.
 - Survol : sens et nature en toutes lettres (« Arrivée mesurée par GPS 3 min après l’heure prévue » ; le repli sur la dernière position GPS n’a pas ◉).
-- État : pastille pleine (départ et arrivée connus), demi-pastille (l’un des deux), cercle vide (horaire théorique seulement), point (non collectée), ⚠ (annonce incohérente).
+- État : pastille pleine (départ et arrivée connus), demi-pastille (l’un des deux), cercle vide « Planifiée » (dans le flux avec l’horaire théorique seulement aux extrémités), point « Planifiée, absente du flux », ⚠ (annonce incohérente). « Planifiée » désigne une course sans temps réel, « prévu » un horaire.
 - **↺** trajet modifié, détail au survol (« terminé 8 min avant le terminus prévu »).
 - Clic : vue de la course dans le même panneau ; « › » en bout de ligne l’indique.
 
@@ -128,7 +128,7 @@ D’après `trip_journeys`, sans cadre :
 
 - **Départ** à gauche, **Arrivée** à droite, durée du **Trajet** au centre sur le trait qui les relie (« Partie desservie » et trait pointillé pour un trajet modifié).
 - Valeur réelle en grand (◉ si GPS), écart coloré (barré si annonce incohérente), valeur prévue. Valeur réelle inconnue : l’horaire prévu prend sa place, en gris, avec « écart inconnu » si la course a été vue dans le flux (rien de plus sinon, la note le dit). Durées à la minute (« 44 min », « 1 h 05 », `formatTripDuration`).
-- Au-dessus : notes « annonce incohérente », « absente du flux temps réel collecté : horaires prévus seulement », trajet modifié. Course absente du flux : pas de message sur les arrêts en dessous (la note suffit) ; course vue sans retards par arrêt : une ligne discrète.
+- Au-dessus : note « annonce incohérente », trajet modifié, ou course **planifiée** (`plannedNote`) : « aucune donnée temps réel collectée » (absente du flux), « TCL n’a publié aucun temps réel » (horaire théorique seulement), ou « pas de temps réel au départ ni à l’arrivée, seulement à quelques arrêts » quand des arrêts intermédiaires sont estimés. Course planifiée : pas de message sur les arrêts en dessous (la note suffit) ; course avec départ ou arrivée mais sans retards par arrêt : une ligne discrète.
 - Dessous, le lieu de mesure **seulement s’il sort de l’ordinaire** (départ estimé près du départ, arrivée avant le terminus ou d’après la dernière position GPS, aucune estimation).
 - Au-dessus de la courbe, une mention seulement si les retards sont **estimés par TCL** (« en avance en début de ligne ») ; la précision GPS (±30 s) est dans « Lire cette vue ».
 
