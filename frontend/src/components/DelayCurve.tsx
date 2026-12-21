@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef, type PointerEvent } from 'react';
 import { delayStatus, STATUS_COLORS } from '@/lib/delays';
 import { formatCompactDelta } from '@/lib/journeys';
 import type { StopDrift } from '@/lib/tripStops';
@@ -16,8 +17,11 @@ interface DelayCurveProps {
   drifts: StopDrift[];
   range: { first: number; last: number };
   highlighted: number | null;
-  /** Toucher ou survoler un arrêt de la courbe : la liste défile jusqu'à lui. */
-  onSelect: (index: number) => void;
+  /**
+   * Toucher ou survoler un arrêt de la courbe : la liste défile jusqu'à lui ; `instant` pendant
+   * un glisser du doigt (pas d'animation à chaque arrêt traversé).
+   */
+  onSelect: (index: number, instant?: boolean) => void;
 }
 
 /**
@@ -30,6 +34,9 @@ interface DelayCurveProps {
  * déformée par l'étirement.
  */
 export default function DelayCurve({ stops, drifts, range, highlighted, onSelect }: DelayCurveProps) {
+  // Glisser du doigt (ou du stylet) sur la courbe : arrêt sous le doigt, -1 hors glisser.
+  const dragIndexRef = useRef(-1);
+  const pointerTypeRef = useRef('mouse');
   const known = stops.flatMap((stop, index) => (
     stop.delay_sec === null || index < range.first || index > range.last ? [] : [{ index, delay: stop.delay_sec }]
   ));
@@ -55,6 +62,22 @@ export default function DelayCurve({ stops, drifts, range, highlighted, onSelect
     top: y(order === 0 ? Math.max(...delays) : Math.min(...delays)),
   }));
 
+  /** Arrêt le plus proche de l'abscisse du pointeur (SVG étiré : rapport à sa largeur affichée). */
+  const indexAt = (event: PointerEvent<SVGSVGElement>): number => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const viewX = ((event.clientX - box.left) / box.width) * WIDTH;
+    return Math.min(stops.length - 1, Math.max(0, Math.round((viewX - PADDING) / step)));
+  };
+  const dragTo = (event: PointerEvent<SVGSVGElement>) => {
+    const index = indexAt(event);
+    if (index === dragIndexRef.current) return;
+    dragIndexRef.current = index;
+    onSelect(index, true);
+  };
+  const endDrag = () => {
+    dragIndexRef.current = -1;
+  };
+
   return (
     <div className="delay-curve-frame">
       <div className="delay-curve-scale" aria-hidden="true">
@@ -75,6 +98,17 @@ export default function DelayCurve({ stops, drifts, range, highlighted, onSelect
         preserveAspectRatio="none"
         aria-hidden="true"
         focusable="false"
+        onPointerDown={(event) => {
+          pointerTypeRef.current = event.pointerType;
+          if (event.pointerType === 'mouse') return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          dragTo(event);
+        }}
+        onPointerMove={(event) => {
+          if (dragIndexRef.current >= 0) dragTo(event);
+        }}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
       >
         {range.first > 0 ? (
           <rect className="delay-curve-unserved" x={0} y={0} width={x(range.first) - step / 2} height={HEIGHT} />
@@ -145,7 +179,10 @@ export default function DelayCurve({ stops, drifts, range, highlighted, onSelect
             onPointerEnter={(event) => {
               if (event.pointerType === 'mouse') onSelect(index);
             }}
-            onClick={() => onSelect(index)}
+            onClick={() => {
+              // Toucher ou stylet : arrêt déjà sélectionné au début du geste.
+              if (pointerTypeRef.current === 'mouse') onSelect(index);
+            }}
           />
         ))}
       </svg>

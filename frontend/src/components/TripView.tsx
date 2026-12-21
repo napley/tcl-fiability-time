@@ -359,7 +359,7 @@ interface StopListProps {
   range: { first: number; last: number };
   notes: { start: string | null; end: string | null };
   highlighted: number | null;
-  /** Survol d'un arrêt à la souris : le curseur de la courbe se place sur lui. */
+  /** Survol d'un arrêt à la souris, toucher ou clic : le curseur de la courbe se place sur lui. */
   onHover: (index: number) => void;
   listRef: RefObject<HTMLOListElement | null>;
 }
@@ -405,6 +405,7 @@ function StopList({ stops, source, drifts, segments, range, notes, highlighted, 
               onPointerEnter={(event) => {
                 if (event.pointerType === 'mouse') onHover(index);
               }}
+              onClick={() => onHover(index)}
             >
               {text ? (
                 <>
@@ -499,7 +500,7 @@ function TripLegend() {
       <ul className="trip-legend-text">
         <li>Retard le long de la ligne ; une pente montante signale du temps perdu.</li>
         <li>« max » et « min » : plus fort et plus faible retard de la course.</li>
-        <li>Touchez la courbe pour aller à l’arrêt ; survolez un arrêt de la liste pour le situer.</li>
+        <li>Touchez la courbe ou glissez le doigt dessus pour parcourir les arrêts ; survolez ou touchez un arrêt de la liste pour le situer.</li>
       </ul>
     </div>
   );
@@ -555,12 +556,12 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
     return () => controller.abort();
   }, [lineId, serviceDate, journey.trip_id]);
 
-  const showStop = useCallback((index: number) => {
+  const showStop = useCallback((index: number, instant = false) => {
     setHighlighted(index);
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     listRef.current?.querySelector(`[data-position="${index}"]`)?.scrollIntoView({
       block: 'center',
-      behavior: reducedMotion ? 'auto' : 'smooth',
+      behavior: instant || reducedMotion ? 'auto' : 'smooth',
     });
   }, []);
 

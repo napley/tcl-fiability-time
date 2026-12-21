@@ -2405,7 +2405,8 @@ h1 {
   width: 100%;
   height: 60px;
   overflow: visible;
-  touch-action: manipulation;
+  /* Glisser horizontal réservé au parcours des arrêts ; le défilement vertical reste possible. */
+  touch-action: pan-y;
 }
 
 .delay-curve-unserved {
@@ -2476,6 +2477,13 @@ h1 {
   column-gap: 8px;
   align-items: stretch;
   scroll-margin-top: 32px; /* sous l'en-tête des colonnes */
+}
+
+/* Arrêt sélectionnable au toucher ; `cursor: pointer` : sans lui, Safari iOS ne transmet
+   pas le toucher d'un élément non interactif. */
+.trip-stop[data-position] {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .trip-stop.is-highlighted {

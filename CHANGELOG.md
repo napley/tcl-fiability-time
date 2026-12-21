@@ -2,6 +2,13 @@
 
 Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres), **site** (affichage), **collecte** (données relevées) et **données** (constats sur le réseau ou les sources). Une ligne par changement ; le fonctionnement détaillé est dans le [README](README.md). Le serveur et le déploiement n’y figurent pas.
 
+## 21/12/2026
+
+### Site
+
+- **Vue d’une course** : sur mobile, toucher un arrêt de la liste le sélectionne et place le curseur de la courbe sur lui, comme le survol à la souris.
+- **Courbe d’une course** : sur mobile, glisser le doigt le long de la courbe parcourt les arrêts, et la liste défile avec lui.
+
 ## 17/12/2026
 
 ### Calculs
