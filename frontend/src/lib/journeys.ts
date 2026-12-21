@@ -161,7 +161,7 @@ export function routeModificationNote(journey: TripJourney): string | null {
   return `Trajet modifié : ${parts.join(' · ')}. Heures, écarts et durée portent sur la partie desservie.`;
 }
 
-/** Où le retard a été estimé : au terminus même ou à un arrêt voisin (voir README, « Calculs »). */
+/** Où le retard a été estimé : au terminus même ou à un arrêt voisin (voir doc/calculs.md). */
 export function measurementPlace(
   measuredAt: string | null,
   endpoint: string | null,

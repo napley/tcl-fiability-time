@@ -133,7 +133,7 @@ export interface TripStopsResponse {
 /**
  * Source d'un retard : `mesure` (position GPS), `estimation` (annonce `E` du flux) ou, à
  * l'arrivée seulement, `repli_gps` (arrivée estimée d'après la dernière position GPS, sans
- * mesure ni annonce : README, « Calculs »). `repli_gps` compte comme une estimation.
+ * mesure ni annonce : doc/calculs.md). `repli_gps` compte comme une estimation.
  */
 export type DelaySource = 'mesure' | 'estimation' | 'repli_gps';
 /** Morceau d'une ligne du journal des changements (`lib/changelog.ts`). */

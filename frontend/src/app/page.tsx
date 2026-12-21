@@ -9,7 +9,7 @@ import { SITE_DESCRIPTION, SITE_NAME, lineDescription, lineParam, linePath, line
 
 type PageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-// Référencement (README, « Référencement ») : un titre, une description, une URL canonique et
+// Référencement (doc/site.md, « Référencement ») : un titre, une description, une URL canonique et
 // un résumé rendu côté serveur par ligne. Une ligne inconnue ou une base injoignable
 // retombent sur l'accueil.
 async function resolveLine(

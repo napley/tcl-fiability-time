@@ -1,5 +1,5 @@
 // Règles d'affichage du bloc « Statut » : état et prochaine exécution de chaque tâche
-// (doc/plan-statut.md, section 4). Aucun import d'exécution ni alias « @/ » : le fichier
+// (doc/archives/plan-statut.md, section 4). Aucun import d'exécution ni alias « @/ » : le fichier
 // est exécuté tel quel par `node --test`.
 
 export type TaskId = 'collect' | 'collect-vehicles' | 'aggregate';

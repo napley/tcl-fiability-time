@@ -4,7 +4,7 @@ Ce plan se suit étape par étape. Chaque étape est **petite, testable et commi
 
 ## 0. Avant de commencer
 
-**À lire d’abord** : [`AGENTS.md`](../AGENTS.md), puis dans [`README.md`](../README.md) les sections « Calculs », « Positions des véhicules (collecte d’essai) », « Agrégation et import », « Base de données », « Frontend » et `make compare-positions` ; dans [`ROADMAP.md`](../ROADMAP.md), la section « V2 » et l’étape 3 des prochaines étapes (constats du 08/12/2026).
+**À lire d’abord** : [`AGENTS.md`](../../AGENTS.md), puis dans [`README.md`](../../README.md) les sections « Calculs », « Positions des véhicules (collecte d’essai) », « Agrégation et import », « Base de données », « Frontend » et `make compare-positions` ; dans [`ROADMAP.md`](../../ROADMAP.md), la section « V2 » et l’étape 3 des prochaines étapes (constats du 08/12/2026).
 
 **Vérification à la fin de chaque étape** :
 

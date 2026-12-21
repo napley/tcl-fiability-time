@@ -160,14 +160,14 @@ END_DELAY_SOURCE_CHECK_MIGRATION = f"""
     CHECK (end_delay_source IN ('mesure', 'estimation', 'repli_gps'))
 """
 # Trajet modifié (demi-tour avant le terminus ou départ en cours de route) : la fiche
-# décrit la partie desservie (README, section Calculs).
+# décrit la partie desservie (doc/calculs.md).
 TRIP_JOURNEY_ROUTE_MODIFIED_MIGRATION = """
     ALTER TABLE trip_journeys
     ADD COLUMN IF NOT EXISTS route_modified BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS served_start_offset_sec INTEGER NOT NULL DEFAULT 0
         CHECK (served_start_offset_sec >= 0)
 """
-# V3 : retards à chaque arrêt d'une course (README, section Calculs), une ligne par fiche de
+# V3 : retards à chaque arrêt d'une course (doc/calculs.md), une ligne par fiche de
 # `trip_journeys` qui en a, tableaux alignés sur les arrêts prévus ; un élément NULL de
 # `delay_sec` est un retard inconnu. Une seule source par course.
 STOP_DELAY_SOURCES = ("mesure", "estimation")

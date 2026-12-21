@@ -13,3 +13,5 @@ __pycache__
 frontend/next-env.d.ts
 # Version et journal des changements pour le site (deployment/site_info.sh)
 frontend/generated/
+# Notes personnelles sur le serveur, jamais publiées
+doc/prive/

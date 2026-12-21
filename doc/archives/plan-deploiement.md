@@ -1,10 +1,10 @@
 # Plan — droits sur le serveur et mise à jour automatique
 
-Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque étape est **petite, testable et commitable seule**, et ne passe à la suivante qu’une fois ses critères d’acceptation remplis. Il détaille l’étape 11 des prochaines étapes de [`ROADMAP.md`](../ROADMAP.md). Rédigé le 09/12/2026 ; **terminé le 15/12/2026** (étapes 1 à 3 en production, suites possibles dans la section 4).
+Ce plan se suit étape par étape, comme [`plan-v2.md`](plan-v2.md) : chaque étape est **petite, testable et commitable seule**, et ne passe à la suivante qu’une fois ses critères d’acceptation remplis. Il détaille l’étape 11 des prochaines étapes de [`ROADMAP.md`](../../ROADMAP.md). Rédigé le 09/12/2026 ; **terminé le 15/12/2026** (étapes 1 à 3 en production, suites possibles dans la section 4).
 
 ## 0. Avant de commencer
 
-**À lire d’abord** : [`AGENTS.md`](../AGENTS.md), puis dans [`README.md`](../README.md) les sections « Déploiement sur le serveur », « Mise à jour », « Configuration » et « Positions des véhicules (collecte d’essai) » ; `deployment/install.sh`, `deployment/update.sh` et les unités de `deployment/`.
+**À lire d’abord** : [`AGENTS.md`](../../AGENTS.md), puis dans [`README.md`](../../README.md) les sections « Déploiement sur le serveur », « Mise à jour », « Configuration » et « Positions des véhicules (collecte d’essai) » ; `deployment/install.sh`, `deployment/update.sh` et les unités de `deployment/`.
 
 **Vérification à la fin de chaque étape** : `make test` et, si le frontend est touché, `make frontend-check`. Les étapes 2 et 3 se vérifient en plus **sur le serveur**, à un moment calme, en suivant la procédure de l’étape.
 

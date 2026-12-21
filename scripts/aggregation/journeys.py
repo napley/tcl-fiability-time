@@ -359,7 +359,7 @@ def _served_ranks(stops: tuple[tuple[str, ...], list[int], list[int]], measure: 
 def attach_stop_delays(
     journeys: Iterable[dict], measured: dict[tuple[str, str], dict] | None, gtfs: dict | None,
 ) -> None:
-    """Retards à chaque arrêt des fiches (V3, `doc/plan-v3.md`, décision 1), en place.
+    """Retards à chaque arrêt des fiches (V3, `doc/archives/plan-v3.md`, décision 1), en place.
 
     Une seule source par course : `mesure` si la course a au moins un arrêt daté par GPS
     (`stop_delays` de la mesure, `positions.measure_service_date`), sans aucune valeur estimée ;

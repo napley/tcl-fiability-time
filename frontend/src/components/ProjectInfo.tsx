@@ -8,7 +8,7 @@ import type { AboutResponse, ChangelogInline, CollectionGapCause } from '@/types
 const numberFormat = new Intl.NumberFormat('fr-FR');
 
 // Journées recalculées avec les calculs actuels : les précédentes gardent l'ancienne méthode
-// (journée de 03:01 à 03:00), faute de GTFS de novembre 2026 pour les recalculer (README).
+// (journée de 03:01 à 03:00), faute de GTFS de novembre 2026 pour les recalculer (doc/calculs.md).
 const FULL_CALCULATION_SINCE = '2026-12-01';
 
 function frenchDate(isoDate: string | null): string {

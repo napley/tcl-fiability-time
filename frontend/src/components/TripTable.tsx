@@ -28,7 +28,7 @@ export function TripStateIcon({ kind }: { kind: JourneyDataKind }) {
 }
 
 /** Écart mesuré par la position GPS du véhicule (V2), plutôt qu'estimé par le flux. */
-/** Trajet modifié : demi-tour avant le terminus ou départ en cours de route (README, « Calculs »). */
+/** Trajet modifié : demi-tour avant le terminus ou départ en cours de route (doc/calculs.md). */
 export function RouteModifiedMark() {
   return <span className="trip-route-modified" aria-label="Trajet modifié">↺</span>;
 }

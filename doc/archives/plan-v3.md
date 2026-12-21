@@ -12,7 +12,7 @@ Révisé le 08/12/2026 après la V2 : les passages aux arrêts viennent en prior
 
 **Deux livraisons** (16/12/2026) : **A** = étapes 1 à 4 (calcul, table, référentiel des arrêts), déployée puis recalculée depuis le 04/12/2026 ; **B** = étapes 5 à 7 (route, vue d’une course, documentation), construite sur des données déjà en base. Rien ne tourne en local : les « vérifications sur base locale » des critères d’acceptation se font par des tests avec une base simulée, puis sur le serveur après déploiement.
 
-**À lire d’abord** : [`AGENTS.md`](../AGENTS.md), puis dans [`README.md`](../README.md) les sections « Calculs » (dont « Départ et arrivée mesurés par la position des véhicules »), « Agrégation et import », « Base de données », « Frontend » et `make compare-positions`.
+**À lire d’abord** : [`AGENTS.md`](../../AGENTS.md), puis dans [`README.md`](../../README.md) les sections « Calculs » (dont « Départ et arrivée mesurés par la position des véhicules »), « Agrégation et import », « Base de données », « Frontend » et `make compare-positions`.
 
 **Vérification à la fin de chaque étape** :
 

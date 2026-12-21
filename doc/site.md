@@ -1,0 +1,228 @@
+# Site (frontend)
+
+Comportement du site Next.js : grille, panneaux, vue d’une course, encarts, référencement et routes d’API. Vue d’ensemble dans le [README](../README.md), calculs dans [`calculs.md`](calculs.md). Composants dans `frontend/src/components/`, fonctions dans `frontend/src/lib/`.
+
+Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyzin Vénissieux ») ; les identifiants de code gardent leur nom.
+
+## Fonctionnement technique
+
+- Next.js (App Router, TypeScript) dans Compose, connecté à PostgreSQL par `DB_HOST=db`.
+- `frontend/start.sh` lit `FRONTEND_MODE` : développement par défaut (`npm run dev`) ou production (`npm run build` puis `npm run start` ; build à chaque démarrage, site indisponible environ une minute).
+- Commandes npm dans le conteneur : `make frontend-dev` (service), `make frontend-check` (lint, TypeScript, build), `make frontend-install` (après un changement de dépendances), `make frontend-test` (tests de `lib/`).
+- Image `node:26-alpine`. eslint reste en 9 (les plugins de `eslint-config-next` 16.4 ne gèrent pas eslint 10, malgré l’avertissement « deprecated ») ; TypeScript en 5.x (`typescript-eslint` exige moins de 6.1).
+- `next.config.mjs` : en-têtes de sécurité (`nosniff`, pas de cadre, `Referrer-Policy`, `Permissions-Policy`, sans `X-Powered-By`) ; CSP limitée au site en production seulement (le développement a besoin d’`eval` et du WebSocket).
+- `lib/db.ts` : requêtes interrompues après 15 s, connexion après 5 s ; une requête bloquée (verrou d’import) renvoie une 500. Erreurs écrites par `console.error` (`make logs-frontend`).
+
+## Page et sélecteurs
+
+### Accueil et choix de la ligne
+
+- Bandeau d’accueil : « Votre ligne est-elle à l’heure ? » et trois étapes.
+- « Comment lire ces chiffres », replié : GPS (◉) ou estimé, courses suivies, couleurs et hachures (seuils lus dans `lib/delays.ts`), coupures, alertes, annonces incohérentes.
+- Sans `line` valide : invitation à choisir une ligne au lieu de la grille, filtre « Ligne » mis en évidence (la réinitialisation y ramène).
+- `LineSelector` (`getLineGroupId`) range les lignes par famille, tri numérique dans chaque famille :
+  - avec estimations temps réel : tramway, Rhônexpress, C, trolleybus TB, bus, navettes, bus relais, cars (codes à 4 chiffres, temps réel partiel), autres ;
+  - puis « sans temps réel » : métro, funiculaire et Pleine Lune (horaire `T` seulement), navette fluviale NAVI1 et scolaires JD (près de 600), absentes du flux.
+- Champ de recherche ; sa croix l’efface et rend le focus au champ.
+
+### Filtres et légende
+
+- Ligne, terminus, période (du → au) et comparaison sur une ligne ; aides courtes dessous.
+- Mobile : un filtre par ligne ; comparaison masquée sous 640 px (la grille mobile ne l’affiche pas) ; légende repliée derrière un bouton « Légende ».
+- Date de fin : sélecteur natif sur écran tactile (`pointer: coarse`), valeur ramenée dans la période autorisée (iOS n’applique pas toujours `min`/`max`) ; à la souris, `EndDatePicker`, ouvert dès qu’un début est choisi, limité aux 8 jours à partir du début.
+- Écran tactile : les bandeaux repliables (légende, aide, alertes, coupures) font au moins 44 px de haut.
+
+### Période et comparaison
+
+- **8 jours au maximum** (`MAX_PERIOD_DAYS`, `lib/period.ts`, où se font les calculs de dates) : sans période, les 8 dernières dates ; une date seule, 8 jours à partir d’elle (ou jusqu’à elle) ; au-delà, raccourcie par la fin (aussi par `/api/stats`).
+- `service_date` arrive de `/api/stats` en horodatage : normalisé en `AAAA-MM-JJ` (`withPlainServiceDates`, `Dashboard.tsx`) avant tout calcul.
+- **Comparaison** (« Comparer avec », `compare=-7`) : chaque date est comparée à la date décalée de N jours (−7, −14, −28, ou « Autre date… » ; un décalage non multiple de 7 est signalé).
+  - Deux barres par heure, même échelle ; la comparée, plus fine et plus pâle, ouvre ses courses.
+  - Seconde ligne dans l’en-tête du jour : date comparée et sa pastille, ou « sans données ».
+  - Second appel à `/api/stats`. Absente sur mobile.
+
+## Grille horaire
+
+### Disposition
+
+- Une colonne par jour, la plus récente à droite ; 24 créneaux de 00:00 à 23:00.
+- Mobile : cartes empilées, la plus récente en haut et dépliée, chevron ▸/▾ ; badges d’un créneau à droite de sa barre.
+
+### Barre d’un créneau
+
+- **Largeur** proportionnelle au volume : départs prévus, ou courses vues si elles sont plus nombreuses ; 4 px au minimum.
+- **Nombre** dans la barre s’il y tient, sinon à droite (mesuré à l’affichage).
+- **Couleur** : pire terminus, chacun coloré par le retard médian de ses arrivées estimées (un terminus sans arrivée estimée ne compte pas). Gris « prévu » si aucune course n’a été vue.
+- **Hachures** si moins de la moitié des courses prévues ont une arrivée estimée (`PARTIAL_ARRIVAL_COVERAGE`).
+- Pas de popover. Toute la ligne du créneau est cliquable ; survol ou focus : mise en évidence ; clic, toucher ou Entrée : panneau des courses.
+- Le badge ⚠️ d’un créneau ne compte que les alertes propres à certaines heures ; une alerte présente à toutes les heures avec données n’apparaît que dans l’en-tête du jour (`buildDayAlertKeys`, `HourlyGrid.tsx`).
+
+### En-tête de jour
+
+- **Pastille** : part des courses arrivées à l’heure (±5 min) **parmi les arrivées estimées**, hors heures de coupure.
+  - ≥ 90 % vert, 75–90 % orange, < 75 % rouge (`DAY_ON_TIME_GREEN_MIN`, `DAY_ON_TIME_ORANGE_MIN`).
+  - Calcul course par course : les courses sans arrivée estimée ou à l’annonce incohérente ne comptent pas.
+  - Hachurée sous le même seuil que les barres (`isPartial`).
+  - Popover : pourcentage, nombre d’arrivées estimées, seuils.
+- **⏸️** : coupures du jour, détail et cause au survol.
+- **⚠️** : alertes du jour, compte des perturbations (ℹ️ neutre s’il n’y a que des informations) ; détail perturbations d’abord.
+- ⏸️ et ⚠️ portent le sélecteur de variante `U+FE0F` (même rendu quelle que soit la police).
+- Étiquettes « Offre −30 % » et « Ligne retirée » : voir [Offre réduite](#offre-réduite).
+- Clic sur la date (« Détail de la journée » sur mobile) : panneau de la journée.
+
+`HoverPopover`, commun aux badges et à la pastille : ouvert au survol, clic, toucher ou focus ; fermé au clic extérieur ou par Échap ; rendu dans `document.body`, au-dessus ou en dessous du déclencheur.
+
+## Panneaux
+
+Coque commune `SidePanel` ; le panneau ne se ferme pas quand le pointeur s’éloigne (bouton, Échap ou clic sur le fond).
+
+- **Créneau** (`TripsPanel`) : tableau des courses, chargées à l’ouverture ; note « couleur peu fiable » si la barre est hachurée (`partialColorNote`, `lib/journeys.ts`).
+- **Journée** (`DayPanel`) : aide repliée, puis une ligne par heure : couleur, prévues, suivies, part à l’heure, ⏸️, ↺ (total dans l’en-tête), ⚠. Une heure se déplie sur ses courses (`HourTrips`), chargées à ce moment (plusieurs centaines par jour).
+- **Avis** (`PanelNotices`) en tête des deux panneaux :
+  - coupures ⏸️ (nombre, durée) et alertes en bandeau replié, déplié sur le contenu des popovers (`CollectionGapList`, `AlertList`) ;
+  - offre réduite en bandeau toujours déplié ;
+  - « Légende des états », repliée.
+
+## Tableau des courses
+
+Courses groupées par terminus, sous `DirectionSummary` (`SlotSummary.tsx` ; seul pendant le chargement) :
+
+- « Arrivée (médiane) » : écart médian à l’arrivée ;
+- « Suivies N sur M » : départ et arrivée mesurés ou estimés, sur prévues ;
+- « ↺ N trajets modifiés » (`modified_trip_count`, compté sur `trip_journeys.route_modified`) ;
+- « ⚠ N annonces écartées » : annonces incohérentes.
+
+`TripTable`, une ligne par course :
+
+- Colonnes « Départ », « Arrivée », « Trajet », sous-titrées « prévu · écart » : heure ou durée prévue, puis écart en minutes (coloré, barré pour une annonce incohérente).
+- **◉** (`MeasuredMark`) : mesuré par GPS ; la durée l’est si départ et arrivée le sont.
+- Survol : sens et nature en toutes lettres (« Arrivée mesurée par GPS 3 min après l’heure prévue » ; le repli sur la dernière position GPS n’a pas ◉).
+- État : pastille pleine (départ et arrivée connus), demi-pastille (l’un des deux), cercle vide (horaire théorique seulement), point (non collectée), ⚠ (annonce incohérente).
+- **↺** trajet modifié, détail au survol (« terminé 8 min avant le terminus prévu »).
+- Clic : vue de la course dans le même panneau.
+
+## Vue d’une course
+
+`TripView` et sa navigation `useTripView` ; conception dans [`archives/plan-v3.md`](archives/plan-v3.md), étape 6.
+
+### Navigation
+
+- Un clic sur une course **remplace le contenu du panneau**. La liste reste montée, cachée : retour à la même position de défilement, focus sur la ligne de la course, par :
+  - « ← Courses de 08 h » (« ← Journée du 4 décembre » depuis une journée) ;
+  - Échap (premier appui : la liste ; second : fermeture) ;
+  - le retour du navigateur (`pushState` à l’ouverture, `popstate`).
+- URL `…&date=2026-12-04&hour=8&trip=<trip_id>` : ouvre le créneau sur la course (`/api/stats?date=…`, même hors période) ; course introuvable : liste du créneau, paramètres retirés.
+
+### Mise en page
+
+- Partie fixe en haut : retour, « Course de 08:04 → terminus » (état et identifiant GTFS au survol), billet, courbe, ligne de détail.
+- Seule la liste des arrêts défile, sous l’en-tête Arrêt, Prévu, Écart ; « Lire cette vue » en fin de liste.
+- Écran de moins de 620 px de haut : tout défile.
+
+### Billet
+
+D’après `trip_journeys`, sans cadre :
+
+- **Départ** à gauche, **Arrivée** à droite, durée du **Trajet** au centre sur le trait qui les relie (« Partie desservie » et trait pointillé pour un trajet modifié).
+- Valeur réelle en grand (◉ si GPS), écart coloré (barré si annonce incohérente, « écart inconnu » sans valeur), valeur prévue. Durées à la minute (« 44 min », « 1 h 05 », `formatTripDuration`).
+- Au-dessus : notes « annonce incohérente », « absente du flux », trajet modifié.
+- Dessous, le lieu de mesure **seulement s’il sort de l’ordinaire** (départ estimé près du départ, arrivée avant le terminus ou d’après la dernière position GPS, aucune estimation).
+- Au-dessus de la courbe, une mention seulement si les retards sont **estimés par TCL** (« en avance en début de ligne ») ; la précision GPS (±30 s) est dans « Lire cette vue ».
+
+### Courbe et ligne de détail
+
+`DelayCurve`, « Retard au fil des arrêts », SVG d’environ 90 px sans bibliothèque :
+
+- arrêts en abscisse ; échelle d’au moins ±3 min (une course calme paraît plate), graduée dans la marge (haut, 0, bas) ; référence à 0 ;
+- tronçons colorés par leur dérive, arrêts non desservis grisés ;
+- survol ou toucher d’un arrêt : la liste défile jusqu’à lui ; survol, toucher ou clic dans la liste : le curseur s’y place ;
+- tactile : glisser le doigt parcourt les arrêts, la liste suit ; rien n’est figé ;
+- souris : un clic (courbe ou liste) **fige l’arrêt** (curseur épais) ; un clic ailleurs le déplace, un second clic sur lui le libère ;
+- `aria-hidden` : la liste est l’alternative textuelle.
+
+Sous la courbe, une **ligne de détail** de hauteur réservée : arrêt sélectionné, écart, dérive du tronçon en toutes lettres.
+
+### Liste des arrêts
+
+« Thermomètre » d’après `trip_stop_delays` (`/api/trips/stops`) :
+
+- pastille colorée par le retard (seuils de la grille), nom, heure prévue, retard (en couleur seulement hors de la plage « à l’heure ») ;
+- arrêt non daté : cercle vide et « — » ; la dérive suivante part du dernier arrêt daté ;
+- entre deux arrêts, **trait coloré par la dérive** (`DRIFT_*` dans `lib/delays.ts`, `driftClass` dans `lib/tripStops.ts`) : `< −60 s` bleu (rattrapée), `≤ 60 s` vert (bruit de mesure), `≤ 180 s` orange, au-delà rouge, gris inconnue ;
+- le texte de la dérive (au-delà d’une minute : « ▲ +3 min sur ce tronçon », « ▼ −2 min rattrapées », « … depuis <arrêt> ») n’est pas dans la liste : ligne de détail, survol de l’arrêt, lecteurs d’écran.
+
+### Cas particuliers
+
+- **Premier tronçon d’une course mesurée** : gris, sans texte, raison au survol. Le départ est daté à la sortie du rayon de 250 m (30 s ou plus après le départ réel) : sa dérive paraîtrait rattrapée à tort.
+- **Trajet modifié** : arrêts hors de la partie desservie (`start_delay_stop_id`, `end_delay_stop_id`, `servedRange`) en pastille grisée et nom barré, heure prévue seule ; bandeau à la coupure (« Demi-tour à Cuire : 6 arrêts non desservis », « Départ en cours de route à … »).
+- **En-tête et liste peuvent différer** : une valeur estimée d’une course mesurée par GPS (`E`, repli `E`, repli GPS) reste dans le billet, pas dans la liste ; une arrivée peut être datée avant le terminus (repli `E`). Le terminus de la liste affiche alors « — » avec une courte mention.
+- **Annonce incohérente** : note en tête, arrêts affichés.
+- **Sans retards par arrêt** : billet seul et « Aucune donnée temps réel arrêt par arrêt pour cette course » (les arrêts d’une course sans données ne sont pas en base).
+
+## Offre réduite
+
+`OfferBadge`, `lib/offer.ts`.
+
+- Étiquette indigo **« Offre −30 % »** dans l’en-tête du jour, seule sur sa ligne sous la date et les badges (à droite de la date sur mobile), quand la ligne a moins de 90 % des courses prévues une semaine avant (plan de transport publié au dernier moment, grève).
+- Popover : baisse, courses prévues ce jour et une semaine avant (date de chaque horaire), même comparaison pour le réseau, rappel que la ponctualité porte sur les courses maintenues.
+- `/api/stats` joint `planned_offer` à chaque créneau (`offer_*`, `network_*`).
+- **Ligne retirée** (aucune statistique ce jour-là) : `/api/offer` donne ces journées, chargées après les statistiques sur la période demandée (sinon depuis la première date affichée). Colonne vide « Ligne retirée », sans pastille ni détail (`removedDays`, `HourlyGrid`).
+
+## Encarts sous la grille
+
+### Statut : collecte et calcul
+
+`StatusInfo`, au-dessus de « Les données du projet », replié ; `/api/status` chargé à l’ouverture puis chaque minute. Conception : [`archives/plan-statut.md`](archives/plan-statut.md).
+
+- Une ligne par tâche (« Horaires temps réel aux arrêts », « Positions GPS », « Calcul de la veille ») : pastille, dernière réussite (« il y a 3 min (15/12 à 16h02) », heure de Paris, âge calculé par le navigateur), prochaine exécution.
+- Pastille : à jour vert ; en retard orange ; interrompue ou en échec rouge ; en cours ou inconnu gris.
+- Règles (`lib/taskStatus.ts`, testées) : annonces en retard au-delà de 10 min, positions au-delà de 5 min, interrompues au-delà de 30 min ; calcul en cours 6 h après une tentative sans résultat puis en échec, en retard au-delà de 30 h.
+- Ni erreur, ni chemin, ni nom d’unité.
+- Horaires (120 s, 30 s, 05h30, 12h00) recopiés de `deployment/run.sh` et `deployment/tcl-aggregate.timer`, concordance vérifiée par `tests/test_deployment.py`.
+
+### Les données du projet
+
+`ProjectInfo`, replié, `/api/about` chargé à l’ouverture. Trois lignes (Données, Version, Changements) ; coupures, journées manquantes et à offre réduite en étiquettes.
+
+- **Données** :
+  - dernier calcul (heure de Paris, journée) et publication de l’horaire théorique de la dernière journée (`service_date_imports`) ;
+  - journées manquantes entre la première et la dernière (10 au plus) ;
+  - journées calculées (nombre, bornes) ; avant `FULL_CALCULATION_SINCE` (01/12/2026), mention de l’ancienne méthode (GTFS de novembre introuvable) ;
+  - courses suivies, lignes, rythme de collecte (passages 2 min, positions 30 s) ; part mesurée par GPS sur 7 journées ;
+  - disponibilité de la collecte sur 30 journées (durée par cause) ;
+  - 10 dernières journées à offre réduite sur le réseau.
+- **Version** : tag, lien vers le commit du dépôt public.
+- **Changements** : une carte par journée pour les trois dernières du [`CHANGELOG.md`](../CHANGELOG.md), lien vers le journal complet.
+- Le conteneur ne voit que `frontend/` : `deployment/site_info.sh` (`make update`, `site-info`, `up`, `frontend-dev`) écrit la version (`git describe`) et une copie du CHANGELOG dans `frontend/generated/` (ignoré par git), lus à chaque appel sans rebuild. Repli sur `../CHANGELOG.md` hors conteneur, « version de développement » sans fichier.
+
+## Référencement
+
+`lib/seo.ts`, testé par `make frontend-test` ; tout est lu à chaque requête.
+
+- `generateMetadata` (`app/page.tsx`) pose côté serveur, d’après `line`, titre (« Ligne C13 : ponctualité heure par heure · Fiabilité des lignes TCL »), description et Open Graph. Ligne inconnue (absente de `hourly_line_stats`) ou base injoignable : ceux de l’accueil.
+- URL canonique : `/?line=C13`, sans date, terminus ni comparaison.
+- `/robots.txt` (`app/robots.ts`) : tout sauf `/api/`.
+- `/sitemap.xml` (`app/sitemap.ts`) : l’accueil et les lignes **avec temps réel** (une arrivée mesurée ou estimée sur les 30 dernières journées, `listRealtimeLineIds`, `lib/lines.ts`) ; les autres (métro, JD…) restent accessibles, hors sitemap.
+- **Résumé de la ligne** rendu côté serveur en tête de la grille (`loadLineSummary`, `lib/lines.ts` ; phrases dans `lib/lineSummary.ts`) : sur 7 journées, courses prévues, arrivées connues, part à ±5 min (dès 20 arrivées), retard médian, part GPS, terminus ; annonces incohérentes exclues, toutes heures comprises (contrairement à la pastille du jour). La part à l’heure s’ajoute à la meta description.
+- Changement de ligne sans rechargement : `Dashboard` met à jour le titre de l’onglet (`lineTitle`) et recharge le résumé par `/api/lines/summary` (l’ancien disparaît aussitôt).
+- Adresse publique : `SITE_URL` ([Configuration](../README.md#configuration)), jamais dans le dépôt. Sans elle : ni canonique, ni lien vers le sitemap, sitemap vide.
+
+## Routes d’API
+
+| Route | Rôle |
+|---|---|
+| `GET /api/lines` | Lignes disponibles |
+| `GET /api/lines/summary?line=C13` | Résumé de la ligne sur ses 7 dernières journées (`{ lineId, sentences }`, mêmes phrases que la page serveur, `sentences` vide sans données) ; 400 si `line` est invalide, erreur 500 générique |
+| `GET /api/stats?line=T4[&date=…\|&from=…&to=…]` | Statistiques horaires par créneau et terminus, alertes et coupures qui chevauchent les créneaux, offre prévue de la ligne et du réseau ; période comme [ci-dessus](#période-et-comparaison) |
+| `GET /api/trips?line=T4&date=YYYY-MM-DD&hour=8[&direction=…]` | Courses d’un créneau, chargées à l’ouverture du panneau ou de l’heure |
+| `GET /api/trips/stops?line=T1&date=YYYY-MM-DD&trip=<trip_id>` | Arrêts d’une course dans l’ordre (`trip_stop_delays` dépliée par `unnest … WITH ORDINALITY`, noms de `stops`) : rang, horaire prévu, retard (null si inconnu), dérive (retard − retard du dernier arrêt connu, `withDrifts`), `source` ; `{ "source": null, "stops": [] }` sans retards par arrêt ; erreur 500 générique |
+| `GET /api/offer?line=JD1&from=YYYY-MM-DD[&to=…]` | Journées où la ligne a été retirée (aucune course prévue, au moins une dans l’horaire d’une semaine avant), avec l’offre du réseau |
+| `GET /api/status` | Bloc « Statut » : dernière réussite et tentative des trois tâches (`task_runs`) ; `tasks` à `null` sans table ou sans base (gardée 30 s) |
+| `GET /api/about` | Encart « Les données du projet » (gardée 5 min) |
+
+## Fichiers utiles
+
+- `lib/delays.ts` : seuils et couleurs des retards, seuils de dérive (seule définition côté frontend, aussi utilisée par `/api/stats`).
+- `lib/journeys.ts` : formatage et état des courses ; `lib/tripStops.ts` : dérives et partie desservie d’une course (testé).
+- `lib/period.ts` : dates et limite de période ; `lib/offer.ts` : offre réduite ; `lib/taskStatus.ts` : bloc « Statut » ; `lib/collectionGaps.ts` : libellés des causes de coupure.
+- Composants non cités plus haut : `HourlyBar`, `AlertBadge`, `CollectionGapBadge`.

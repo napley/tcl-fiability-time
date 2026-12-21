@@ -1,4 +1,4 @@
-# Intégration continue (doc/plan-deploiement.md, étape 1) : tests Python et vérification
+# Intégration continue (doc/archives/plan-deploiement.md, étape 1) : tests Python et vérification
 # du frontend sur les machines de GitHub, à chaque push (toutes les branches), à chaque
 # tag v* et sur les pull requests. Aucun secret, aucun accès au serveur : la mise à jour automatique
 # du serveur (étape 3) vérifiera seulement que ce workflow a réussi pour le commit du tag.

@@ -6,13 +6,13 @@ Révisé le 08/12/2026 : **source unique, le WFS Grand Lyon** (données officiel
 
 ## 0. Avant de commencer
 
-**Prérequis** : V3 livrée ([`plan-v3.md`](plan-v3.md)) : la carte est un onglet de la vue d’une course.
+**Prérequis** : V3 livrée ([`plan-v3.md`](archives/plan-v3.md)) : la carte est un onglet de la vue d’une course.
 
 **À lire d’abord** : [`ROADMAP.md`](../ROADMAP.md), section « V4 » (décision du 02/12/2026 : **pas de suivi en direct**, la carte montre une course passée) ; [`doc/api-donnees-grand-lyon.md`](api-donnees-grand-lyon.md), section 4 (couches WFS, URL, pièges) ; README, `make shapes-archive`.
 
 **Vérification** : `make test` et `make frontend-check` à la fin de chaque étape.
 
-**Règles** : français partout ; README dans le même commit que le code ; tests sans réseau, au format réel des réponses WFS ; le tracé sert **à l’affichage seulement**, jamais aux mesures.
+**Règles** : français partout ; documentation (README et `doc/`) dans le même commit que le code ; tests sans réseau, au format réel des réponses WFS ; le tracé sert **à l’affichage seulement**, jamais aux mesures.
 
 ## 1. Objectif et périmètre
 
@@ -43,9 +43,9 @@ Script d’analyse `scripts/diagnose_shapes.py` (`make diagnose-shapes`) : pour 
 
 Sur T1, T4, C1, C13, 38, 86, 115, puis sur toutes les lignes. **Repère** : un tracé calculé course par course place les arrêts à 2–4 m en médiane, toujours dans l’ordre (mesure du 08/12/2026 sur des tracés de bus-tracker.fr, à titre de comparaison seulement).
 
-**Acceptation** : chiffres notés dans le README ; décision de continuer (ou d’ajuster les seuils) prise sur ces chiffres.
+**Acceptation** : chiffres notés dans ce plan (étape 3) ; décision de continuer (ou d’ajuster les seuils) prise sur ces chiffres.
 
-**Fait le 08/12/2026** : `make diagnose-shapes`, algorithme dans `scripts/shape_matching.py` (déjà celui de l’étape 3). **97 % des courses** rapprochées sur tout le réseau, arrêts à 5 m du tracé en médiane (P95 21 m) ; détail et cas restants dans le README. Seuils ajustés sur ces chiffres : médiane ≤ 40 m (funiculaires à 33–37 m), maximale ≤ 150 m (terminus en gare routière, Perrache à 102–111 m), jusqu’à 10 % d’arrêts hors du tracé (un détour ou un arrêt déplacé ne fait plus rejeter tout le parcours). **Décision : continuer avec le WFS.**
+**Fait le 08/12/2026** : `make diagnose-shapes`, algorithme dans `scripts/shape_matching.py` (déjà celui de l’étape 3). **97 % des courses** rapprochées sur tout le réseau, arrêts à 5 m du tracé en médiane (P95 21 m) sur 170 312 courses (GTFS du 01/12, WFS du 08/12, 12 s pour tout le réseau) : lignes régulières 97 %, scolaires JD 89 % ; métros, trams, Rhônexpress, 115, 86, C13 à 100 %, funiculaires à 33–37 m (stations au centre d’un bâtiment, tracés de 4 sommets) ; 4 % de choix ambigus entre deux parcours de longueurs différentes, 6 % sur un tracé de travaux. Restent sans tracé : TS et JD858 (absentes du WFS), la 106, deux variantes de la C1 par la Cité Internationale ; sur T4, les trois derniers arrêts vers IUT Feyssine sont hors du tracé WFS (prolongement absent du WFS). Seuils ajustés sur ces chiffres : médiane ≤ 40 m (funiculaires à 33–37 m), maximale ≤ 150 m (terminus en gare routière, Perrache à 102–111 m), jusqu’à 10 % d’arrêts hors du tracé (un détour ou un arrêt déplacé ne fait plus rejeter tout le parcours). **Décision : continuer avec le WFS.**
 
 ### Étape 3 — Rapprochement d’une course et d’un tracé
 
@@ -64,7 +64,7 @@ Un rapprochement par **motif de course** (et non par course : quelques centaines
 
 Tables `line_shapes (wfs_version, gid, ligne, code_trace, sens, type_trace, coordinates JSONB)` et `pattern_shapes (gtfs_version, wfs_version, pattern_id, gid, score, segments JSONB)` remplies au premier besoin d’une version, tracé simplifié (Douglas-Peucker, environ 5 m) **(tolérance à valider sur une ligne sinueuse)** ; motif d’une course retrouvé par la suite de ses arrêts.
 
-**Acceptation** : tests d’import et de simplification ; volume en base noté dans le README.
+**Acceptation** : tests d’import et de simplification ; volume en base noté dans `doc/exploitation.md`.
 
 ### Étape 5 — Route `/api/trips/shape`
 
@@ -83,7 +83,7 @@ Paramètres `line`, `date`, `trip` ; versions choisies d’après la date de ser
 
 ### Étape 7 — Documentation
 
-README (rapprochement et ses chiffres, fonds de carte et leur configuration, attributions, volumétrie), ROADMAP (V4 livrée).
+Documentation : `doc/calculs.md` (rapprochement), `doc/site.md` et `doc/exploitation.md` (fonds de carte et leur configuration, attributions, volumétrie), ROADMAP (V4 livrée).
 
 ## 4. Décisions à prendre
 

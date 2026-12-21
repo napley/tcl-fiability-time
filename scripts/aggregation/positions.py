@@ -1,6 +1,6 @@
 """Passages mesurés par la position des véhicules (flux SIRI Lite Vehicle Monitoring).
 
-V2 (ROADMAP, doc/plan-v2.md) : le départ et l'arrivée d'une course se datent par ses
+V2 (ROADMAP, doc/archives/plan-v2.md) : le départ et l'arrivée d'une course se datent par ses
 positions GPS successives, là où le flux des passages n'a que des estimations `E`
 biaisées au départ (le départ réel est 2 à 3 min plus tard en médiane, constat du
 08/12/2026 sur T1, T2, 115 et C13 ; au terminus, `E` et les positions concordent).
@@ -404,7 +404,7 @@ def gps_fallback_arrival(
     return None
 
 
-# Retards à chaque arrêt (V3, doc/plan-v3.md, décision 2) : un arrêt intermédiaire est daté au
+# Retards à chaque arrêt (V3, doc/archives/plan-v3.md, décision 2) : un arrêt intermédiaire est daté au
 # moment où le véhicule arrive à STOP_APPROACH_M de l'arrêt, le long du parcours ; la marge
 # évite de dater à son redépart un véhicule arrêté quelques mètres avant le poteau.
 STOP_APPROACH_M = 30

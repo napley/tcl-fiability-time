@@ -17,7 +17,7 @@ export type TripStopRow = Omit<TripStop, 'drift_sec'>;
 
 /**
  * Dérive de chaque tronçon : retard à l'arrêt − retard au dernier arrêt précédent connu
- * (`plan-v3.md`, § 1). Null au premier arrêt connu et aux arrêts au retard inconnu ; un arrêt
+ * (`doc/archives/plan-v3.md`, § 1). Null au premier arrêt connu et aux arrêts au retard inconnu ; un arrêt
  * inconnu au milieu ne coupe pas la chaîne, la dérive suivante part du dernier arrêt connu.
  */
 export function withDrifts(stops: TripStopRow[]): TripStop[] {
@@ -117,7 +117,7 @@ type RouteFields = Pick<
 >;
 
 /**
- * Côtés modifiés d'un trajet (README, « Calculs ») : départ en cours de route (premier arrêt
+ * Côtés modifiés d'un trajet (doc/calculs.md) : départ en cours de route (premier arrêt
  * desservi après le premier arrêt prévu), fin avant le terminus (dernier arrêt desservi,
  * mesuré ou non, avant le terminus ; une estimation près du terminus, annonce `E` ou repli
  * GPS, n'en est pas une).
