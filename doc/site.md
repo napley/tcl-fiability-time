@@ -84,7 +84,7 @@ Coque commune `SidePanel` ; le panneau ne se ferme pas quand le pointeur s’él
 - **Avis** (`PanelNotices`) en tête des deux panneaux :
   - coupures ⏸️ (nombre, durée) et alertes en bandeau replié, déplié sur le contenu des popovers (`CollectionGapList`, `AlertList`) ;
   - offre réduite en bandeau toujours déplié ;
-  - « Légende des états », repliée.
+  - « Légende des états », repliée : états des courses, nature des écarts (◉ mesurés, sinon estimés), trajet modifié.
 
 ## Tableau des courses
 

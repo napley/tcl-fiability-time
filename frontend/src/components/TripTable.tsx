@@ -44,31 +44,28 @@ export function MeasuredMark() {
 
 const LEGEND_KINDS: JourneyDataKind[] = ['complete', 'start-only', 'end-only', 'theoretical', 'missing', 'suspect'];
 
-/** Légende des états, repliée par défaut, et rappel sur la nature des écarts (panneaux). */
+/** Légende des états et des écarts, repliée par défaut (panneaux). */
 export function TripStateLegend() {
   return (
-    <>
-      <details className="panel-disclosure">
-        <summary>Légende des états</summary>
-        <ul className="trips-panel-legend" aria-label="État des données">
-          {LEGEND_KINDS.map((kind) => (
-            <li key={kind}>
-              <TripStateIcon kind={kind} /> {JOURNEY_DATA_LABELS[kind]}
-            </li>
-          ))}
-          <li><MeasuredMark /> Écart mesuré par la position GPS du véhicule</li>
-          <li>
-            <RouteModifiedMark /> Trajet modifié : demi-tour avant le terminus ou départ en cours de route
-            (constaté par GPS) ; heures, écarts et durée portent sur la partie desservie
+    <details className="panel-disclosure">
+      <summary>Légende des états</summary>
+      <ul className="trips-panel-legend" aria-label="État des données">
+        {LEGEND_KINDS.map((kind) => (
+          <li key={kind}>
+            <TripStateIcon kind={kind} /> {JOURNEY_DATA_LABELS[kind]}
           </li>
-        </ul>
-      </details>
-      <p className="trips-panel-note">
-        Écarts en minutes par rapport à l’horaire prévu : <MeasuredMark /> mesurés par la position GPS
-        du véhicule, sinon estimés d’après les annonces temps réel de TCL ou, à défaut pour l’arrivée,
-        d’après la dernière position GPS. Cliquez une course pour son détail arrêt par arrêt.
-      </p>
-    </>
+        ))}
+        <li>
+          Écarts en minutes par rapport à l’horaire prévu : <span className="trip-measured" aria-hidden="true">◉</span> mesurés par la position
+          GPS du véhicule, sinon estimés d’après les annonces temps réel de TCL ou, pour l’arrivée,
+          d’après la dernière position GPS
+        </li>
+        <li>
+          <RouteModifiedMark /> Trajet modifié : demi-tour avant le terminus ou départ en cours de route
+          (constaté par GPS) ; heures, écarts et durée portent sur la partie desservie
+        </li>
+      </ul>
+    </details>
   );
 }
 
