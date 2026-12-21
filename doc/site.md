@@ -127,8 +127,8 @@ Courses groupées par terminus, sous `DirectionSummary` (`SlotSummary.tsx` ; seu
 D’après `trip_journeys`, sans cadre :
 
 - **Départ** à gauche, **Arrivée** à droite, durée du **Trajet** au centre sur le trait qui les relie (« Partie desservie » et trait pointillé pour un trajet modifié).
-- Valeur réelle en grand (◉ si GPS), écart coloré (barré si annonce incohérente, « écart inconnu » sans valeur), valeur prévue. Durées à la minute (« 44 min », « 1 h 05 », `formatTripDuration`).
-- Au-dessus : notes « annonce incohérente », « absente du flux », trajet modifié.
+- Valeur réelle en grand (◉ si GPS), écart coloré (barré si annonce incohérente), valeur prévue. Valeur réelle inconnue : l’horaire prévu prend sa place, en gris, avec « écart inconnu » si la course a été vue dans le flux (rien de plus sinon, la note le dit). Durées à la minute (« 44 min », « 1 h 05 », `formatTripDuration`).
+- Au-dessus : notes « annonce incohérente », « absente du flux temps réel collecté : horaires prévus seulement », trajet modifié. Course absente du flux : pas de message sur les arrêts en dessous (la note suffit) ; course vue sans retards par arrêt : une ligne discrète.
 - Dessous, le lieu de mesure **seulement s’il sort de l’ordinaire** (départ estimé près du départ, arrivée avant le terminus ou d’après la dernière position GPS, aucune estimation).
 - Au-dessus de la courbe, une mention seulement si les retards sont **estimés par TCL** (« en avance en début de ligne ») ; la précision GPS (±30 s) est dans « Lire cette vue ».
 

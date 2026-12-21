@@ -2264,22 +2264,25 @@ h1 {
   }
 }
 
+/* Retour à la liste : un lien, sans cadre (la zone de toucher de 44 px, sur écran tactile,
+   ne dessine plus une grosse pastille). */
 .trip-view-back {
+  display: inline-flex;
+  align-items: center;
   justify-self: start;
-  padding: 4px 10px;
-  border: 1px solid #cbd5e1;
-  border-radius: 999px;
-  background: #fff;
-  color: #1e3a8a;
-  font-size: 0.74rem;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
 }
 
 .trip-view-back:hover,
 .trip-view-back:focus-visible {
-  border-color: #1e3a8a;
-  background: #eff6ff;
+  text-decoration: underline;
 }
 
 .trip-view-heading {
@@ -2381,6 +2384,10 @@ h1 {
   border-top-style: dashed;
 }
 
+.trip-ticket-value .is-planned {
+  color: #94a3b8;
+}
+
 .trip-ticket-duration {
   color: #334155;
   font-size: 1rem;
@@ -2476,6 +2483,9 @@ h1 {
 
 .trip-view-empty {
   margin: 0;
+  padding: 8px 0;
+  color: #64748b;
+  font-size: 0.78rem;
 }
 
 /* Courbe du retard (DelayCurve) : étirée à la largeur, environ 90 px de haut, graduations

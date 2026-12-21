@@ -220,7 +220,7 @@ function TripSummary({ journey }: { journey: TripJourney }) {
   return (
     <div className="trip-summary">
       {!journey.is_observed ? (
-        <p className="trip-summary-note">Course absente du flux temps réel collecté.</p>
+        <p className="trip-summary-note">Course absente du flux temps réel collecté : horaires prévus seulement.</p>
       ) : null}
       {journey.is_suspect ? (
         <p className="trip-summary-note is-warning">
@@ -239,6 +239,7 @@ function TripSummary({ journey }: { journey: TripJourney }) {
           delta={journey.start_delay_sec}
           measured={measured.departure}
           struck={journey.is_suspect}
+          observed={journey.is_observed}
         />
         <SummaryTile
           place="middle"
@@ -248,6 +249,7 @@ function TripSummary({ journey }: { journey: TripJourney }) {
           delta={journey.duration_delta_sec}
           measured={measured.duration}
           struck={journey.is_suspect}
+          observed={journey.is_observed}
           partial={modified.start || modified.end}
         />
         <SummaryTile
@@ -258,6 +260,7 @@ function TripSummary({ journey }: { journey: TripJourney }) {
           delta={journey.end_delay_sec}
           measured={measured.arrival}
           struck={journey.is_suspect}
+          observed={journey.is_observed}
         />
       </dl>
       {places ? <p className="trip-summary-places">{places}</p> : null}
@@ -277,6 +280,8 @@ interface SummaryTileProps {
   struck: boolean;
   /** Trajet modifié : trait du billet en pointillé. */
   partial?: boolean;
+  /** Course vue dans le flux : sans elle, pas de mention « écart inconnu » (la note le dit). */
+  observed: boolean;
 }
 
 /**
@@ -284,9 +289,13 @@ interface SummaryTileProps {
  * valeur prévue. Au centre, la durée est posée sur le trait qui relie départ
  * et arrivée (pointillé pour un trajet modifié).
  */
-function SummaryTile({ place, label, value, planned, delta, measured, struck, partial = false }: SummaryTileProps) {
+function SummaryTile({ place, label, value, planned, delta, measured, struck, observed, partial = false }: SummaryTileProps) {
   const known = delta !== null;
-  const valueContent = (
+  // Valeur réelle inconnue : l'horaire prévu prend sa place, en gris, plutôt qu'un « — ».
+  const plannedOnly = value === '—';
+  const valueContent = plannedOnly ? (
+    <span className="is-planned">{planned}</span>
+  ) : (
     <>
       {value}
       {measured ? <MeasuredMark /> : null}
@@ -302,10 +311,12 @@ function SummaryTile({ place, label, value, planned, delta, measured, struck, pa
           </span>
         ) : valueContent}
       </dd>
-      <dd className={`trip-ticket-delta${known ? getDifferenceClass(delta) : ' is-unknown'}${struck ? ' is-struck' : ''}`}>
-        {known ? `${formatCompactDelta(delta)} min` : 'écart inconnu'}
-      </dd>
-      <dd className="trip-ticket-detail">prévu {planned}</dd>
+      {known || observed ? (
+        <dd className={`trip-ticket-delta${known ? getDifferenceClass(delta) : ' is-unknown'}${struck ? ' is-struck' : ''}`}>
+          {known ? `${formatCompactDelta(delta)} min` : 'écart inconnu'}
+        </dd>
+      ) : null}
+      <dd className="trip-ticket-detail">{plannedOnly ? 'prévu' : `prévu ${planned}`}</dd>
     </div>
   );
 }
@@ -706,8 +717,9 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
       <div className="trip-view-scroll">
         {error ? <p className="status-message status-error" role="alert">{error}</p> : null}
         {!error && !data ? <p className="status-message" role="status">Chargement des arrêts…</p> : null}
-        {data && !hasStops ? (
-          <p className="status-message trip-view-empty">
+        {/* Course absente du flux : la note du billet le dit déjà. */}
+        {data && !hasStops && journey.is_observed ? (
+          <p className="trip-view-empty">
             Aucune donnée temps réel arrêt par arrêt pour cette course.
           </p>
         ) : null}
