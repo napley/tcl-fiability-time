@@ -164,6 +164,15 @@ class UnitTests(unittest.TestCase):
         self.assertLess(block.index("aggregate_tcl_passages.py"), block.index("gtfs_prune.py"))
         self.assertIn('gtfs_prune.py --apply --min-age-days 30 --gtfs-dir "$TCL_DATA_DIR/gtfs"', block)
 
+    def test_pattern_shapes_follow_the_daily_aggregation_without_blocking_it(self):
+        # V4 : motifs nouveaux des journées récentes ; un échec n'arrête pas le service.
+        content = (DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
+        block = re.search(r"(?ms)^    aggregate\)$(.*?)^        ;;$", content).group(1)
+        self.assertLess(block.index("aggregate_tcl_passages.py"), block.index("pattern_shapes.py"))
+        self.assertLess(block.index("pattern_shapes.py"), block.index("gtfs_prune.py"))
+        self.assertIn('--shapes-dir "$TCL_DATA_DIR/shapes"', block)
+        self.assertIn("|| echo", block[block.index("pattern_shapes.py"):block.index("gtfs_prune.py")])
+
     def test_timers_start_existing_services(self):
         for name in TIMERS:
             with self.subTest(name):

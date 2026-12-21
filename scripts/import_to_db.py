@@ -218,6 +218,18 @@ STOPS_UPSERT = """
         stop_lon = EXCLUDED.stop_lon,
         parent_station = EXCLUDED.parent_station
 """
+# V4 : tronçons d'un motif de course pour la carte, par version des tracés WFS
+# (scripts/pattern_shapes.py, qui remplit la table).
+PATTERN_SHAPES_CREATE = """
+    CREATE TABLE IF NOT EXISTS pattern_shapes (
+        stops_key TEXT NOT NULL,
+        valid_from DATE NOT NULL,
+        line TEXT NOT NULL,
+        gid TEXT,
+        segments JSONB NOT NULL,
+        PRIMARY KEY (stops_key, valid_from)
+    )
+"""
 # Texte détaillé de l'alerte (champ `message` de l'API), affiché dans le frontend.
 SERVICE_ALERT_MESSAGE_MIGRATION = """
     ALTER TABLE service_alerts
@@ -337,7 +349,7 @@ SCHEMA_STATE_QUERY = f"""
     SELECT 'column', table_name || '.' || column_name
     FROM information_schema.columns
     WHERE table_schema = current_schema()
-      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts', 'planned_offer', 'service_date_imports', 'task_runs', 'trip_stop_delays', 'stops')
+      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts', 'planned_offer', 'service_date_imports', 'task_runs', 'trip_stop_delays', 'stops', 'pattern_shapes')
     UNION ALL
     SELECT 'index', indexname
     FROM pg_indexes
@@ -428,6 +440,8 @@ def pending_schema_migrations(state_rows) -> list[str]:
         pending.append(TRIP_STOP_DELAYS_CREATE)
     if not has_table("stops"):
         pending.append(STOPS_CREATE)
+    if not has_table("pattern_shapes"):
+        pending.append(PATTERN_SHAPES_CREATE)
     if has_table("service_alerts") and "service_alerts.message" not in columns:
         pending.append(SERVICE_ALERT_MESSAGE_MIGRATION)
     return pending

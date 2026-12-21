@@ -44,6 +44,11 @@ case "$service" in
             --state-file "$TCL_DATA_DIR/daily_pipeline_state.json" \
             --vehicles-dir "$TCL_VEHICLES_DIR" \
             --record-task aggregate
+        # Tronçons des motifs de course pour la carte (V4) : journées récentes, motifs pas
+        # encore calculés seulement ; un échec ne bloque pas la réduction du GTFS qui suit.
+        "$PYTHON" -u scripts/pattern_shapes.py \
+            --gtfs-dir "$TCL_DATA_DIR/gtfs" --shapes-dir "$TCL_DATA_DIR/shapes" \
+            || echo "⚠ Tracés des motifs non calculés : voir les messages ci-dessus." >&2
         # Puis réduction des versions du GTFS remplacées (ROADMAP, étape 13), dans le même
         # service : jamais pendant le téléchargement d'une version. Suppression définitive :
         # versions complètes gardées 30 jours après leur dernière date utile.

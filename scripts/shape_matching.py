@@ -23,10 +23,13 @@ Coordonnées en longitude, latitude (GeoJSON) ; calculs dans un plan local (proj
 """
 
 import bisect
+import json
+import lzma
 import math
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
 
 # Seuils mesurés le 08/12/2026 (make diagnose-shapes) : 15 m / 100 m rejetaient les
 # funiculaires (stations à 33-43 m d'un tracé de 4 sommets) et les terminus en gare
@@ -177,6 +180,23 @@ def shape_from_feature(feature: dict) -> Shape | None:
     properties = feature.get("properties") or {}
     return Shape(properties.get("gid"), str(properties.get("ligne") or "").strip(),
                  properties.get("type_trace"), points, gaps)
+
+
+def read_geojson(path: Path) -> dict:
+    """Couche WFS archivée (GeoJSON, compressé en .xz ou non)."""
+    content = path.read_bytes()
+    return json.loads(lzma.decompress(content) if path.suffix == ".xz" else content)
+
+
+def load_shapes(paths: list[Path]) -> dict[str, list[Shape]]:
+    """Tracés assemblés des couches `paths`, par code de ligne du WFS."""
+    by_line: dict[str, list[Shape]] = defaultdict(list)
+    for path in paths:
+        for feature in read_geojson(path).get("features", []):
+            shape = shape_from_feature(feature)
+            if shape is not None and shape.line:
+                by_line[shape.line].append(shape)
+    return by_line
 
 
 @dataclass

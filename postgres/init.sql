@@ -112,6 +112,19 @@ CREATE TABLE IF NOT EXISTS stops (
     parent_station TEXT
 );
 
+-- V4 : tronçons d'un motif de course (suite d'arrêts) pour la carte, par version des tracés
+-- WFS (jour de la version) ; stops_key = md5(array_to_string(stop_ids, '|')) ; segments :
+-- un tronçon par paire d'arrêts, {"coordinates": [[lon, lat], …], "on_route": bool} ; gid
+-- NULL : aucun tracé convenable, segments droits (scripts/pattern_shapes.py)
+CREATE TABLE IF NOT EXISTS pattern_shapes (
+    stops_key TEXT NOT NULL,
+    valid_from DATE NOT NULL,
+    line TEXT NOT NULL,
+    gid TEXT,
+    segments JSONB NOT NULL,
+    PRIMARY KEY (stops_key, valid_from)
+);
+
 CREATE TABLE IF NOT EXISTS collection_gaps (
     gap_start_at TIMESTAMPTZ NOT NULL,
     gap_end_at TIMESTAMPTZ NOT NULL,

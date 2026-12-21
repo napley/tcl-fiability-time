@@ -24,6 +24,7 @@ from scripts.import_to_db import (
     TRIP_STOP_DELAYS_UPSERT,
     SCHEMA_STATE_QUERY,
     STATUS_COLOR_MIGRATION,
+    PATTERN_SHAPES_CREATE,
     STOPS_CREATE,
     STOPS_UPSERT,
     database_config,
@@ -70,6 +71,7 @@ COMPLETE_SCHEMA_STATE = [
     ("column", "task_runs.task"),
     ("column", "trip_stop_delays.service_date"),
     ("column", "stops.stop_id"),
+    ("column", "pattern_shapes.stops_key"),
     ("index", "idx_trip_journeys_lookup"),
     (
         "constraint",
@@ -948,6 +950,15 @@ class StopsTests(unittest.TestCase):
         self.assertEqual(upserts[0], upserts[1])
         self.assertIn("ON CONFLICT (stop_id) DO UPDATE SET", STOPS_UPSERT)
         self.assertFalse(any(query.lstrip().startswith("DELETE") for query in database.queries()))
+
+    def test_pattern_shapes_table_is_created_once(self):
+        # V4 : tronçons des motifs de course (scripts/pattern_shapes.py).
+        state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "pattern_shapes.stops_key")]
+        self.assertEqual(pending_schema_migrations(state), [PATTERN_SHAPES_CREATE])
+        self.assertNotIn(PATTERN_SHAPES_CREATE, pending_schema_migrations(COMPLETE_SCHEMA_STATE))
+        self.assertIn("'pattern_shapes'", SCHEMA_STATE_QUERY)
+        init = (Path(__file__).resolve().parent.parent / "postgres" / "init.sql").read_text(encoding="utf-8")
+        self.assertIn("CREATE TABLE IF NOT EXISTS pattern_shapes (", init)
 
     def test_table_is_created_once(self):
         state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "stops.stop_id")]

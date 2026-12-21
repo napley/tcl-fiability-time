@@ -118,6 +118,16 @@ Chaque fiche de course porte `stop_delays` (V3, [`plan-v3.md`](archives/plan-v3.
 
 Les fiches (`trip_journeys`), la grille et ses couleurs ne dépendent pas des retards par arrêt (test `UnchangedJourneysTests`). Journal du pipeline : « Retards par arrêt : N course(s) mesurée(s) par GPS, M estimée(s), P % des arrêts datés » (part sur les arrêts des courses qui en ont).
 
+### Tracé d’une course (V4)
+
+Pour la carte d’une course ([plan](plan-v4.md)) ; le tracé sert à l’affichage seulement, jamais aux retards.
+
+- **Motif** : la suite d’arrêts d’une course (`stop_ids` de `trip_stop_delays`), identifiée par `stops_key` = `md5(array_to_string(stop_ids, '|'))`, calculé à l’identique en Python et en SQL.
+- **Version des tracés** : pour chaque couche WFS, l’archive en vigueur à la date de service (la dernière archivée ce jour-là ou avant, sinon la première) ; `valid_from` = jour de la plus récente d’entre elles, une couche qui change donnant une nouvelle version de tous les motifs.
+- **Rapprochement** (`scripts/shape_matching.py`) : parmi les tracés WFS dont `ligne` est le nom court de la ligne de la course dans le GTFS en vigueur (`route_short_name`), celui sur lequel les arrêts se projettent au plus près et dans l’ordre (distance médiane ≤ 40 m, maximale ≤ 150 m, au plus 10 % d’arrêts hors du tracé) ; un tracé de travaux seulement si aucun tracé nominal ne convient.
+- **Tronçons** : un par paire d’arrêts successifs, de la projection d’un arrêt à celle du suivant, simplifiés à 5 m (Douglas-Peucker), coordonnées au millionième de degré ; segment droit (`on_route` faux) pour un arrêt hors du tracé ou sans tracé convenable (`gid` vide).
+- **Calcul** (`scripts/pattern_shapes.py`) : après le calcul journalier, sur les 7 dernières journées, seulement les motifs absents de `pattern_shapes` pour la version en vigueur ; journées passées : `make shapes-backfill`.
+
 ### Durée complète et indicateurs
 
 - `effective_duration_sec` = durée GTFS prévue + `end_delay_sec` − `start_delay_sec` ; `duration_delta_sec` = durée estimée − durée prévue.

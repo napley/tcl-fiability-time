@@ -16,8 +16,6 @@ Usage :
 """
 
 import argparse
-import json
-import lzma
 import statistics
 import sys
 from collections import Counter, defaultdict
@@ -30,18 +28,13 @@ if __package__ in (None, ""):
 from scripts.env_files import gtfs_dir, load_env_files, shapes_dir
 from scripts.gtfs_loader import load_gtfs_file
 from scripts.gtfs_versions import CURRENT_GTFS_FILENAME, list_versions, select_version
-from scripts.shape_matching import Shape, match_pattern, shape_from_feature, to_xy
+from scripts.shape_matching import Shape, load_shapes, match_pattern, to_xy
 
 # Second meilleur tracé à moins de 2 m de score et de longueur différente de plus de
 # 200 m : vraie hésitation entre deux parcours. Le WFS publie souvent plusieurs tracés de
 # même géométrie (attributs différents) : le choix entre eux est sans conséquence.
 AMBIGUOUS_SCORE_GAP = 2.0
 AMBIGUOUS_LENGTH_GAP_M = 200.0
-
-
-def read_geojson(path: Path) -> dict:
-    content = path.read_bytes()
-    return json.loads(lzma.decompress(content) if path.suffix == ".xz" else content)
 
 
 def latest_archives(directory: Path) -> list[Path]:
@@ -52,17 +45,6 @@ def latest_archives(directory: Path) -> list[Path]:
         if layer not in latest or path.name > latest[layer].name:
             latest[layer] = path
     return sorted(latest.values())
-
-
-def load_shapes(paths: list[Path]) -> dict[str, list[Shape]]:
-    """Tracés assemblés, par code de ligne du WFS."""
-    by_line: dict[str, list[Shape]] = defaultdict(list)
-    for path in paths:
-        for feature in read_geojson(path).get("features", []):
-            shape = shape_from_feature(feature)
-            if shape is not None and shape.line:
-                by_line[shape.line].append(shape)
-    return by_line
 
 
 def trip_patterns(gtfs: dict, lines: set[str] | None) -> dict[tuple[str, tuple[str, ...]], int]:

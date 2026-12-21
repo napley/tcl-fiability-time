@@ -77,7 +77,7 @@ flowchart LR
 | `frontend` | conteneur Next.js (`FRONTEND_MODE` : développement, ou `next build` puis `next start`), dossier `frontend/` monté | Grille, panneaux et routes `/api/*` ; lit la base par le réseau interne de Compose (`DB_HOST=db`), avec un rôle en lecture seule si `FRONTEND_DB_USER` est défini ; port 3000 publié sur `127.0.0.1` seulement (`FRONTEND_BIND`), le site public passant par un proxy HTTPS |
 | Collecte | hôte, `tcl-collect.service` | Passages et alertes vers `TCL_DATA_DIR`, archive quotidienne |
 | Positions | hôte, `tcl-collect-vehicles.service` | Positions vers `TCL_VEHICLES_DIR`, hors de `TCL_DATA_DIR` |
-| Agrégation | hôte, `tcl-aggregate.timer` (05:30, relance à 12:00) | Lit les captures et le GTFS, calcule et importe dans `db` (rattrapage des dates manquées), puis réduit les versions du GTFS remplacées depuis plus de 30 jours (`gtfs_prune.py`) |
+| Agrégation | hôte, `tcl-aggregate.timer` (05:30, relance à 12:00) | Lit les captures et le GTFS, calcule et importe dans `db` (rattrapage des dates manquées), calcule les tronçons des nouveaux motifs de course pour la carte (`pattern_shapes.py`), puis réduit les versions du GTFS remplacées depuis plus de 30 jours (`gtfs_prune.py`) |
 | Tracés (V4) | hôte, `tcl-shapes-archive.timer` (07:30) | Archive les tracés des lignes du WFS Grand Lyon dans `TCL_DATA_DIR/shapes/` quand ils changent |
 | Sauvegarde | hôte, `tcl-db-backup.timer` (06:00) | `pg_dump` de `db` vers `TCL_DATA_DIR/backups/postgres/` (14 dernières conservées) |
 
@@ -119,6 +119,7 @@ tcl-fiability-time/
 │   ├── planned_offer.py              # Offre prévue face au GTFS d'une semaine avant (make planned-offer)
 │   ├── shapes_archive.py             # Archive des tracés des lignes par version (make shapes-archive, V4)
 │   ├── shape_matching.py             # Rapprochement d'une course et d'un tracé WFS, tronçons entre arrêts (V4)
+│   ├── pattern_shapes.py             # Tronçons des motifs de course en base, pour la carte (V4)
 │   ├── diagnose_shapes.py            # Qualité de ce rapprochement (make diagnose-shapes)
 │   ├── alerts_loader.py              # Alertes trafic
 │   ├── collection_gaps.py            # Détection et cause des coupures (CLI d'audit)
@@ -263,6 +264,7 @@ Les tests couvrent la collecte (écriture atomique, marqueurs, archivage), la le
 | `make compare-positions` (`scripts/compare_positions.py`) | Estimations `E` face aux passages déduits des positions GPS, aux mêmes arrêts (départ, arrêts 2 à N, terminus), par ligne : médiane, P10, P90 ; `COMPARE_ARGS="--date-from 2026-12-04 --lines T1,115"` |
 | `make shapes-archive` (`scripts/shapes_archive.py`, timer quotidien 07:30) | Archive les tracés des lignes du WFS Grand Lyon (cinq couches, GeoJSON xz) quand ils changent, la source n’ayant pas d’historique ; réponse vide ou tronquée refusée ; pour la carte de la V4 |
 | `make diagnose-shapes` (`scripts/diagnose_shapes.py`) | Qualité du rapprochement des courses et des tracés WFS (`scripts/shape_matching.py`) : distance médiane ≤ 40 m, maximale ≤ 150 m, au plus 10 % d’arrêts hors du tracé ; résultats dans [`doc/plan-v4.md`](doc/plan-v4.md) |
+| `make shapes-backfill` (`scripts/pattern_shapes.py`) | Tronçons des motifs de course pour la carte (V4, [calculs](doc/calculs.md#tracé-dune-course-v4)) sur des journées passées : `SHAPES_BACKFILL_ARGS="--date-from 2026-12-01 --date-to 2026-12-20"` (sans argument : les 7 derniers jours) ; seuls les motifs absents sont calculés |
 
 Prérequis : Python 3.10+ (bibliothèque standard, plus `psycopg` pour l’import), et Podman Compose ou Docker Compose pour les commandes frontend et PostgreSQL. Node.js/npm ne sont requis ni sur l’hôte ni pour les tests frontend.
 

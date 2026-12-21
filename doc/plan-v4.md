@@ -64,6 +64,8 @@ Un rapprochement par **motif de course** (et non par course : quelques centaines
 
 ### Étape 4 — Tracés en base
 
+**Fait le 21/12/2026, conception simplifiée** : une seule table `pattern_shapes (stops_key, valid_from, line, gid, segments JSONB)`, sans copie brute des tracés ; motif = empreinte md5 de `trip_stop_delays.stop_ids` ; calcul par `scripts/pattern_shapes.py` après le calcul journalier (7 derniers jours, motifs absents seulement) et `make shapes-backfill` pour les journées passées ; détail dans `doc/calculs.md`, « Tracé d’une course (V4) ». Reste à noter le volume en base après le premier calcul sur le serveur. Prévu initialement :
+
 Tables `line_shapes (wfs_version, gid, ligne, code_trace, sens, type_trace, coordinates JSONB)` et `pattern_shapes (gtfs_version, wfs_version, pattern_id, gid, score, segments JSONB)` remplies au premier besoin d’une version, tracé simplifié (Douglas-Peucker, environ 5 m) **(tolérance à valider sur une ligne sinueuse)** ; motif d’une course retrouvé par la suite de ses arrêts.
 
 **Acceptation** : tests d’import et de simplification ; volume en base noté dans `doc/exploitation.md`.
