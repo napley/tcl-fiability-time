@@ -359,14 +359,20 @@ interface StopListProps {
   range: { first: number; last: number };
   notes: { start: string | null; end: string | null };
   highlighted: number | null;
-  /** Survol d'un arrêt à la souris, toucher ou clic : le curseur de la courbe se place sur lui. */
+  /** Survol d'un arrêt à la souris : le curseur de la courbe se place sur lui (sauf arrêt figé). */
   onHover: (index: number) => void;
+  /** Clic à la souris : l'arrêt est figé (libéré par un second clic). */
+  onPick: (index: number) => void;
+  /** Toucher ou stylet : l'arrêt est sélectionné sans être figé (pas de survol à bloquer). */
+  onTouchSelect: (index: number) => void;
   listRef: RefObject<HTMLOListElement | null>;
 }
 
-function StopList({ stops, source, drifts, segments, range, notes, highlighted, onHover, listRef }: StopListProps) {
+function StopList({ stops, source, drifts, segments, range, notes, highlighted, onHover, onPick, onTouchSelect, listRef }: StopListProps) {
   const unservedBefore = range.first;
   const unservedAfter = stops.length - 1 - range.last;
+  // Type du dernier pointeur appuyé : le clic qui suit fige l'arrêt seulement à la souris.
+  const pointerTypeRef = useRef('mouse');
   const isServed = (index: number) => index >= range.first && index <= range.last;
   // Trait qui mène à l'arrêt : pointillé gris s'il touche un arrêt non desservi.
   const segmentAt = (index: number): string => {
@@ -405,7 +411,13 @@ function StopList({ stops, source, drifts, segments, range, notes, highlighted, 
               onPointerEnter={(event) => {
                 if (event.pointerType === 'mouse') onHover(index);
               }}
-              onClick={() => onHover(index)}
+              onPointerDown={(event) => {
+                pointerTypeRef.current = event.pointerType;
+              }}
+              onClick={() => {
+                if (pointerTypeRef.current === 'mouse') onPick(index);
+                else onTouchSelect(index);
+              }}
             >
               {text ? (
                 <>
@@ -500,7 +512,8 @@ function TripLegend() {
       <ul className="trip-legend-text">
         <li>Retard le long de la ligne ; une pente montante signale du temps perdu.</li>
         <li>« max » et « min » : plus fort et plus faible retard de la course.</li>
-        <li>Touchez la courbe ou glissez le doigt dessus pour parcourir les arrêts ; survolez ou touchez un arrêt de la liste pour le situer.</li>
+        <li>Survolez, touchez la courbe ou glissez le doigt dessus pour parcourir les arrêts ; survolez ou touchez un arrêt de la liste pour le situer.</li>
+        <li>À la souris, un clic fige l’arrêt (curseur épais) ; un second clic sur lui le libère.</li>
       </ul>
     </div>
   );
@@ -539,6 +552,8 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
   const [data, setData] = useState<TripStopsResponse | null>(null);
   const [error, setError] = useState('');
   const [highlighted, setHighlighted] = useState<number | null>(null);
+  // Arrêt figé par un clic : le survol (courbe ou liste) ne déplace plus le curseur.
+  const [pinned, setPinned] = useState(false);
 
   useEffect(() => {
     titleRef.current?.focus({ preventScroll: true });
@@ -564,6 +579,17 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
       behavior: instant || reducedMotion ? 'auto' : 'smooth',
     });
   }, []);
+
+  /** Clic : fige l'arrêt, ou le libère si c'est déjà l'arrêt figé. */
+  const pickStop = (index: number, scrollList: boolean) => {
+    if (pinned && highlighted === index) {
+      setPinned(false);
+      return;
+    }
+    setPinned(true);
+    if (scrollList) showStop(index);
+    else setHighlighted(index);
+  };
 
   const stops = data?.stops ?? [];
   const source = data?.source ?? null;
@@ -597,7 +623,15 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
               drifts={drifts}
               range={range}
               highlighted={highlighted}
-              onSelect={showStop}
+              pinned={pinned}
+              onHover={(index) => {
+                if (!pinned) showStop(index);
+              }}
+              onPick={(index) => pickStop(index, true)}
+              onDrag={(index) => {
+                setPinned(false);
+                showStop(index, true);
+              }}
             />
           </div>
         ) : null}
@@ -626,7 +660,14 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
               range={range}
               notes={headerOnlyNotes(journey, source, stops, range)}
               highlighted={highlighted}
-              onHover={setHighlighted}
+              onHover={(index) => {
+                if (!pinned) setHighlighted(index);
+              }}
+              onPick={(index) => pickStop(index, false)}
+              onTouchSelect={(index) => {
+                setPinned(false);
+                setHighlighted(index);
+              }}
               listRef={listRef}
             />
             <details className="panel-disclosure trip-view-legend">

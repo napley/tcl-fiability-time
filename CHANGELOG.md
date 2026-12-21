@@ -9,6 +9,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 - **Vue d’une course** : sur mobile, toucher un arrêt de la liste le sélectionne et place le curseur de la courbe sur lui, comme le survol à la souris.
 - **Courbe d’une course** : sur mobile, glisser le doigt le long de la courbe parcourt les arrêts, et la liste défile avec lui.
 - **Courbe d’une course** : petit titre « Retard au fil des arrêts » au-dessus de la courbe, et courbe plus large (marge des repères « max » et « min » réduite à leur texte).
+- **Courbe d’une course** : à la souris, un clic sur un arrêt (courbe ou liste) le fige, le survol ne le déplace plus ; un second clic le libère.
 
 ## 17/12/2026
 

@@ -17,11 +17,14 @@ interface DelayCurveProps {
   drifts: StopDrift[];
   range: { first: number; last: number };
   highlighted: number | null;
-  /**
-   * Toucher ou survoler un arrêt de la courbe : la liste défile jusqu'à lui ; `instant` pendant
-   * un glisser du doigt (pas d'animation à chaque arrêt traversé).
-   */
-  onSelect: (index: number, instant?: boolean) => void;
+  /** Arrêt figé par un clic : curseur plus épais. */
+  pinned: boolean;
+  /** Survol d'un arrêt à la souris (ignoré par la vue si un arrêt est figé). */
+  onHover: (index: number) => void;
+  /** Clic sur un arrêt à la souris : fige l'arrêt, ou le libère s'il l'était déjà. */
+  onPick: (index: number) => void;
+  /** Toucher ou glisser du doigt : arrêt sous le doigt, liste défilée sans animation. */
+  onDrag: (index: number) => void;
 }
 
 /**
@@ -33,7 +36,7 @@ interface DelayCurveProps {
  * trait pointillé à leur hauteur et valeur dans la marge de gauche, en HTML pour ne pas être
  * déformée par l'étirement.
  */
-export default function DelayCurve({ stops, drifts, range, highlighted, onSelect }: DelayCurveProps) {
+export default function DelayCurve({ stops, drifts, range, highlighted, pinned, onHover, onPick, onDrag }: DelayCurveProps) {
   // Glisser du doigt (ou du stylet) sur la courbe : arrêt sous le doigt, -1 hors glisser.
   const dragIndexRef = useRef(-1);
   const pointerTypeRef = useRef('mouse');
@@ -72,7 +75,7 @@ export default function DelayCurve({ stops, drifts, range, highlighted, onSelect
     const index = indexAt(event);
     if (index === dragIndexRef.current) return;
     dragIndexRef.current = index;
-    onSelect(index, true);
+    onDrag(index);
   };
   const endDrag = () => {
     dragIndexRef.current = -1;
@@ -142,7 +145,7 @@ export default function DelayCurve({ stops, drifts, range, highlighted, onSelect
         ))}
         {highlighted !== null ? (
           <line
-            className="delay-curve-cursor"
+            className={`delay-curve-cursor${pinned ? ' is-pinned' : ''}`}
             x1={x(highlighted)}
             x2={x(highlighted)}
             y1={0}
@@ -183,11 +186,11 @@ export default function DelayCurve({ stops, drifts, range, highlighted, onSelect
             width={step}
             height={HEIGHT}
             onPointerEnter={(event) => {
-              if (event.pointerType === 'mouse') onSelect(index);
+              if (event.pointerType === 'mouse') onHover(index);
             }}
             onClick={() => {
               // Toucher ou stylet : arrêt déjà sélectionné au début du geste.
-              if (pointerTypeRef.current === 'mouse') onSelect(index);
+              if (pointerTypeRef.current === 'mouse') onPick(index);
             }}
           />
         ))}

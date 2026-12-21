@@ -2446,6 +2446,10 @@ h1 {
   stroke-width: 1;
 }
 
+.delay-curve-cursor.is-pinned {
+  stroke-width: 2.5;
+}
+
 .delay-curve-segment {
   stroke-width: 2.5;
   stroke-linecap: round;
