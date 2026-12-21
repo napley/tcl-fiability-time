@@ -7,7 +7,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from scripts.shapes_archive import WFS_LAYERS, archive_all, archive_wfs_layer
+from scripts.shapes_archive import WFS_LAYERS, archive_all, archive_wfs_layer, version_for_date
 
 
 def wfs_layer(last_update: str = "2026-12-08T01:15:00+01:00", lon: float = 4.93198833) -> bytes:
@@ -65,6 +65,48 @@ class ArchiveAllTests(unittest.TestCase):
 
         self.assertEqual(failures, 1)
         self.assertEqual(archived, sorted(layer for layer in WFS_LAYERS if "tram" not in layer))
+
+
+
+class VersionForDateTests(unittest.TestCase):
+    """Version des tracés en vigueur à une date de service (étape 1)."""
+
+    LAYER = "tcl_sytral.tcllignebus_2_0_0"
+
+    def archive(self, directory: Path, day: str, digest: str, layer: str = LAYER) -> Path:
+        path = directory / f"{layer}-{day}-{digest}.geojson.xz"
+        path.write_bytes(lzma.compress(wfs_layer()))
+        return path
+
+    def test_latest_archive_on_or_before_the_date(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            first = self.archive(directory, "20261208", "aaaaaaaaaaaa")
+            second = self.archive(directory, "20261215", "bbbbbbbbbbbb")
+            self.archive(directory, "20261210", "cccccccccccc", layer="tcl_sytral.tcllignetram_2_0_0")
+            self.assertEqual(version_for_date(directory, self.LAYER, date(2026, 12, 14)), first)
+            self.assertEqual(version_for_date(directory, self.LAYER, date(2026, 12, 15)), second)
+            self.assertEqual(version_for_date(directory, self.LAYER, date(2026, 12, 20)), second)
+
+    def test_dates_before_the_first_archive_use_the_first_one(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            first = self.archive(directory, "20261208", "aaaaaaaaaaaa")
+            self.archive(directory, "20261215", "bbbbbbbbbbbb")
+            self.assertEqual(version_for_date(directory, self.LAYER, date(2026, 11, 25)), first)
+
+    def test_no_archive(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertIsNone(version_for_date(Path(temp), self.LAYER, date(2026, 12, 14)))
+            self.assertIsNone(version_for_date(Path(temp) / "absent", self.LAYER, date(2026, 12, 14)))
+
+    def test_temporary_files_and_other_names_are_ignored(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            first = self.archive(directory, "20261208", "aaaaaaaaaaaa")
+            (directory / f".{self.LAYER}-20261215-bbbbbbbbbbbb.geojson.xz.abc.tmp").write_bytes(b"")
+            (directory / f"{self.LAYER}-notes.txt").write_text("x")
+            self.assertEqual(version_for_date(directory, self.LAYER, date(2026, 12, 20)), first)
 
 
 if __name__ == "__main__":

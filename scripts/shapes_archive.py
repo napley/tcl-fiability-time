@@ -131,6 +131,25 @@ def archive_all(directory: Path, fetch: Fetch = fetch_url, today: date | None = 
     return failures
 
 
+def version_for_date(directory: Path, layer: str, service_date: date) -> Path | None:
+    """Archive d'une couche en vigueur à une date de service : la dernière archivée ce jour-là
+    ou avant ; pour une date antérieure à la première archive, la première (le WFS n'a pas
+    d'historique, doc/plan-v4.md, § 5)."""
+    if not directory.is_dir():
+        return None
+    versions = []
+    for path in directory.glob(f"{layer}-*.geojson.xz"):
+        day, _, digest = path.name[len(layer) + 1:-len(".geojson.xz")].partition("-")
+        if len(day) == 8 and day.isdigit() and digest:
+            versions.append((day, path))
+    if not versions:
+        return None
+    versions.sort()
+    wanted = f"{service_date:%Y%m%d}"
+    in_force = [path for day, path in versions if day <= wanted]
+    return in_force[-1] if in_force else versions[0][1]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Archive les tracés des lignes du WFS Grand Lyon.")
     parser.add_argument("--output-dir", type=Path, default=None, help="Dossier des archives (défaut : TCL_DATA_DIR/shapes)")

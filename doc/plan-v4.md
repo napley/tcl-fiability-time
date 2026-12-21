@@ -30,7 +30,7 @@ Révisé le 08/12/2026 : **source unique, le WFS Grand Lyon** (données officiel
 
 ### Étape 1 — Archive (faite le 08/12/2026)
 
-`scripts/shapes_archive.py`, timer `tcl-shapes-archive.timer` (07h30) : une copie compressée de chaque couche par version, empreinte sans les horodatages nocturnes, réponses tronquées refusées. Reste à faire ici : choisir, pour une date de service, la version en vigueur (la dernière archivée à cette date, ou la première pour les dates antérieures au 08/12/2026).
+`scripts/shapes_archive.py`, timer `tcl-shapes-archive.timer` (07h30) : une copie compressée de chaque couche par version, empreinte sans les horodatages nocturnes, réponses tronquées refusées. Version en vigueur pour une date de service (fait le 21/12/2026) : `version_for_date`, la dernière archivée ce jour-là ou avant, ou la première pour les dates antérieures au 08/12/2026.
 
 ### Étape 2 — Mesurer la qualité du rapprochement (avant tout code de production)
 
