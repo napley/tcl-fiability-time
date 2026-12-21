@@ -60,6 +60,8 @@ Un rapprochement par **motif de course** (et non par course : quelques centaines
 
 **Acceptation** : tests sur des tracés construits au format réel : parties désordonnées ou inversées, boucle, deux variantes d’une même ligne (branche, service partiel), tracé de travaux, aucun tracé convenable (repli).
 
+**Fait le 21/12/2026** : points 1 à 5 dans `scripts/shape_matching.py` depuis l’étape 2 ; découpage (point 6) par `cut_segments` : un tronçon par paire d’arrêts, de la projection d’un arrêt à celle du suivant (tronçons jointifs, sommets du tracé compris, sens inverse et boucles gérés), segment droit (`on_route` faux) pour un arrêt hors du tracé ou sans tracé retenu ; `to_lonlat` ramène les points en longitude, latitude.
+
 ### Étape 4 — Tracés en base
 
 Tables `line_shapes (wfs_version, gid, ligne, code_trace, sens, type_trace, coordinates JSONB)` et `pattern_shapes (gtfs_version, wfs_version, pattern_id, gid, score, segments JSONB)` remplies au premier besoin d’une version, tracé simplifié (Douglas-Peucker, environ 5 m) **(tolérance à valider sur une ligne sinueuse)** ; motif d’une course retrouvé par la suite de ses arrêts.

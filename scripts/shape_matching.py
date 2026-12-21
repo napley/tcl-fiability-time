@@ -14,12 +14,15 @@ ligne celui sur lequel les arrêts se projettent au plus près **et dans l'ordre
    aucun tracé nominal ne convient ;
 4. **seuils** : distance médiane sous `MAX_MEDIAN_M`, maximale sous `MAX_DISTANCE_M` pour les
    arrêts projetés, au plus `MAX_OFF_ROUTE_SHARE` des arrêts hors du tracé (reliés
-   localement par un segment droit) ; sinon aucun tracé (segments droits entre arrêts).
+   localement par un segment droit) ; sinon aucun tracé (segments droits entre arrêts) ;
+5. **découpage** (`cut_segments`) : un tronçon par paire d'arrêts successifs, portion du
+   tracé entre leurs projections, ou segment droit si l'un des deux est hors du tracé.
 
 Coordonnées en longitude, latitude (GeoJSON) ; calculs dans un plan local (projection
 équirectangulaire, suffisante à l'échelle de l'agglomération).
 """
 
+import bisect
 import math
 import statistics
 from collections import defaultdict
@@ -50,6 +53,11 @@ Point = tuple[float, float]
 def to_xy(longitude: float, latitude: float) -> Point:
     """Coordonnées planes locales en mètres."""
     return (math.radians(longitude) * _EARTH_RADIUS_M * _COS_LAT, math.radians(latitude) * _EARTH_RADIUS_M)
+
+
+def to_lonlat(point: Point) -> Point:
+    """Inverse de `to_xy` : longitude, latitude (GeoJSON)."""
+    return (math.degrees(point[0] / (_EARTH_RADIUS_M * _COS_LAT)), math.degrees(point[1] / _EARTH_RADIUS_M))
 
 
 def _distance(a: Point, b: Point) -> float:
@@ -120,6 +128,20 @@ class Shape:
     @property
     def length(self) -> float:
         return self.cumulative[-1] if self.cumulative else 0.0
+
+    def point_at(self, position: float) -> Point:
+        """Point du tracé à `position` mètres de son début."""
+        position = max(0.0, min(self.length, position))
+        index = max(0, min(len(self.points) - 2, bisect.bisect_right(self.cumulative, position) - 1))
+        segment = self.cumulative[index + 1] - self.cumulative[index]
+        ratio = 0.0 if segment == 0 else (position - self.cumulative[index]) / segment
+        (ax, ay), (bx, by) = self.points[index], self.points[index + 1]
+        return (ax + ratio * (bx - ax), ay + ratio * (by - ay))
+
+    def between(self, start: float, end: float) -> list[Point]:
+        """Portion du tracé de `start` à `end` (start ≤ end), sommets intermédiaires compris."""
+        inner = [point for point, position in zip(self.points, self.cumulative) if start < position < end]
+        return [self.point_at(start), *inner, self.point_at(end)]
 
     def candidates(self, point: Point) -> list[tuple[float, float]]:
         """(distance, position le long du tracé) sur chaque segment proche du point."""
@@ -252,3 +274,44 @@ def match_pattern(stops: list[Point], shapes: list[Shape]) -> Match:
     runner_up = next((projection for projection in everything
                       if best is not None and projection.shape is not best.shape), None)
     return Match(best, runner_up, len(shapes))
+
+
+@dataclass
+class Segment:
+    """Tronçon entre deux arrêts successifs : points dans le plan local, et s'il suit le tracé."""
+
+    points: list[Point]
+    on_route: bool
+
+
+def cut_segments(stops: list[Point], projection: Projection | None) -> list[Segment]:
+    """Un tronçon par paire d'arrêts successifs (doc/plan-v4.md, étape 3, point 6).
+
+    Avec un tracé retenu, chaque tronçon suit le tracé de la projection d'un arrêt à celle du
+    suivant (ils se suivent donc sans trou) ; un arrêt hors du tracé est relié à ses voisins
+    par des segments droits, comme tous les arrêts sans tracé retenu (`projection` None).
+    """
+    segments = []
+    for index in range(len(stops) - 1):
+        start = projection.positions[index] if projection else None
+        end = projection.positions[index + 1] if projection else None
+        if start is None or end is None:
+            first = stops[index] if start is None else _projected_point(projection, start)
+            last = stops[index + 1] if end is None else _projected_point(projection, end)
+            segments.append(Segment([first, last], False))
+            continue
+        end = max(start, end)  # la projection ordonnée tolère un léger recul (1 m)
+        if projection.reversed:
+            length = projection.shape.length
+            points = list(reversed(projection.shape.between(length - end, length - start)))
+        else:
+            points = projection.shape.between(start, end)
+        segments.append(Segment(points, True))
+    return segments
+
+
+def _projected_point(projection: Projection, position: float) -> Point:
+    """Point du tracé à une position comptée dans le sens de la course."""
+    shape = projection.shape
+    return shape.point_at(shape.length - position if projection.reversed else position)
+

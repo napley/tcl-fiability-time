@@ -118,7 +118,7 @@ tcl-fiability-time/
 │   ├── gtfs_prune.py                 # Réduction des versions remplacées (make gtfs-prune)
 │   ├── planned_offer.py              # Offre prévue face au GTFS d'une semaine avant (make planned-offer)
 │   ├── shapes_archive.py             # Archive des tracés des lignes par version (make shapes-archive, V4)
-│   ├── shape_matching.py             # Rapprochement d'une course et d'un tracé WFS (V4)
+│   ├── shape_matching.py             # Rapprochement d'une course et d'un tracé WFS, tronçons entre arrêts (V4)
 │   ├── diagnose_shapes.py            # Qualité de ce rapprochement (make diagnose-shapes)
 │   ├── alerts_loader.py              # Alertes trafic
 │   ├── collection_gaps.py            # Détection et cause des coupures (CLI d'audit)
