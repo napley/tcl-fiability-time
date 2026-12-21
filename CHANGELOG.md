@@ -21,7 +21,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 - **Panneaux** : tableau des courses allégé : terminus en une ligne sans encadré, en-têtes en petit gris, ◉ plus discret, « › » au bout de chaque course ; dans le détail d’une journée, chevron ▸/▾ devant chaque heure et courses dépliées sur un fond qui prolonge leur ligne.
 - **Vocabulaire** : une course sans temps réel est « planifiée » (état, notes de la vue d’une course), « prévu » restant réservé aux horaires ; colonne « Estimées » du détail d’une journée renommée « Suivies », comme le récapitulatif.
 - **Panneaux** : la phrase sur les écarts sous la légende rejoint la légende repliée ; « Cliquez une course » retiré (le « › » l’indique).
-- **Vue d’une course** : onglet « Carte » : parcours de la course sur un plan OpenFreeMap, tronçons colorés par leur dérive et arrêts par leur retard, comme la liste ; tracé approximatif (lignes droites) signalé (doc/site.md, « Carte »).
+- **Vue d’une course** : onglet « Carte » : parcours de la course sur un plan OpenFreeMap, tronçons colorés par leur dérive et arrêts par leur retard, comme la liste ; tracé approximatif (lignes droites) signalé (doc/site.md, « Carte »). Sources en une ligne sous la carte, sans panneau sur le plan.
 - **Icône du site** : une horloge sur fond bleu dans l’onglet et sur l’écran d’accueil du téléphone.
 - **Vue d’une course** : sans valeur réelle, l’horaire prévu s’affiche en gris à sa place au lieu de « — » et de trois « écart inconnu » ; retour à la liste en simple lien, message sur les arrêts allégé.
 

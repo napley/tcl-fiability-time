@@ -2509,8 +2509,13 @@ h1 {
   font-size: 0.72rem;
 }
 
-.trip-map .maplibregl-ctrl-attrib {
-  font-size: 0.62rem;
+.trip-map-credits {
+  font-size: 0.66rem;
+  line-height: 1.4;
+}
+
+.trip-map-credits a {
+  color: inherit;
 }
 
 @media (max-width: 640px) {

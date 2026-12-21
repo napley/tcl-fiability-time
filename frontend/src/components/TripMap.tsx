@@ -2,7 +2,6 @@
 
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
-  AttributionControl,
   getVersion,
   Map as MapLibreMap,
   NavigationControl,
@@ -15,10 +14,10 @@ import type { DriftClass } from '@/lib/tripStops';
 import { fetchTripShape, straightShape, tripMapData } from '@/lib/tripShape';
 import type { TripShapeResponse, TripStop } from '@/types';
 
-// Fond de carte (doc/plan-v4.md, § 4) : plan OpenFreeMap, gratuit et sans clé ; attribution
-// OpenMapTiles et OpenStreetMap ajoutée par le style.
+// Fond de carte (doc/plan-v4.md, § 4) : plan OpenFreeMap, gratuit et sans clé. Attributions
+// (OpenFreeMap, OpenMapTiles, OpenStreetMap, tracés SYTRAL) en légende sous la carte plutôt
+// que sur elle : toujours visibles, sans recouvrir le plan d'un petit panneau.
 const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
-const SHAPE_ATTRIBUTION = 'Tracés : SYTRAL Mobilités (Licence Ouverte)';
 // Rayon de sélection d'un arrêt autour du clic ou du toucher, en pixels.
 const PICK_RADIUS_PX = 14;
 
@@ -36,8 +35,6 @@ function webglAvailable(): boolean {
 }
 
 const FRENCH_LOCALE = {
-  'AttributionControl.ToggleAttribution': 'Afficher ou masquer les sources',
-  'AttributionControl.MapFeedback': 'Signaler une erreur de carte',
   'CooperativeGesturesHandler.WindowsHelpText': 'Ctrl + molette pour zoomer',
   'CooperativeGesturesHandler.MacHelpText': '⌘ + molette pour zoomer',
   'CooperativeGesturesHandler.MobileHelpText': 'Deux doigts pour déplacer la carte',
@@ -127,7 +124,6 @@ export default function TripMap({
     map.touchZoomRotate.disableRotation();
     map.keyboard.disableRotation();
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
-    map.addControl(new AttributionControl({ compact: false, customAttribution: SHAPE_ATTRIBUTION }), 'bottom-right');
 
     let touch = false;
     const rememberPointer = (event: PointerEvent) => {
@@ -253,8 +249,13 @@ export default function TripMap({
             : 'Tracé approximatif : arrêts reliés en ligne droite.'}
         </p>
       ) : null}
-      <p className="trip-map-note">
-        Fond de carte chargé depuis OpenFreeMap : votre navigateur lui transmet votre adresse IP.
+      <p className="trip-map-note trip-map-credits">
+        Fond{' '}
+        <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a>
+        {' '}© <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>
+        {' '}© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">contributeurs OpenStreetMap</a>
+        {' '}· tracés SYTRAL Mobilités (Licence Ouverte). Le fond est chargé depuis OpenFreeMap,
+        qui reçoit votre adresse IP.
       </p>
     </div>
   );

@@ -158,7 +158,7 @@ Sous la courbe, une **ligne de détail** de hauteur réservée : arrêt sélecti
 
 Onglet « Carte » (`TripMap.tsx`, V4), chargé au premier clic (`next/dynamic`, sans rendu serveur) : MapLibre GL et son worker ne pèsent pas sur le reste du site.
 
-- **Fond** : plan OpenFreeMap (style Liberty), demandé par le navigateur du visiteur ; mention sous la carte (adresse IP transmise à OpenFreeMap). Attributions toujours visibles : OpenFreeMap, OpenMapTiles, OpenStreetMap et « Tracés : SYTRAL Mobilités (Licence Ouverte) ».
+- **Fond** : plan OpenFreeMap (style Liberty), demandé par le navigateur du visiteur. Une seule ligne sous la carte, plutôt qu’un panneau d’attribution qui la recouvre : OpenFreeMap, © OpenMapTiles, © contributeurs OpenStreetMap, tracés SYTRAL Mobilités (Licence Ouverte), adresse IP transmise à OpenFreeMap.
 - **Worker** : servi par le site (`/api/map-worker`, lu dans `node_modules`, adresse versionnée, cache d’un an), MapLibre ne le trouvant pas une fois empaqueté.
 - **Tracé** (`/api/trips/shape`, `tripMapData` dans `lib/tripShape.ts`) : tronçon coloré comme le trait de la liste (gris inconnu un peu plus foncé, lisible sur le plan), sur un liseré blanc ; pointillé hors du tracé WFS ou s’il touche un arrêt non desservi. Sans tracé calculé : arrêts reliés en ligne droite (`straightShape`). Mention « tracé approximatif » dans ces deux cas.
 - **Arrêts** : pastilles colorées par le retard comme dans la liste (cercle vide non daté, gris non desservi) ; l’arrêt sélectionné est entouré, ramené dans le cadre s’il en sort. Clic, survol et toucher sélectionnent comme dans la liste (14 px de tolérance), la ligne de détail sous la courbe en donne le nom et l’écart.
