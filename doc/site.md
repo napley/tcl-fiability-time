@@ -37,7 +37,7 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 - **8 jours au maximum** (`MAX_PERIOD_DAYS`, `lib/period.ts`, où se font les calculs de dates) : sans période, les 8 dernières dates ; une date seule, 8 jours à partir d’elle (ou jusqu’à elle) ; au-delà, raccourcie par la fin (aussi par `/api/stats`).
 - `service_date` arrive de `/api/stats` en horodatage : normalisé en `AAAA-MM-JJ` (`withPlainServiceDates`, `Dashboard.tsx`) avant tout calcul.
 - **Comparaison** (« Comparer avec », `compare=-7`) : chaque date est comparée à la date décalée de N jours (−7, −14, −28, ou « Autre date… » ; un décalage non multiple de 7 est signalé).
-  - Deux barres par heure, même échelle ; la comparée, plus fine et plus pâle, ouvre ses courses.
+  - Deux barres par heure, même échelle ; la comparée, plus fine et plus pâle, ouvre ses courses. Ses badges ⚠️ et ⏸️, comme ceux de la ligne de la date comparée, sont estompés et plus petits, nets au survol, au focus ou ouverts.
   - Seconde ligne dans l’en-tête du jour : date comparée et sa pastille, ou « sans données ».
   - Second appel à `/api/stats`.
   - **Mobile** : même seconde barre sous chaque heure ; sous l’en-tête du jour, « comparé au dim. 13/12 » avec sa pastille (ou « sans données ») ; deux lignes « Détail du … › », la journée affichée puis la journée comparée, plus discrète.

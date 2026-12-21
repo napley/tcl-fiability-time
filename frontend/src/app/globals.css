@@ -1511,6 +1511,24 @@ h1 {
   opacity: 0.8;
 }
 
+/* Badges ⚠️ et ⏸️ de la période comparée : même effet que sa barre, estompés et plus
+   petits (sous les barres et sur la ligne de la date comparée), nets quand on s'en sert. */
+.hour-profile.is-compared .alert-badge,
+.hour-profile.is-compared .collection-gap-badge,
+.day-heading.is-compared .alert-badge,
+.day-heading.is-compared .collection-gap-badge,
+.mobile-day-compared .alert-badge,
+.mobile-day-compared .collection-gap-badge {
+  font-size: 0.55rem;
+  opacity: 0.55;
+}
+
+.hour-profile.is-compared :is(.alert-badge, .collection-gap-badge):is(:hover, :focus-visible, [aria-expanded='true']),
+.day-heading.is-compared :is(.alert-badge, .collection-gap-badge):is(:hover, :focus-visible, [aria-expanded='true']),
+.mobile-day-compared :is(.alert-badge, .collection-gap-badge):is(:hover, :focus-visible, [aria-expanded='true']) {
+  opacity: 1;
+}
+
 .empty-cell.is-compared {
   min-height: 12px;
   color: #e2e8f0;

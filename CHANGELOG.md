@@ -17,6 +17,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 - **Mobile** : la comparaison (« Comparer avec ») s’affiche aussi sur téléphone : seconde barre sous chaque heure, date comparée et sa pastille sous l’en-tête du jour, détail de chacune des deux journées.
 - **Mobile** : période de service et comparaison repliées derrière « Plus de filtres », qui indique combien sont actives.
 - **Mobile** : liens repliables (« Plus de filtres » et « Légende », « Statut » et « Les données du projet ») resserrés, heure alignée sur la barre du jour quand une comparaison ajoute une seconde barre ; badges ⚠️ et ⏸️ placés sous leur barre, comme sur ordinateur, pour que toutes les barres gardent le même axe, avec ou sans badge.
+- **Comparaison** : les badges ⚠️ et ⏸️ de la période comparée sont estompés et plus petits, comme sa barre (nets au survol ou ouverts).
 
 ## 17/12/2026
 
