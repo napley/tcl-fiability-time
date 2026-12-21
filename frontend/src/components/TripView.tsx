@@ -219,8 +219,9 @@ function TripSummary({ journey }: { journey: TripJourney }) {
         </p>
       ) : null}
       {modificationNote ? <p className="trip-summary-note is-modified">{modificationNote}</p> : null}
-      <dl className="trip-summary-tiles">
+      <dl className="trip-ticket">
         <SummaryTile
+          place="start"
           label="Départ"
           value={formatJourneyTime(journey.effective_departure_time_sec)}
           planned={formatJourneyTime(journey.scheduled_departure_time_sec)}
@@ -229,19 +230,22 @@ function TripSummary({ journey }: { journey: TripJourney }) {
           struck={journey.is_suspect}
         />
         <SummaryTile
+          place="middle"
+          label={modified.start || modified.end ? 'Partie desservie' : 'Trajet'}
+          value={formatTripDuration(journey.effective_duration_sec)}
+          planned={formatTripDuration(journey.scheduled_duration_sec)}
+          delta={journey.duration_delta_sec}
+          measured={measured.duration}
+          struck={journey.is_suspect}
+          partial={modified.start || modified.end}
+        />
+        <SummaryTile
+          place="end"
           label="Arrivée"
           value={formatJourneyTime(journey.effective_arrival_time_sec)}
           planned={formatJourneyTime(journey.scheduled_arrival_time_sec)}
           delta={journey.end_delay_sec}
           measured={measured.arrival}
-          struck={journey.is_suspect}
-        />
-        <SummaryTile
-          label={modified.start || modified.end ? 'Trajet (partie desservie)' : 'Trajet'}
-          value={formatTripDuration(journey.effective_duration_sec)}
-          planned={formatTripDuration(journey.scheduled_duration_sec)}
-          delta={journey.duration_delta_sec}
-          measured={measured.duration}
           struck={journey.is_suspect}
         />
       </dl>
@@ -251,6 +255,8 @@ function TripSummary({ journey }: { journey: TripJourney }) {
 }
 
 interface SummaryTileProps {
+  /** Colonne du billet : départ à gauche, trajet au centre (sur le trait), arrivée à droite. */
+  place: 'start' | 'middle' | 'end';
   label: string;
   value: string;
   planned: string;
@@ -258,22 +264,37 @@ interface SummaryTileProps {
   measured: boolean;
   /** Annonce incohérente : écart barré, comme dans le tableau des courses. */
   struck: boolean;
+  /** Trajet modifié : trait du billet en pointillé. */
+  partial?: boolean;
 }
 
-/** Une valeur du récapitulatif : réelle en grand (◉ si mesurée), prévue dessous, écart coloré. */
-function SummaryTile({ label, value, planned, delta, measured, struck }: SummaryTileProps) {
+/**
+ * Une colonne du billet : intitulé, valeur réelle en grand (◉ si mesurée), écart coloré, puis
+ * valeur prévue. Au centre, la durée est posée sur le trait qui relie départ
+ * et arrivée (pointillé pour un trajet modifié).
+ */
+function SummaryTile({ place, label, value, planned, delta, measured, struck, partial = false }: SummaryTileProps) {
   const known = delta !== null;
+  const valueContent = (
+    <>
+      {value}
+      {measured ? <MeasuredMark /> : null}
+    </>
+  );
   return (
-    <div className="trip-summary-tile">
+    <div className={`trip-ticket-part is-${place}`}>
       <dt>{label}</dt>
-      <dd className="trip-summary-value">
-        {value}
-        {measured ? <MeasuredMark /> : null}
+      <dd className="trip-ticket-value">
+        {place === 'middle' ? (
+          <span className={`trip-ticket-track${partial ? ' is-partial' : ''}`}>
+            <span className="trip-ticket-duration">{valueContent}</span>
+          </span>
+        ) : valueContent}
       </dd>
-      <dd className="trip-summary-planned">prévu {planned}</dd>
-      <dd className={`trip-summary-delta${known ? getDifferenceClass(delta) : ' is-unknown'}${struck ? ' is-struck' : ''}`}>
+      <dd className={`trip-ticket-delta${known ? getDifferenceClass(delta) : ' is-unknown'}${struck ? ' is-struck' : ''}`}>
         {known ? `${formatCompactDelta(delta)} min` : 'écart inconnu'}
       </dd>
+      <dd className="trip-ticket-detail">prévu {planned}</dd>
     </div>
   );
 }
@@ -407,7 +428,7 @@ function StopList({ stops, source, drifts, segments, range, notes, highlighted, 
               data-position={index}
               className={`trip-stop${served ? '' : ' is-unserved'}${served && !known ? ' is-undated' : ''}`
                 + `${highlighted === index ? ' is-highlighted' : ''}`}
-              title={served && drift.biased ? DEPARTURE_SEGMENT_NOTE : undefined}
+              title={[text, served && drift.biased ? DEPARTURE_SEGMENT_NOTE : null].filter(Boolean).join('\n') || undefined}
               onPointerEnter={(event) => {
                 if (event.pointerType === 'mouse') onHover(index);
               }}
@@ -419,12 +440,6 @@ function StopList({ stops, source, drifts, segments, range, notes, highlighted, 
                 else onTouchSelect(index);
               }}
             >
-              {text ? (
-                <>
-                  <Rail line={lineIn} />
-                  <span className={`trip-stop-wide trip-stop-drift ${drift.className}`}>{text}</span>
-                </>
-              ) : null}
               <span className="trip-stop-rail" aria-hidden="true">
                 <span className={`trip-stop-line ${lineIn}`} />
                 <span className="trip-stop-dot" style={dotStyle} />
@@ -433,6 +448,8 @@ function StopList({ stops, source, drifts, segments, range, notes, highlighted, 
               <span className="trip-stop-name">
                 {stop.stop_name}
                 {served ? null : <span className="visually-hidden"> (non desservi)</span>}
+                {/* Dérive du tronçon : couleur du trait à l'écran, texte pour les lecteurs d'écran. */}
+                {text ? <span className="visually-hidden">, {text}</span> : null}
               </span>
               <span className="trip-stop-time">{formatStopTime(stop.scheduled_sec)}</span>
               <span
@@ -461,6 +478,43 @@ function StopList({ stops, source, drifts, segments, range, notes, highlighted, 
         );
       })}
     </ol>
+  );
+}
+
+interface StopCaptionProps {
+  stops: TripStop[];
+  drifts: StopDrift[];
+  range: { first: number; last: number };
+  highlighted: number | null;
+}
+
+/**
+ * Ligne de détail sous la courbe : l'arrêt sélectionné (survol, toucher, glisser, arrêt figé)
+ * avec son écart et la dérive du tronçon qui y mène, texte que la liste ne
+ * montre plus (couleur du trait seule). Hauteur réservée : la liste ne bouge pas. Doublon de
+ * la liste, caché aux lecteurs d'écran.
+ */
+function StopCaption({ stops, drifts, range, highlighted }: StopCaptionProps) {
+  const stop = highlighted === null ? undefined : stops[highlighted];
+  if (highlighted === null || !stop) {
+    return (
+      <p className="trip-stop-caption is-hint" aria-hidden="true">
+        Survolez ou touchez la courbe ou un arrêt pour son détail.
+      </p>
+    );
+  }
+  const served = highlighted >= range.first && highlighted <= range.last;
+  const drift = drifts[highlighted];
+  const text = served ? driftText(drift, highlighted, stops) : null;
+  return (
+    <p className="trip-stop-caption" aria-hidden="true">
+      <strong>{stop.stop_name}</strong>
+      <span className={served && stop.delay_sec !== null ? getDifferenceClass(stop.delay_sec) : undefined}>
+        {' · '}
+        {!served ? 'non desservi' : stop.delay_sec === null ? 'non daté' : `${formatCompactDelta(stop.delay_sec)} min`}
+      </span>
+      {text ? <span className={`trip-stop-drift ${drift.className}`}> · {text}</span> : null}
+    </p>
   );
 }
 
@@ -499,7 +553,7 @@ function TripLegend() {
           <span><s>Nom barré</s> : prévu mais non desservi (trajet modifié)</span>
         </li>
       </ul>
-      <p className="trip-legend-title">Trait entre deux arrêts : retard pris sur le tronçon</p>
+      <p className="trip-legend-title">Trait entre deux arrêts : retard pris sur le tronçon (détail sous la courbe)</p>
       <ul>
         {drifts.map(([className, label]) => (
           <li key={className}>
@@ -511,7 +565,7 @@ function TripLegend() {
       <p className="trip-legend-title">Courbe</p>
       <ul className="trip-legend-text">
         <li>Retard le long de la ligne ; une pente montante signale du temps perdu.</li>
-        <li>« max » et « min » : plus fort et plus faible retard de la course.</li>
+        <li>Graduations en minutes, 0 : à l’heure ; échelle d’au moins ±3 min.</li>
         <li>Survolez, touchez la courbe ou glissez le doigt dessus pour parcourir les arrêts ; survolez ou touchez un arrêt de la liste pour le situer.</li>
         <li>À la souris, un clic fige l’arrêt (curseur épais) ; un second clic sur lui le libère.</li>
       </ul>
@@ -605,14 +659,15 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
           <span aria-hidden="true">← </span>{backLabel}
         </button>
         <div className="trip-view-heading">
-          <h3 id="trip-view-title" ref={titleRef} tabIndex={-1}>
+          <h3
+            id="trip-view-title"
+            ref={titleRef}
+            tabIndex={-1}
+            title={`${journeyDataStatus(journey)}\nIdentifiant de la course dans le GTFS : ${journey.vehicle_label}`}
+          >
             Course de {formatJourneyTime(journey.scheduled_departure_time_sec)} → {journey.direction_id}
           </h3>
-          <span className="trip-view-status">{journeyDataStatus(journey)}</span>
         </div>
-        <span className="trip-view-id" title="Identifiant de la course dans le GTFS">
-          {journey.vehicle_label}
-        </span>
         <TripSummary journey={journey} />
         {hasStops ? (
           <div className="trip-view-curve">
@@ -633,6 +688,7 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
                 showStop(index, true);
               }}
             />
+            <StopCaption stops={stops} drifts={drifts} range={range} highlighted={highlighted} />
           </div>
         ) : null}
       </div>

@@ -2205,24 +2205,8 @@ h1 {
   gap: 8px;
 }
 
-.trip-view-status {
-  flex: none;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: #eaf2ff;
-  color: #1d4ed8;
-  font-size: 0.68rem;
-  font-weight: 600;
-}
-
-.trip-view-id {
-  margin-top: -6px;
-  color: #94a3b8;
-  font-size: 0.64rem;
-  overflow-wrap: anywhere;
-}
-
-/* Récapitulatif : trois tuiles (départ, arrivée, trajet), valeur réelle en grand. */
+/* Récapitulatif en billet : départ à gauche, durée au centre sur le trait, arrivée à droite ;
+   sans cadre, valeur réelle en grand, écart coloré puis valeur prévue. */
 .trip-summary {
   display: grid;
   gap: 6px;
@@ -2248,24 +2232,24 @@ h1 {
   color: #9a3412;
 }
 
-.trip-summary-tiles {
+.trip-ticket {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  margin: 0;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 10px;
+  margin: 2px 0 0;
 }
 
-.trip-summary-tile {
+.trip-ticket-part {
   display: grid;
   align-content: start;
   gap: 1px;
-  padding: 7px 9px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #f8fafc;
+  min-width: 0;
 }
 
-.trip-summary-tile dt {
+.trip-ticket-part.is-middle { text-align: center; }
+.trip-ticket-part.is-end { text-align: right; }
+
+.trip-ticket-part dt {
   color: #64748b;
   font-size: 0.66rem;
   font-weight: 700;
@@ -2273,40 +2257,62 @@ h1 {
   text-transform: uppercase;
 }
 
-.trip-summary-tile dd {
+.trip-ticket-part dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
 
-.trip-summary-value {
+.trip-ticket-value {
   color: #0f172a;
-  font-size: 1.15rem;
+  font-size: 1.45rem;
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
-.trip-summary-planned {
+/* Trait entre départ et arrivée, la durée posée au milieu. */
+.trip-ticket-track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.trip-ticket-track::before,
+.trip-ticket-track::after {
+  content: '';
+  flex: 1 1 auto;
+  min-width: 8px;
+  border-top: 2px solid #cbd5e1;
+}
+
+.trip-ticket-track.is-partial::before,
+.trip-ticket-track.is-partial::after {
+  border-top-style: dashed;
+}
+
+.trip-ticket-duration {
+  color: #334155;
+  font-size: 1rem;
+}
+
+.trip-ticket-detail {
   color: #64748b;
   font-size: 0.72rem;
+  white-space: nowrap;
 }
 
-.trip-summary-delta {
-  justify-self: start;
-  margin-top: 3px !important;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: #f1f5f9;
+.trip-ticket-delta {
   color: #64748b;
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   font-weight: 700;
 }
 
-.trip-summary-delta.is-early { background: #dbeafe; color: #1d4ed8; }
-.trip-summary-delta.is-on-time { background: #dcfce7; color: #15803d; }
-.trip-summary-delta.is-delayed { background: #ffedd5; color: #c2410c; }
-.trip-summary-delta.is-late { background: #fee2e2; color: #b91c1c; }
-.trip-summary-delta.is-unknown { font-weight: 600; }
-.trip-summary-delta.is-struck { text-decoration: line-through; }
+.trip-ticket-delta.is-early { color: #1d4ed8; }
+.trip-ticket-delta.is-on-time { color: #15803d; }
+.trip-ticket-delta.is-delayed { color: #c2410c; }
+.trip-ticket-delta.is-late { color: #b91c1c; }
+.trip-ticket-delta.is-unknown { font-weight: 600; }
+.trip-ticket-delta.is-struck { text-decoration: line-through; }
 
 .trip-summary-places {
   margin: 0;
@@ -2381,8 +2387,8 @@ h1 {
   margin: 0;
 }
 
-/* Courbe du retard (DelayCurve) : étirée à la largeur, environ 60 px de haut, repères
-   min/max dans une marge à gauche, juste assez large pour eux (une largeur en `em` se
+/* Courbe du retard (DelayCurve) : étirée à la largeur, environ 90 px de haut, graduations
+   en minutes dans une marge à gauche, juste assez large pour eux (une largeur en `em` se
    calculait sur la police du cadre, plus grande que celle des repères). */
 .delay-curve-frame {
   display: grid;
@@ -2392,7 +2398,7 @@ h1 {
 
 .delay-curve-scale {
   position: relative;
-  height: 60px;
+  height: 90px;
 }
 
 .delay-curve-sizer {
@@ -2425,7 +2431,7 @@ h1 {
 .delay-curve {
   display: block;
   width: 100%;
-  height: 60px;
+  height: 90px;
   overflow: visible;
   /* Glisser horizontal réservé au parcours des arrêts ; le défilement vertical reste possible. */
   touch-action: pan-y;
@@ -2435,10 +2441,10 @@ h1 {
   fill: #f1f5f9;
 }
 
+/* Zéro : la référence « à l'heure », en trait plein discret. */
 .delay-curve-zero {
   stroke: #94a3b8;
   stroke-width: 1;
-  stroke-dasharray: 3 3;
 }
 
 .delay-curve-cursor {
@@ -2585,7 +2591,9 @@ h1 {
 }
 
 .trip-stop-delay.is-early { color: #1d4ed8; }
-.trip-stop-delay.is-on-time { color: #15803d; }
+/* Écart courant (vert dans la grille) en texte neutre : seule la couleur de ce qui sort de
+   l'ordinaire attire l'œil ; la pastille garde sa couleur. */
+.trip-stop-delay.is-on-time { color: #334155; font-weight: 600; }
 .trip-stop-delay.is-delayed { color: #c2410c; }
 .trip-stop-delay.is-late { color: #b91c1c; }
 
@@ -2600,6 +2608,27 @@ h1 {
 .trip-stop-drift {
   font-weight: 700;
 }
+
+/* Détail de l'arrêt sélectionné, sous la courbe : une ligne de hauteur réservée. */
+.trip-stop-caption {
+  min-height: 1.4em;
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: #334155;
+  font-size: 0.74rem;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trip-stop-caption.is-hint {
+  color: #94a3b8;
+}
+
+.trip-stop-caption .is-early { color: #1d4ed8; font-weight: 700; }
+.trip-stop-caption .is-on-time { font-weight: 700; }
+.trip-stop-caption .is-delayed { color: #c2410c; font-weight: 700; }
+.trip-stop-caption .is-late { color: #b91c1c; font-weight: 700; }
 
 .trip-stop-note {
   color: #64748b;
@@ -3109,13 +3138,17 @@ h1 {
   margin-right: 36px;
 }
 
-/* Petits écrans : tuiles du récapitulatif plus compactes. */
+/* Petits écrans : billet plus compact. */
 @media (max-width: 380px) {
-  .trip-summary-tile {
-    padding: 6px 7px;
+  .trip-ticket {
+    column-gap: 6px;
   }
 
-  .trip-summary-value {
-    font-size: 1rem;
+  .trip-ticket-value {
+    font-size: 1.2rem;
+  }
+
+  .trip-ticket-duration {
+    font-size: 0.9rem;
   }
 }

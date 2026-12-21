@@ -7,10 +7,13 @@ import type { StopDrift } from '@/lib/tripStops';
 import type { TripStop } from '@/types';
 
 const WIDTH = 300;
-const HEIGHT = 60;
+const HEIGHT = 90;
 const PADDING = 6;
-/** Échelle verticale d'au moins 2 min : une course à l'heure ne paraît pas en dents de scie. */
-const MIN_SPAN_SEC = 120;
+/**
+ * Échelle verticale d'au moins −3 à +3 min, zéro compris : une course calme paraît plate au
+ * lieu de remplir la hauteur avec ses variations d'une minute.
+ */
+const MIN_EXTENT_SEC = 180;
 
 interface DelayCurveProps {
   stops: TripStop[];
@@ -28,13 +31,12 @@ interface DelayCurveProps {
 }
 
 /**
- * Courbe du retard le long de la ligne (V3), en petit et sans noms d'arrêts : arrêts en
- * abscisse, retard en ordonnée, ligne de référence à 0 ; chaque tronçon prend la couleur de
- * sa dérive (une pente montante : du temps perdu). Cachée aux lecteurs d'écran : la liste des
- * arrêts en est l'alternative textuelle. SVG étiré à la largeur du panneau ; traits et points
- * gardent leur épaisseur (`vector-effect`). Repères du retard le plus fort et le plus faible :
- * trait pointillé à leur hauteur et valeur dans la marge de gauche, en HTML pour ne pas être
- * déformée par l'étirement.
+ * Courbe du retard le long de la ligne (V3), sans noms d'arrêts : arrêts en abscisse, retard
+ * en ordonnée (au moins −3 à +3 min), ligne de référence à 0 ; chaque tronçon prend la couleur
+ * de sa dérive (une pente montante : du temps perdu). Cachée aux lecteurs d'écran : la liste
+ * des arrêts en est l'alternative textuelle. SVG étiré à la largeur du panneau ; traits et
+ * points gardent leur épaisseur (`vector-effect`). Graduations en minutes (haut et bas de
+ * l'échelle, zéro) dans la marge de gauche, en HTML pour ne pas être déformées par l'étirement.
  */
 export default function DelayCurve({ stops, drifts, range, highlighted, pinned, onHover, onPick, onDrag }: DelayCurveProps) {
   // Glisser du doigt (ou du stylet) sur la courbe : arrêt sous le doigt, -1 hors glisser.
@@ -46,23 +48,15 @@ export default function DelayCurve({ stops, drifts, range, highlighted, pinned, 
   if (stops.length < 2 || known.length === 0) return null;
 
   const delays = known.map((point) => point.delay);
-  let low = Math.min(0, ...delays);
-  let high = Math.max(0, ...delays);
-  if (high - low < MIN_SPAN_SEC) {
-    const middle = (high + low) / 2;
-    low = Math.min(low, middle - MIN_SPAN_SEC / 2);
-    high = Math.max(high, middle + MIN_SPAN_SEC / 2);
-  }
+  const low = Math.min(-MIN_EXTENT_SEC, ...delays);
+  const high = Math.max(MIN_EXTENT_SEC, ...delays);
   const step = (WIDTH - 2 * PADDING) / (stops.length - 1);
   const x = (index: number) => PADDING + index * step;
   const y = (delay: number) => PADDING + ((high - delay) / (high - low)) * (HEIGHT - 2 * PADDING);
-  // Extrêmes arrondis à la minute affichée : un seul repère s'ils se confondent.
-  const maxMinutes = Math.round(Math.max(...delays) / 60);
-  const minMinutes = Math.round(Math.min(...delays) / 60);
-  const marks = (maxMinutes === minMinutes ? [maxMinutes] : [maxMinutes, minMinutes]).map((minutes, order) => ({
-    kind: order === 0 ? 'max' : 'min',
+  // Graduations en minutes entières : le haut et le bas de l'échelle, et zéro.
+  const marks = [Math.floor(high / 60), 0, Math.ceil(low / 60)].map((minutes) => ({
     minutes,
-    top: y(order === 0 ? Math.max(...delays) : Math.min(...delays)),
+    top: y(minutes * 60),
   }));
 
   /** Arrêt le plus proche de l'abscisse du pointeur (SVG étiré : rapport à sa largeur affichée). */
@@ -87,17 +81,16 @@ export default function DelayCurve({ stops, drifts, range, highlighted, pinned, 
         {/* Copie invisible des repères (placés en absolu) : donne sa largeur à la marge. */}
         <span className="delay-curve-sizer">
           {marks.map((mark) => (
-            <span key={mark.kind}>{mark.kind} {formatCompactDelta(mark.minutes * 60)}</span>
+            <span key={mark.minutes}>{formatCompactDelta(mark.minutes * 60)}</span>
           ))}
         </span>
         {marks.map((mark) => (
           <span
-            key={mark.kind}
+            key={mark.minutes}
             className="delay-curve-mark"
             style={{ top: `${(mark.top / HEIGHT) * 100}%` }}
-            title={mark.kind === 'max' ? 'Retard le plus fort' : 'Retard le plus faible'}
           >
-            {mark.kind} {formatCompactDelta(mark.minutes * 60)}
+            {formatCompactDelta(mark.minutes * 60)}
           </span>
         ))}
       </div>
@@ -132,9 +125,9 @@ export default function DelayCurve({ stops, drifts, range, highlighted, pinned, 
           />
         ) : null}
         <line className="delay-curve-zero" x1={0} x2={WIDTH} y1={y(0)} y2={y(0)} vectorEffect="non-scaling-stroke" />
-        {marks.map((mark) => (
+        {marks.filter((mark) => mark.minutes !== 0).map((mark) => (
           <line
-            key={`mark-${mark.kind}`}
+            key={`mark-${mark.minutes}`}
             className="delay-curve-extreme"
             x1={0}
             x2={WIDTH}
