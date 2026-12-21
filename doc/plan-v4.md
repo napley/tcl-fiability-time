@@ -72,6 +72,8 @@ Tables `line_shapes (wfs_version, gid, ligne, code_trace, sens, type_trace, coor
 
 ### Étape 5 — Route `/api/trips/shape`
 
+**Fait le 21/12/2026** : `frontend/src/app/api/trips/shape/route.ts` et `lib/tripShape.ts` (testé) ; les arrêts restent ceux de `/api/trips/stops`, la route ne renvoie que les tronçons et la nature du tracé. Réponse non vérifiée sur une base réelle (rien ne tourne en local) : à contrôler sur le serveur une fois `pattern_shapes` remplie. Prévu initialement :
+
 Paramètres `line`, `date`, `trip` ; versions choisies d’après la date de service ; renvoie les tronçons (coordonnées), les arrêts et la nature du tracé (`wfs` ou `segments-droits`).
 
 **Acceptation** : `make frontend-check` ; réponse vérifiée sur la base locale avec un tracé de test.

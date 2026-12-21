@@ -130,6 +130,22 @@ export interface TripStopsResponse {
   stops: TripStop[];
 }
 
+/** Tronçon entre deux arrêts successifs (V4) : points [longitude, latitude], suit-il le tracé WFS. */
+export interface TripShapeSegment {
+  coordinates: [number, number][];
+  on_route: boolean;
+}
+
+/**
+ * Tracé d'une course pour la carte (`/api/trips/shape`, table `pattern_shapes`) : un tronçon
+ * par paire d'arrêts, dans l'ordre de `/api/trips/stops` ; `route` : tracé WFS, segments droits
+ * (aucun tracé convenable) ou null (pas de tracé calculé pour cette course).
+ */
+export interface TripShapeResponse {
+  route: 'wfs' | 'segments-droits' | null;
+  segments: TripShapeSegment[];
+}
+
 /**
  * Source d'un retard : `mesure` (position GPS), `estimation` (annonce `E` du flux) ou, à
  * l'arrivée seulement, `repli_gps` (arrivée estimée d'après la dernière position GPS, sans
