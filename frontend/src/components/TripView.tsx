@@ -736,6 +736,25 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
             <StopCaption stops={stops} drifts={drifts} range={range} highlighted={highlighted} />
           </div>
         ) : null}
+        {/* Hors de la zone qui défile : le choix Arrêts / Carte reste visible. */}
+        {hasStops ? (
+          <div className="trip-view-tabs" role="tablist" aria-label="Affichage de la course">
+            {([['stops', 'Arrêts'], ['map', 'Carte']] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                id={`trip-tab-${value}`}
+                aria-selected={tab === value}
+                aria-controls={`trip-panel-${value}`}
+                className={`trip-view-tab${tab === value ? ' is-active' : ''}`}
+                onClick={() => setTab(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
       <div className="trip-view-scroll">
         {error ? <p className="status-message status-error" role="alert">{error}</p> : null}
@@ -748,22 +767,6 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
         ) : null}
         {hasStops ? (
           <>
-            <div className="trip-view-tabs" role="tablist" aria-label="Affichage de la course">
-              {([['stops', 'Arrêts'], ['map', 'Carte']] as const).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="tab"
-                  id={`trip-tab-${value}`}
-                  aria-selected={tab === value}
-                  aria-controls={`trip-panel-${value}`}
-                  className={`trip-view-tab${tab === value ? ' is-active' : ''}`}
-                  onClick={() => setTab(value)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
             {tab === 'map' ? (
               <div id="trip-panel-map" role="tabpanel" aria-labelledby="trip-tab-map">
                 <TripMap

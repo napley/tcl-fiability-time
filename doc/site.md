@@ -118,8 +118,8 @@ Courses groupées par terminus, séparés par un trait, sous `DirectionSummary` 
 
 ### Mise en page
 
-- Partie fixe en haut : retour, « Course de 08:04 → terminus » (état et identifiant GTFS au survol), billet, courbe, ligne de détail ; un trait fin sépare le titre, le billet, la courbe et la liste.
-- Seule la partie basse défile : onglets **Arrêts** et **Carte**, puis la liste sous l’en-tête Arrêt, Prévu, Écart, ou la carte ; « Lire cette vue » en fin de liste.
+- Partie fixe en haut : retour, « Course de 08:04 → terminus » (état et identifiant GTFS au survol), billet, courbe, ligne de détail, onglets **Arrêts** et **Carte** ; un trait fin sépare le titre, le billet, la courbe et la liste.
+- Seule la partie basse défile : la liste sous l’en-tête Arrêt, Prévu, Écart, ou la carte ; « Lire cette vue » en fin de liste.
 - Écran de moins de 620 px de haut : tout défile.
 
 ### Billet
