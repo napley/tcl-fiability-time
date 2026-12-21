@@ -1549,6 +1549,11 @@ h1 {
     flex-basis: calc(100% - 54px);
   }
 
+  /* « Plus de filtres » puis « Légende » : deux boutons qui se suivent, sans grand blanc. */
+  .toolbar {
+    margin-bottom: 0;
+  }
+
   .page-shell {
     width: min(100% - 20px, 1440px);
     padding-top: 14px;
@@ -1751,7 +1756,11 @@ h1 {
     text-align: left;
   }
 
+  /* Heure alignée sur la barre du jour (la première), pas centrée entre elle et la barre
+     comparée : 8 px de marge + la moitié de la ligne de 22 px, moins la demi-hauteur du texte. */
   .mobile-hour-table th {
+    vertical-align: top;
+    padding-top: 12px;
     width: 64px;
     color: #475569;
     font-size: 0.75rem;
@@ -1786,6 +1795,7 @@ h1 {
     min-width: 22px;
     padding: 2px 5px;
     font-size: 0.68rem;
+    line-height: 1.2;
   }
 
   .mobile-hour-table .collection-gap-badge {
@@ -2932,7 +2942,8 @@ h1 {
 @media (pointer: coarse) {
   .panel-disclosure > summary,
   .page-help > summary,
-  .legend-toggle {
+  .legend-toggle,
+  .more-filters-toggle {
     min-height: 44px;
   }
 
@@ -3078,6 +3089,12 @@ h1 {
 /* Bloc « Statut » (StatusInfo) : même panneau que « Les données du projet », pastille d'état par tâche. */
 .status-info {
   margin-top: 16px;
+}
+
+/* « Statut » puis « Les données du projet » : deux liens repliables qui se suivent, sans
+   marge entre eux (la zone de toucher de 44 px suffit à les séparer). */
+.status-info + .project-info {
+  margin-top: 0;
 }
 
 .status-pill {
