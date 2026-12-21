@@ -2212,6 +2212,13 @@ h1 {
   gap: 6px;
 }
 
+/* Séparateurs de la partie fixe : titre | billet | courbe (la liste a déjà le sien). */
+.trip-summary,
+.trip-view-curve {
+  padding-top: 8px;
+  border-top: 1px solid #e2e8f0;
+}
+
 .trip-summary-note {
   margin: 0;
   padding: 6px 8px;

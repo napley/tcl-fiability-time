@@ -11,6 +11,8 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 - **Courbe d’une course** : petit titre « Retard au fil des arrêts » au-dessus de la courbe, et courbe plus large (marge des repères « max » et « min » réduite à leur texte).
 - **Courbe d’une course** : à la souris, un clic sur un arrêt (courbe ou liste) le fige, le survol ne le déplace plus ; un second clic le libère.
 - **Vue d’une course** redessinée : récapitulatif en billet (départ, durée du trajet sur le trait, arrivée), en-tête allégé, courbe plus haute à l’échelle d’au moins ±3 min graduée en minutes, écarts courants en texte neutre, dérives des tronçons montrées par la seule couleur du trait et détaillées sous la courbe pour l’arrêt sélectionné (doc/site.md, « Vue d’une course »).
+- **Panneaux** : le « précédent » du navigateur ou du téléphone ferme le panneau (après être revenu de la vue d’une course à la liste), au lieu de quitter la page.
+- **Vue d’une course** : traits de séparation entre le titre, le billet et la courbe.
 
 ## 17/12/2026
 

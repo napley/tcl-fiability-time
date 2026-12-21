@@ -42,6 +42,14 @@ import { MeasuredMark } from './TripTable';
  * Navigation : la vue d'une course remplace la liste dans le même panneau (plan-v3, étape 6).
  * ---------------------------------------------------------------------------------------- */
 
+/**
+ * Marqueurs des entrées d'historique : celle d'un panneau ouvert (`SidePanel`) et celle de la
+ * vue d'une course, ajoutée au-dessus. Le « précédent » du navigateur ou du téléphone retire
+ * d'abord la course, puis ferme le panneau ; l'état de Next.js est toujours recopié.
+ */
+export const PANEL_HISTORY_KEY = 'tclPanel';
+export const TRIP_HISTORY_KEY = 'tclTrip';
+
 /** Paramètres d'URL d'une course ouverte : `…&date=2026-12-04&hour=8&trip=<trip_id>`. */
 const TRIP_URL_PARAMETERS = ['date', 'hour', 'trip'];
 
@@ -101,7 +109,9 @@ export function useTripView(serviceDate: string, panelRef: RefObject<HTMLElement
     const next = { journey, hour };
     if (fromLink) replaceUrl(urlWithTrip(null));
     window.history.pushState(
-      window.history.state, '', urlWithTrip({ serviceDate, hour, tripId: journey.trip_id }),
+      { ...window.history.state, [TRIP_HISTORY_KEY]: true },
+      '',
+      urlWithTrip({ serviceDate, hour, tripId: journey.trip_id }),
     );
     pushedRef.current = true;
     lastOpenedRef.current = next;
@@ -127,13 +137,14 @@ export function useTripView(serviceDate: string, panelRef: RefObject<HTMLElement
     display(null);
   }, [display]);
 
-  /** Fermeture du panneau : l'URL perd la course (entrée d'historique retirée si ajoutée). */
+  /**
+   * Fermeture du panneau : ses entrées d'historique (panneau et course) sont retirées par
+   * `SidePanel` en une fois ; sans elles, l'URL perd seulement la course.
+   */
   const discard = useCallback(() => {
-    const wasPushed = pushedRef.current && openedRef.current !== null;
     openedRef.current = null;
     pushedRef.current = false;
-    if (wasPushed) window.history.back();
-    else replaceUrl(urlWithTrip(null));
+    if (!window.history.state?.[PANEL_HISTORY_KEY]) replaceUrl(urlWithTrip(null));
   }, []);
 
   /** Course d'un lien introuvable dans le créneau : l'URL la retire, la liste reste affichée. */

@@ -74,7 +74,9 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 
 ## Panneaux
 
-Coque commune `SidePanel` ; le panneau ne se ferme pas quand le pointeur s’éloigne (bouton, Échap ou clic sur le fond).
+Coque commune `SidePanel` ; le panneau ne se ferme pas quand le pointeur s’éloigne (bouton, Échap, clic sur le fond ou « précédent »).
+
+- **Historique** : le panneau ajoute une entrée (`tclPanel` dans l’état d’historique, même URL), la vue d’une course une autre au-dessus (`tclTrip`). Le « précédent » du navigateur ou du téléphone revient de la course à la liste, puis ferme le panneau. Fermer, Échap ou le fond retirent ces entrées en une fois (`history.go(-1)` ou `-2`), sans laisser de « précédent » vide ; l’état de Next.js est toujours recopié.
 
 - **Créneau** (`TripsPanel`) : tableau des courses, chargées à l’ouverture ; note « couleur peu fiable » si la barre est hachurée (`partialColorNote`, `lib/journeys.ts`).
 - **Journée** (`DayPanel`) : aide repliée, puis une ligne par heure : couleur, prévues, suivies, part à l’heure, ⏸️, ↺ (total dans l’en-tête), ⚠. Une heure se déplie sur ses courses (`HourTrips`), chargées à ce moment (plusieurs centaines par jour).
@@ -110,12 +112,12 @@ Courses groupées par terminus, sous `DirectionSummary` (`SlotSummary.tsx` ; seu
 - Un clic sur une course **remplace le contenu du panneau**. La liste reste montée, cachée : retour à la même position de défilement, focus sur la ligne de la course, par :
   - « ← Courses de 08 h » (« ← Journée du 4 décembre » depuis une journée) ;
   - Échap (premier appui : la liste ; second : fermeture) ;
-  - le retour du navigateur (`pushState` à l’ouverture, `popstate`).
+  - le « précédent » du navigateur ou du téléphone (`pushState` à l’ouverture, `popstate`) ; un second « précédent » ferme le panneau.
 - URL `…&date=2026-12-04&hour=8&trip=<trip_id>` : ouvre le créneau sur la course (`/api/stats?date=…`, même hors période) ; course introuvable : liste du créneau, paramètres retirés.
 
 ### Mise en page
 
-- Partie fixe en haut : retour, « Course de 08:04 → terminus » (état et identifiant GTFS au survol), billet, courbe, ligne de détail.
+- Partie fixe en haut : retour, « Course de 08:04 → terminus » (état et identifiant GTFS au survol), billet, courbe, ligne de détail ; un trait fin sépare le titre, le billet, la courbe et la liste.
 - Seule la liste des arrêts défile, sous l’en-tête Arrêt, Prévu, Écart ; « Lire cette vue » en fin de liste.
 - Écran de moins de 620 px de haut : tout défile.
 
