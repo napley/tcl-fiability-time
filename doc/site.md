@@ -28,7 +28,7 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 ### Filtres et légende
 
 - Ligne, terminus, période (du → au) et comparaison sur une ligne ; aides courtes dessous.
-- Mobile : un filtre par ligne ; comparaison masquée sous 640 px (la grille mobile ne l’affiche pas) ; légende repliée derrière un bouton « Légende ».
+- Mobile (sous 640 px) : un filtre par ligne ; période, comparaison et leurs aides repliées derrière « Plus de filtres » (`more-filters-toggle`, « · N actif(s) » quand une période ou une comparaison est choisie) ; légende repliée derrière un bouton « Légende ».
 - Date de fin : sélecteur natif sur écran tactile (`pointer: coarse`), valeur ramenée dans la période autorisée (iOS n’applique pas toujours `min`/`max`) ; à la souris, `EndDatePicker`, ouvert dès qu’un début est choisi, limité aux 8 jours à partir du début.
 - Écran tactile : les bandeaux repliables (légende, aide, alertes, coupures) font au moins 44 px de haut.
 

@@ -721,6 +721,11 @@ h1 {
   display: none;
 }
 
+/* Bouton « Plus de filtres » : mobile seulement (voir la media query 640 px). */
+.more-filters-toggle {
+  display: none;
+}
+
 .legend-title {
   margin: 0;
   color: #334155;
@@ -1572,9 +1577,51 @@ h1 {
     font-size: 0.8rem;
   }
 
-  /* La comparaison ne s'affiche que sur un écran plus large : filtre masqué. */
-  .toolbar > .compare-filter,
-  #compare-help {
+  /* Période et comparaison repliées derrière « Plus de filtres ». */
+  .more-filters-toggle {
+    display: flex;
+    flex-basis: 100%;
+    align-items: baseline;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #334155;
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .more-filters-toggle::before {
+    content: '▸';
+    content: '▸' / '';
+    color: #64748b;
+    font-size: 0.7rem;
+  }
+
+  .more-filters-toggle[aria-expanded='true']::before {
+    content: '▾';
+    content: '▾' / '';
+  }
+
+  .more-filters-count {
+    margin-left: -6px;
+    color: #1d4ed8;
+  }
+
+  .more-filters-hint {
+    margin-left: auto;
+    color: #94a3b8;
+    font-size: 0.72rem;
+    font-weight: 500;
+  }
+
+  .toolbar:not(.is-more-open) > .period-filter,
+  .toolbar:not(.is-more-open) > .compare-filter,
+  .toolbar:not(.is-more-open) > .filter-hints {
     display: none;
   }
 

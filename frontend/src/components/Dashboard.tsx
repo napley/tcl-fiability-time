@@ -147,6 +147,8 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
   const [nativeFilterOpen, setNativeFilterOpen] = useState(false);
   const [endDatePickerOpen, setEndDatePickerOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
+  // Mobile : période et comparaison repliées derrière « Plus de filtres » (CSS) ; toujours visibles au-delà.
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const coarsePointer = useCoarsePointer();
   const [stats, setStats] = useState<HourlyStat[]>([]);
   // Comparaison : chaque date affichée face à la date décalée de compareOffset jours (0 : aucune).
@@ -443,7 +445,7 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
           {lineSummary.sentences.map((sentence) => <p key={sentence}>{sentence}</p>)}
         </div>
       )}
-      <div className="toolbar">
+      <div className={`toolbar${moreFiltersOpen ? ' is-more-open' : ''}`}>
         <button
           className="reset-filters-button"
           type="button"
@@ -498,7 +500,21 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
             ))}
           </select>
         </label>
-        <div className="filter period-filter" role="group" aria-labelledby="period-label" aria-describedby="period-help">
+        <button
+          type="button"
+          className="more-filters-toggle"
+          aria-expanded={moreFiltersOpen}
+          aria-controls="period-filter compare-filter"
+          onClick={() => setMoreFiltersOpen((open) => !open)}
+        >
+          Plus de filtres
+          {(() => {
+            const active = (dateFrom || dateTo ? 1 : 0) + (compareOffset !== 0 ? 1 : 0);
+            return active ? <span className="more-filters-count"> · {active} actif{active > 1 ? 's' : ''}</span> : null;
+          })()}
+          <span className="more-filters-hint">période, comparaison</span>
+        </button>
+        <div id="period-filter" className="filter period-filter" role="group" aria-labelledby="period-label" aria-describedby="period-help">
           <span id="period-label" className="filter-label">Période de service</span>
           <div className="filter-controls">
             <input
@@ -557,7 +573,7 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
             )}
           </div>
         </div>
-        <div className="filter compare-filter" role="group" aria-labelledby="compare-label" aria-describedby="compare-help">
+        <div id="compare-filter" className="filter compare-filter" role="group" aria-labelledby="compare-label" aria-describedby="compare-help">
           <span id="compare-label" className="filter-label">Comparer avec</span>
           <div className="filter-controls">
             <select
