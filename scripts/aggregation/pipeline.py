@@ -20,6 +20,9 @@ from scripts.aggregation.store import DailyPassageBucket, DeduplicatedPassageSto
 from scripts.planned_service import PlannedService
 
 
+SERVICE_DATE_CACHE_MAX = 1_000_000
+
+
 def aggregate_and_import_by_service_date(
     snapshots: Iterable[tuple[datetime, str, list[dict]]],
     gtfs: dict,
@@ -88,6 +91,10 @@ def aggregate_and_import_by_service_date(
     work_dir.mkdir(parents=True, exist_ok=True)
     latest_service_times = {}
     trip_schedule_cache = {}
+    # Journée de service de chaque passage distinct (ligne, course, heure annoncée) : un même
+    # passage revient dans 20 à 30 captures successives ; recalculer sa journée prenait près
+    # d'un cinquième du calcul. Vidé au-delà de SERVICE_DATE_CACHE_MAX (mémoire bornée).
+    service_date_cache: dict[tuple[str, str, str], str | None] = {}
     buckets: dict[str, DailyPassageBucket] = {}
     completed_dates = set()
     imported_dates = []
@@ -262,9 +269,18 @@ def aggregate_and_import_by_service_date(
                 line_id = str(passage.get("ligne", "")).strip()
                 if line_filter and line_id != line_filter:
                     continue
-                service_date = service_date_for_observation(
-                    passage, gtfs, trip_schedule_cache
+                cache_key = (
+                    line_id, str(passage.get("coursetheorique", "")), str(passage.get("heurepassage", "")),
                 )
+                if cache_key in service_date_cache:
+                    service_date = service_date_cache[cache_key]
+                else:
+                    service_date = service_date_for_observation(
+                        passage, gtfs, trip_schedule_cache
+                    )
+                    if len(service_date_cache) >= SERVICE_DATE_CACHE_MAX:
+                        service_date_cache.clear()
+                    service_date_cache[cache_key] = service_date
                 if service_date is None:
                     continue
                 if not matches_service_date(service_date):

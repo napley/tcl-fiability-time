@@ -7,14 +7,24 @@ le service, sous tcl) les relit, les valide de nouveau et exécute
 `aggregate_tcl_passages.py --daily-import` avec eux. Aucun shell n'interprète les
 arguments, et seules les options d'un recalcul sont acceptées : le fichier, modifiable
 par le groupe tcl, ne peut pas faire lancer autre chose.
+
+Plage de dates explicite (`--service-date-from` et `--service-date-to`) et
+`PIPELINE_WORKERS` > 1 (`deployment/run.sh`) : une journée par processus, au plus
+`PIPELINE_WORKERS` à la fois (`run_parallel`). Chaque processus repart de zéro : la mémoire
+ne grossit pas au fil des journées (1,1 Go par journée mesuré le 22/12/2026), et les journées
+sont indépendantes (import de chacune dans sa propre transaction, dossiers temporaires
+distincts).
 """
 
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
-from datetime import date
+import threading
+import time
+from datetime import date, timedelta
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -28,6 +38,10 @@ VALUE_OPTIONS = {
     "--line": "line",
 }
 FLAG_OPTIONS = {"--catch-up", "--verbose"}
+# Processus simultanés au plus (garde-fou : chacun prend environ 1,1 Go).
+MAX_WORKERS = 8
+# Code du calcul journalier : import fait, passages écartés (aggregate_tcl_passages.py).
+IMPORTED_WITH_WARNINGS_EXIT = 3
 LINE_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 
@@ -104,6 +118,87 @@ def command(arguments: list[str], environment: dict[str, str] | None = None) -> 
     return [sys.executable, "-u", str(AGGREGATE_SCRIPT), "--daily-import", *output, *arguments]
 
 
+def _option(arguments: list[str], name: str) -> str | None:
+    """Valeur d'une option d'arguments validés (`validate` les a mis en paires nom, valeur)."""
+    for index, item in enumerate(arguments[:-1]):
+        if item == name:
+            return arguments[index + 1]
+    return None
+
+
+def parallel_dates(arguments: list[str]) -> list[date] | None:
+    """Journées à répartir entre processus : plage explicite d'au moins deux jours, sans
+    `--service-date` ni `--catch-up` ; None sinon (un seul processus, comme avant)."""
+    first, last = _option(arguments, "--service-date-from"), _option(arguments, "--service-date-to")
+    if first is None or last is None or "--catch-up" in arguments or _option(arguments, "--service-date"):
+        return None
+    start, end = date.fromisoformat(first), date.fromisoformat(last)
+    if end <= start:
+        return None
+    return [start + timedelta(days=offset) for offset in range((end - start).days + 1)]
+
+
+def day_arguments(arguments: list[str], day: date) -> list[str]:
+    """Arguments du calcul d'une journée : la plage remplacée par `--service-date`."""
+    result, index = [], 0
+    while index < len(arguments):
+        if arguments[index] in ("--service-date-from", "--service-date-to"):
+            index += 2
+            continue
+        result.append(arguments[index])
+        index += 1
+    return [*result, "--service-date", day.isoformat()]
+
+
+def combined_exit(codes: list[int]) -> int:
+    """Code le plus grave : 1 si un calcul a échoué, 3 si des passages ont été écartés, 0 sinon."""
+    if any(code not in (0, IMPORTED_WITH_WARNINGS_EXIT) for code in codes):
+        return 1
+    return IMPORTED_WITH_WARNINGS_EXIT if IMPORTED_WITH_WARNINGS_EXIT in codes else 0
+
+
+def run_parallel(arguments: list[str], days: list[date], workers: int, spawn=subprocess.Popen) -> int:
+    """Une journée par processus, au plus `workers` à la fois, dans l'ordre des dates ; chaque
+    ligne du journal préfixée par sa journée ; bilan et code le plus grave à la fin."""
+    lock = threading.Lock()
+
+    def relay(day: date, stream) -> None:
+        for line in stream:
+            with lock:
+                print(f"[{day.isoformat()}] {line.rstrip()}", flush=True)
+
+    pending, running, codes = list(days), [], {}
+    while pending or running:
+        while pending and len(running) < workers:
+            day = pending.pop(0)
+            process = spawn(
+                command(day_arguments(arguments, day)), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, cwd=PROJECT_ROOT,
+            )
+            reader = threading.Thread(target=relay, args=(day, process.stdout), daemon=True)
+            reader.start()
+            running.append((day, process, reader))
+        time.sleep(0.2)
+        for item in list(running):
+            day, process, reader = item
+            if process.poll() is not None:
+                reader.join()
+                codes[day] = process.returncode
+                running.remove(item)
+    failed = [day.isoformat() for day, code in sorted(codes.items()) if code not in (0, IMPORTED_WITH_WARNINGS_EXIT)]
+    warned = [day.isoformat() for day, code in sorted(codes.items()) if code == IMPORTED_WITH_WARNINGS_EXIT]
+    print(f"Recalcul en {workers} processus : {len(days)} journée(s), {len(failed)} en échec"
+          + (f" ({', '.join(failed)})" if failed else "")
+          + (f", passages écartés le {', '.join(warned)}" if warned else ""), flush=True)
+    return combined_exit(list(codes.values()))
+
+
+def workers_from(environment: dict[str, str]) -> int:
+    """`PIPELINE_WORKERS` (deployment/run.sh), borné à 1..MAX_WORKERS ; 1 si absent ou invalide."""
+    value = environment.get("PIPELINE_WORKERS", "1")
+    return min(int(value), MAX_WORKERS) if value.isdigit() and int(value) >= 1 else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if len(argv) < 2 or argv[0] not in {"write", "run"}:
@@ -120,6 +215,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Erreur : {error}", file=sys.stderr)
         return 1
     print(f"Recalcul : --daily-import {' '.join(arguments)}".rstrip(), flush=True)
+    days = parallel_dates(arguments)
+    workers = workers_from(os.environ)
+    if days is not None and workers > 1:
+        return run_parallel(arguments, days, workers)
     os.chdir(PROJECT_ROOT)
     full_command = command(arguments)
     os.execv(full_command[0], full_command)

@@ -56,7 +56,9 @@ case "$service" in
         ;;
     pipeline)
         # Recalcul demandé par make pipeline-background (arguments validés par le script).
-        exec "$PYTHON" -u scripts/pipeline_request.py run "$TCL_STATE_DIR/pipeline-request.json"
+        # Plage de dates : 3 journées calculées à la fois, une par processus (environ 1,1 Go
+        # chacune) : à ajuster à la mémoire libre, la base, le site et la collecte gardent leur marge.
+        PIPELINE_WORKERS=3 exec "$PYTHON" -u scripts/pipeline_request.py run "$TCL_STATE_DIR/pipeline-request.json"
         ;;
     shapes-archive)
         # Une copie par version : rien n'est écrit si les tracés n'ont pas changé.
