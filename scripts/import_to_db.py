@@ -238,6 +238,18 @@ PATTERN_SHAPES_CREATE = """
         PRIMARY KEY (stops_key, valid_from)
     )
 """
+# Mesure d'audience (doc/plan-audience.md) : compteurs agrégés par jour, écrits par le
+# frontend (`/api/audience`), sans donnée sur les visiteurs.
+SITE_AUDIENCE_CREATE = """
+    CREATE TABLE IF NOT EXISTS site_audience (
+        day DATE NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('visite', 'ligne', 'journee', 'course', 'carte')),
+        line_id TEXT NOT NULL DEFAULT '',
+        consulted_date DATE,
+        count INTEGER NOT NULL CHECK (count > 0),
+        UNIQUE NULLS NOT DISTINCT (day, kind, line_id, consulted_date)
+    )
+"""
 # Texte détaillé de l'alerte (champ `message` de l'API), affiché dans le frontend.
 SERVICE_ALERT_MESSAGE_MIGRATION = """
     ALTER TABLE service_alerts
@@ -357,7 +369,7 @@ SCHEMA_STATE_QUERY = f"""
     SELECT 'column', table_name || '.' || column_name
     FROM information_schema.columns
     WHERE table_schema = current_schema()
-      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts', 'planned_offer', 'service_date_imports', 'task_runs', 'trip_stop_delays', 'stops', 'pattern_shapes')
+      AND table_name IN ('hourly_line_stats', 'trip_journeys', 'collection_gaps', 'service_alerts', 'planned_offer', 'service_date_imports', 'task_runs', 'trip_stop_delays', 'stops', 'pattern_shapes', 'site_audience')
     UNION ALL
     SELECT 'index', indexname
     FROM pg_indexes
@@ -452,6 +464,8 @@ def pending_schema_migrations(state_rows) -> list[str]:
         pending.append(STOPS_CREATE)
     if not has_table("pattern_shapes"):
         pending.append(PATTERN_SHAPES_CREATE)
+    if not has_table("site_audience"):
+        pending.append(SITE_AUDIENCE_CREATE)
     if has_table("service_alerts") and "service_alerts.message" not in columns:
         pending.append(SERVICE_ALERT_MESSAGE_MIGRATION)
     return pending
@@ -1230,6 +1244,9 @@ def frontend_role_statements(role, password, owner, exists):
         f"GRANT SELECT ON ALL TABLES IN SCHEMA public TO {role}",
         # Tables créées plus tard par les migrations (propriétaire : owner).
         f"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA public GRANT SELECT ON TABLES TO {role}",
+        # Seule écriture : les compteurs de la mesure d'audience (table créée par ensure_schema,
+        # appelé avant).
+        f"GRANT INSERT, UPDATE ON site_audience TO {role}",
     ]
 
 

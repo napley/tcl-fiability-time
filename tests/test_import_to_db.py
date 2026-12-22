@@ -27,6 +27,7 @@ from scripts.import_to_db import (
     SCHEMA_STATE_QUERY,
     STATUS_COLOR_MIGRATION,
     PATTERN_SHAPES_CREATE,
+    SITE_AUDIENCE_CREATE,
     STOPS_CREATE,
     STOPS_UPSERT,
     database_config,
@@ -75,6 +76,7 @@ COMPLETE_SCHEMA_STATE = [
     ("column", "trip_stop_delays.detours"),
     ("column", "stops.stop_id"),
     ("column", "pattern_shapes.stops_key"),
+    ("column", "site_audience.day"),
     ("index", "idx_trip_journeys_lookup"),
     (
         "constraint",
@@ -786,7 +788,11 @@ class FrontendRoleTests(unittest.TestCase):
         self.assertIn("GRANT SELECT ON ALL TABLES IN SCHEMA public TO tcl_frontend", statements)
         self.assertIn("ALTER DEFAULT PRIVILEGES FOR ROLE tcluser IN SCHEMA public "
                       "GRANT SELECT ON TABLES TO tcl_frontend", statements)
-        self.assertFalse(any(word in s for s in statements for word in ("INSERT", "UPDATE", "DELETE", "ALL PRIVILEGES")))
+        # Seule écriture : les compteurs de la mesure d'audience (doc/plan-audience.md).
+        self.assertIn("GRANT INSERT, UPDATE ON site_audience TO tcl_frontend", statements)
+        others = [s for s in statements if "site_audience" not in s]
+        self.assertFalse(any(word in s for s in others for word in ("INSERT", "UPDATE", "DELETE", "ALL PRIVILEGES")))
+        self.assertFalse(any("DELETE" in s or "TRUNCATE" in s for s in statements))
 
     def test_existing_role_is_altered_and_password_quotes_are_doubled(self):
         statements = frontend_role_statements("tcl_frontend", "a'b", "tcluser", exists=True)
@@ -986,6 +992,19 @@ class StopsTests(unittest.TestCase):
         self.assertEqual(upserts[0], upserts[1])
         self.assertIn("ON CONFLICT (stop_id) DO UPDATE SET", STOPS_UPSERT)
         self.assertFalse(any(query.lstrip().startswith("DELETE") for query in database.queries()))
+
+    def test_site_audience_table_is_created_once(self):
+        # Mesure d'audience : compteurs agrégés par jour, sans donnée sur les visiteurs.
+        state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "site_audience.day")]
+        self.assertEqual(pending_schema_migrations(state), [SITE_AUDIENCE_CREATE])
+        self.assertNotIn(SITE_AUDIENCE_CREATE, pending_schema_migrations(COMPLETE_SCHEMA_STATE))
+        self.assertIn("'site_audience'", SCHEMA_STATE_QUERY)
+        init = (Path(__file__).resolve().parent.parent / "postgres" / "init.sql").read_text(encoding="utf-8")
+        self.assertIn("CREATE TABLE IF NOT EXISTS site_audience (", init)
+        for clause in ("CHECK (kind IN ('visite', 'ligne', 'journee', 'course', 'carte'))",
+                       "UNIQUE NULLS NOT DISTINCT (day, kind, line_id, consulted_date)"):
+            self.assertIn(clause, init)
+            self.assertIn(clause, SITE_AUDIENCE_CREATE)
 
     def test_pattern_shapes_table_is_created_once(self):
         # V4 : tronçons des motifs de course (scripts/pattern_shapes.py).

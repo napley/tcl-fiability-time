@@ -126,6 +126,17 @@ CREATE TABLE IF NOT EXISTS pattern_shapes (
     PRIMARY KEY (stops_key, valid_from)
 );
 
+-- Mesure d'audience (doc/plan-audience.md) : compteurs agrégés par jour (heure de Paris),
+-- écrits par le frontend ; consulted_date NULL pour les visites et les lignes
+CREATE TABLE IF NOT EXISTS site_audience (
+    day DATE NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('visite', 'ligne', 'journee', 'course', 'carte')),
+    line_id TEXT NOT NULL DEFAULT '',
+    consulted_date DATE,
+    count INTEGER NOT NULL CHECK (count > 0),
+    UNIQUE NULLS NOT DISTINCT (day, kind, line_id, consulted_date)
+);
+
 CREATE TABLE IF NOT EXISTS collection_gaps (
     gap_start_at TIMESTAMPTZ NOT NULL,
     gap_end_at TIMESTAMPTZ NOT NULL,
