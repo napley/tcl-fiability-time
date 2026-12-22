@@ -24,10 +24,12 @@ const PICK_RADIUS_PX = 14;
 setWorkerUrl(`/api/map-worker?v=${getVersion()}`);
 
 // Libellé retenu le 22/12/2026 (doc/archives/plan-deviations.md) : un constat, pas une cause.
-const DETOUR_NOTE = 'Trajet relevé par GPS, différent du tracé officiel (une position toutes les 30 s '
-  + 'environ, tracé approximatif) ; le tracé officiel non suivi est en pointillés gris.';
+const DETOUR_NOTE = 'Trajet relevé par GPS, différent du tracé officiel : chaque point est une position '
+  + 'relevée (une toutes les 30 s environ), le trait qui les relie est approximatif ; le tracé officiel '
+  + 'non suivi est en pointillés gris.';
 
-const GPS_ROUTE_NOTE = 'Par endroits, tracé relevé par GPS : le tracé officiel ne passe pas par ces arrêts.';
+const GPS_ROUTE_NOTE = 'Par endroits, tracé relevé par GPS (points : positions relevées, trait approximatif '
+  + 'entre eux) : le tracé officiel ne passe pas par ces arrêts.';
 
 const NO_WEBGL = 'Carte indisponible sur ce navigateur (WebGL désactivé ou non pris en charge).';
 
@@ -181,6 +183,19 @@ export default function TripMap({
         source: 'trip-detours',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': DETOUR_COLOR, 'line-width': 4 },
+      });
+      // Positions GPS relevées : seuls points mesurés de ces traces, sous les arrêts.
+      map.addSource('trip-gps-points', { type: 'geojson', data: data.gpsPoints });
+      map.addLayer({
+        id: 'trip-gps-points',
+        type: 'circle',
+        source: 'trip-gps-points',
+        paint: {
+          'circle-radius': 3,
+          'circle-color': ['get', 'color'],
+          'circle-stroke-width': 1.5,
+          'circle-stroke-color': '#ffffff',
+        },
       });
       const known: ExpressionSpecification = ['==', ['get', 'state'], 'known'];
       map.addLayer({

@@ -108,11 +108,19 @@ export interface TripMapPoint {
   properties: { index: number; name: string; color: string; state: TripMapStopState };
 }
 
+export interface TripMapGpsPoint {
+  type: 'Feature';
+  geometry: { type: 'Point'; coordinates: Coordinate };
+  properties: { color: string };
+}
+
 export interface TripMapData {
   lines: { type: 'FeatureCollection'; features: TripMapLine[] };
   points: { type: 'FeatureCollection'; features: TripMapPoint[] };
   /** Trajets relevés par GPS hors du tracé officiel, dessinés au-dessus des tronçons. */
   detours: { type: 'FeatureCollection'; features: TripMapDetour[] };
+  /** Positions GPS des traces (écarts et lignes droites remplacées), couleur de leur trait. */
+  gpsPoints: { type: 'FeatureCollection'; features: TripMapGpsPoint[] };
   /** Un tronçon dessiné en ligne droite (pointillé hors du tracé WFS) reste sur la carte. */
   approximate: boolean;
   /** Des lignes droites ont été remplacées par la trace GPS (`replacesApproximateOnly`). */
@@ -153,10 +161,17 @@ export function tripMapData(
     });
   });
   const approximate = lines.some((line) => !shape.segments[line.properties.index].on_route);
+  // Chaque position relevée en point : seuls les points sont mesurés, le trait les relie en droite.
+  const gpsPoints: TripMapGpsPoint[] = [];
+  const addGpsPoints = (points: Coordinate[], color: string) => {
+    for (const point of points) gpsPoints.push({ type: 'Feature', geometry: { type: 'Point', coordinates: point }, properties: { color } });
+  };
+  for (const detour of real) addGpsPoints(detour.points, DETOUR_COLOR);
   for (const detour of gpsRoute) {
     const classes = new Set(shape.segments.slice(detour.from, detour.to).map((_, offset) => segmentClass(detour.from + offset)));
     const [only] = classes;
     const driftClass = classes.size === 1 ? only : 'is-unknown';
+    addGpsPoints(detour.points, DRIFT_COLORS[driftClass]);
     lines.push({
       type: 'Feature',
       geometry: { type: 'LineString', coordinates: detour.points },
@@ -196,6 +211,7 @@ export function tripMapData(
     lines: { type: 'FeatureCollection', features: lines },
     points: { type: 'FeatureCollection', features: points },
     detours: { type: 'FeatureCollection', features: detourLines },
+    gpsPoints: { type: 'FeatureCollection', features: gpsPoints },
     approximate,
     gpsRouted: gpsRoute.length > 0,
     bounds,

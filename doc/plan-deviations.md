@@ -82,6 +82,8 @@ Calculée sur la partie desservie d’une **course de bus** suivie par GPS, par 
 
 **Complément du 22/12/2026** (contrôle en production, 125 du 10/12 entre Kimmerling – Genêts et Monge) : un écart qui ne remplace que des lignes droites (tracé WFS qui ne passe pas par les arrêts) n'est pas un écart ; sa trace GPS remplace ces lignes, qui traversaient les immeubles (`splitDetours`, `lib/tripShape.ts`). Tracé chargé par `TripView` (`useTripShape`) pour trier les écarts de la liste.
 
+**Positions en points** (22/12/2026) : chaque position GPS d'une trace est marquée d'un point, le trait entre deux positions (30 s) coupant les virages. **Recalage sur les rues (map matching, OSRM) écarté** par le responsable du projet : il resterait une approximation, présentée de façon plus crédible.
+
 **Fichiers** : `frontend/src/app/api/trips/stops/route.ts`, `frontend/src/types.ts`, `lib/tripShape.ts` (+ tests), `components/TripMap.tsx`, `components/TripView.tsx` ; `doc/site.md`, `CHANGELOG.md` (Site).
 
 **Interfaces** :

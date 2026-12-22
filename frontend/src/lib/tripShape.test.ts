@@ -101,6 +101,8 @@ test('écart au tracé : tronçons remplacés en pointillés gris, trace GPS à 
     geometry: { type: 'LineString', coordinates: detour.points },
     properties: { from: 0, to: 2 },
   }]);
+  assert.deepEqual(data.gpsPoints.features.map((point) => [point.geometry.coordinates, point.properties.color]),
+    detour.points.map((point) => [point, DETOUR_COLOR]));
   // Cadrage : la trace GPS compte (45,75 au sud des arrêts).
   assert.deepEqual(data.bounds, [[4.83, 45.75], [4.845, 45.76]]);
   assert.equal(DETOUR_COLOR, '#7c3aed');
@@ -113,6 +115,7 @@ test('sans écart : carte inchangée', () => {
   const without = tripMapData(stops, shape, [...classes], range);
   assert.deepEqual(tripMapData(stops, shape, [...classes], range, []), without);
   assert.deepEqual(without.detours.features, []);
+  assert.deepEqual(without.gpsPoints.features, []);
 });
 
 test('écart qui ne remplace que des lignes droites : trace GPS à leur place, sans violet', () => {
@@ -130,6 +133,7 @@ test('écart qui ne remplace que des lignes droites : trace GPS à leur place, s
   assert.equal(lines[2].properties.dashed, false);
   assert.equal(data.approximate, false);
   assert.equal(data.gpsRouted, true);
+  assert.deepEqual(data.gpsPoints.features.map((point) => point.properties.color), gps.points.map(() => DRIFT_COLORS['is-slow']));
   assert.deepEqual(splitDetours([gps], shape), { real: [], gpsRoute: [gps] });
 });
 
