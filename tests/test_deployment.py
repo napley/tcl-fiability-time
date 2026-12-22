@@ -173,6 +173,13 @@ class UnitTests(unittest.TestCase):
         self.assertIn('--shapes-dir "$TCL_DATA_DIR/shapes"', block)
         self.assertIn("|| echo", block[block.index("pattern_shapes.py"):block.index("gtfs_prune.py")])
 
+    def test_daily_aggregation_reads_the_shapes_for_route_gaps(self):
+        # Écarts au tracé officiel (doc/calculs.md) : tracés en vigueur à chaque date.
+        content = (DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
+        block = re.search(r"(?ms)^    aggregate\)$(.*?)^        ;;$", content).group(1)
+        command = block[block.index("aggregate_tcl_passages.py"):block.index("pattern_shapes.py")]
+        self.assertIn('--shapes-dir "$TCL_DATA_DIR/shapes"', command)
+
     def test_timers_start_existing_services(self):
         for name in TIMERS:
             with self.subTest(name):

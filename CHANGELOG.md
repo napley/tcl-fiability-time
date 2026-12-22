@@ -2,6 +2,16 @@
 
 Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres), **site** (affichage), **collecte** (données relevées) et **données** (constats sur le réseau ou les sources). Une ligne par changement ; le fonctionnement détaillé est dans le [README](README.md) et ses documents (`doc/calculs.md`, `doc/site.md`). Le serveur et le déploiement n’y figurent pas.
 
+## 22/12/2026
+
+### Calculs
+
+- **Écart au tracé officiel** : pour chaque course de bus suivie par GPS, les portions où le véhicule passe à plus de 150 m du tracé de la ligne sont relevées, avec la trace GPS, pour la carte ; aucun retard ni statistique n’en dépend (doc/calculs.md, « Écart au tracé officiel »).
+
+### Données
+
+- **Déviations** : ni le flux des prochains passages (SIRI *Estimated Timetables*), ni celui des perturbations (*Situation Exchange*), ni le NeTEx ne situent une déviation ; seules les positions des véhicules montrent le trajet suivi (doc/api-donnees-grand-lyon.md, section 5).
+
 ## 21/12/2026
 
 ### Site

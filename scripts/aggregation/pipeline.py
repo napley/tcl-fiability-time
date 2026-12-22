@@ -38,11 +38,14 @@ def aggregate_and_import_by_service_date(
     previous_capture_time: datetime | None = None,
     failure_times: list[datetime] | None = None,
     vehicle_tracks_for: Callable[[date], dict] | None = None,
+    shapes_for: Callable[[date], dict | None] | None = None,
 ) -> dict:
     """Aggregate and import complete service-date batches while streaming snapshots once.
 
     `vehicle_tracks_for(date de service)` renvoie les positions GPS de ses courses
     (`positions.load_vehicle_tracks`) ; None : aucune position lue (V1 inchangée).
+    `shapes_for(date de service)` renvoie les tracés WFS en vigueur par ligne
+    (`shape_matching.load_shapes`), pour les écarts au tracé officiel ; None : pas de détection.
 
     Un passage rattaché à une date déjà importée (annonce anormale capturée après la
     fermeture de la journée, ex. une course du soir publiée le lendemain matin) est
@@ -144,8 +147,11 @@ def aggregate_and_import_by_service_date(
             vehicle_tracks = (
                 vehicle_tracks_for(date.fromisoformat(service_date)) if vehicle_tracks_for else {}
             )
+            shapes_by_line = (
+                shapes_for(date.fromisoformat(service_date)) if shapes_for and vehicle_tracks else None
+            )
             measured, measure_counts = measure_service_date(
-                vehicle_tracks, gtfs, date.fromisoformat(service_date)
+                vehicle_tracks, gtfs, date.fromisoformat(service_date), shapes_by_line
             )
             if vehicle_tracks_for:
                 print(
@@ -155,6 +161,8 @@ def aggregate_and_import_by_service_date(
                     f"du véhicule), {measure_counts['trajets_modifies']} trajet(s) modifié(s), "
                     f"{measure_counts['ecartes']} mesure(s) écartée(s) par les garde-fous"
                 )
+                if shapes_by_line:
+                    print(f"  Écarts au tracé officiel : {measure_counts['courses_deviees']} course(s) de bus")
             del vehicle_tracks
             bucket.flush()
             store = DeduplicatedPassageStore(bucket.connection, bucket.raw_passages_count)

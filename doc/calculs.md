@@ -128,6 +128,16 @@ Pour la carte d’une course ([plan](plan-v4.md)) ; le tracé sert à l’affich
 - **Tronçons** : un par paire d’arrêts successifs, de la projection d’un arrêt à celle du suivant, simplifiés à 5 m (Douglas-Peucker), coordonnées au millionième de degré ; segment droit (`on_route` faux) pour un arrêt hors du tracé ou sans tracé convenable (`gid` vide).
 - **Calcul** (`scripts/pattern_shapes.py`) : après le calcul journalier, sur les 7 dernières journées, seulement les motifs absents de `pattern_shapes` pour la version en vigueur ; journées passées : `make shapes-backfill`.
 
+### Écart au tracé officiel
+
+Pour la carte d’une course ([plan](plan-deviations.md)) ; affichage seulement, aucun retard ni statistique n’en dépend. TCL ne situe ses déviations que dans le texte des alertes : seules les positions montrent le trajet suivi.
+
+- **Courses concernées** : bus suivis par GPS dont les arrêts se rapprochent d’un tracé WFS (`trip_projection`, même rapprochement que la carte, tracés en vigueur à la date de service) ; un tram ou un train ne quitte pas ses voies.
+- **Référence** : le tracé WFS, pas les segments droits entre arrêts, qui s’écartent de la voie dans les courbes entre arrêts éloignés.
+- **Détection** (`detect_detours`, `scripts/aggregation/positions.py`) : sur la partie desservie, relevés postérieurs au rayon de départ ; un relevé à plus de 150 m du tracé est hors parcours ; au moins 2 relevés hors parcours consécutifs, encadrés par un relevé sur le tracé avant et un après (une suite au début ou à la fin de la trace est une attente ou un trajet vers le dépôt). Un relevé près d’une partie déjà parcourue (recul de plus de 50 m le long du tracé) n’est ni hors parcours ni repère.
+- **Résultat** : `detours` de `stop_delays` (source `mesure` seulement) : `[{"from": rang, "to": rang, "points": [[lon, lat], …]}]`, du dernier arrêt avant l’écart au premier après, trace du relevé situé avant au relevé situé après ; écarts dont les tronçons se touchent fusionnés ; champ absent sans écart.
+- **Lecture** : un écart est une déviation, ou un tracé WFS qui ne suit pas la rue réellement empruntée : d’où le libellé « Trajet relevé par GPS, différent du tracé officiel ». Journal du pipeline : « Écarts au tracé officiel : N course(s) de bus ».
+
 ### Durée complète et indicateurs
 
 - `effective_duration_sec` = durée GTFS prévue + `end_delay_sec` − `start_delay_sec` ; `duration_delta_sec` = durée estimée − durée prévue.

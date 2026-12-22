@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from datetime import date, datetime, timezone
@@ -21,6 +22,7 @@ from scripts.import_to_db import (
     TRIP_JOURNEY_DELAY_SOURCE_MIGRATION,
     TRIP_JOURNEY_UPSERT,
     TRIP_STOP_DELAYS_CREATE,
+    TRIP_STOP_DELAYS_DETOURS_MIGRATION,
     TRIP_STOP_DELAYS_UPSERT,
     SCHEMA_STATE_QUERY,
     STATUS_COLOR_MIGRATION,
@@ -70,6 +72,7 @@ COMPLETE_SCHEMA_STATE = [
     ("column", "service_date_imports.service_date"),
     ("column", "task_runs.task"),
     ("column", "trip_stop_delays.service_date"),
+    ("column", "trip_stop_delays.detours"),
     ("column", "stops.stop_id"),
     ("column", "pattern_shapes.stops_key"),
     ("index", "idx_trip_journeys_lookup"),
@@ -826,8 +829,40 @@ class TripStopDelaysTests(unittest.TestCase):
         rows = validate_trip_stop_delays([journey_with_stop_delays()])
         self.assertEqual(rows, [(
             date(2026, 11, 21), "T4", "0", 8, "trip-1", "mesure",
-            ["start", "milieu", "end"], [29100, 30300, 31500], [180, None, 480],
+            ["start", "milieu", "end"], [29100, 30300, 31500], [180, None, 480], None,
         )])
+
+    def test_detours_are_stored_as_json(self):
+        # Écart au tracé (doc/plan-deviations.md) : du premier au dernier arrêt, trace GPS.
+        detours = [{"from": 0, "to": 2, "points": [[4.83, 45.74], [4.835, 45.745], [4.84, 45.74]]}]
+        row = validate_trip_stop_delays([journey_with_stop_delays(detours=detours)])[0]
+        self.assertEqual(json.loads(row[-1]), detours)
+
+    def test_invalid_detours_are_rejected_with_their_location(self):
+        location = "trip_journeys[0].stop_delays.detours"
+        points = [[4.83, 45.74], [4.84, 45.74]]
+        cases = [
+            ({"from": 0}, f"{location} must be a list"),
+            ([{"from": 2, "to": 1, "points": points}], f"{location}[0] must go from a stop to a later stop of the trip"),
+            ([{"from": 0, "to": 3, "points": points}], f"{location}[0] must go from a stop to a later stop of the trip"),
+            ([{"from": True, "to": 2, "points": points}], f"{location}[0] must go from a stop to a later stop of the trip"),
+            ([{"from": 0, "to": 2, "points": points[:1]}], f"{location}[0].points must hold at least two [longitude, latitude]"),
+            ([{"from": 0, "to": 2, "points": [[4.83, 95.0], [4.84, 45.74]]}], f"{location}[0].points must hold at least two [longitude, latitude]"),
+        ]
+        for detours, message in cases:
+            with self.subTest(detours=detours):
+                document = sample_document()
+                document["trip_journeys"] = [journey_with_stop_delays(detours=detours)]
+                with self.assertRaises(ValueError) as raised:
+                    validate_data(document)
+                self.assertEqual(str(raised.exception), message)
+
+    def test_detours_column_is_added_once(self):
+        state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "trip_stop_delays.detours")]
+        self.assertEqual(pending_schema_migrations(state), [TRIP_STOP_DELAYS_DETOURS_MIGRATION])
+        self.assertNotIn(TRIP_STOP_DELAYS_DETOURS_MIGRATION, pending_schema_migrations(COMPLETE_SCHEMA_STATE))
+        self.assertIn("detours JSONB", TRIP_STOP_DELAYS_CREATE)
+        self.assertIn("ADD COLUMN IF NOT EXISTS detours JSONB", TRIP_STOP_DELAYS_DETOURS_MIGRATION)
 
     def test_journey_without_stop_delays_writes_nothing(self):
         journey = journey_with_stop_delays()
@@ -858,7 +893,7 @@ class TripStopDelaysTests(unittest.TestCase):
             validate_data(document)
 
     def test_table_is_created_once(self):
-        state = [row for row in COMPLETE_SCHEMA_STATE if row != ("column", "trip_stop_delays.service_date")]
+        state = [row for row in COMPLETE_SCHEMA_STATE if not row[1].startswith("trip_stop_delays.")]
         self.assertEqual(pending_schema_migrations(state), [TRIP_STOP_DELAYS_CREATE])
         self.assertNotIn(TRIP_STOP_DELAYS_CREATE, pending_schema_migrations(COMPLETE_SCHEMA_STATE))
         self.assertIn("'trip_stop_delays'", SCHEMA_STATE_QUERY)
@@ -870,7 +905,8 @@ class TripStopDelaysTests(unittest.TestCase):
         for clause in ("PRIMARY KEY (service_date, line_id, direction_id, hour_slot, trip_id)",
                        "CHECK (source IN ('mesure', 'estimation'))",
                        "CHECK (cardinality(stop_ids) = cardinality(scheduled_sec))",
-                       "CHECK (cardinality(stop_ids) = cardinality(delay_sec))"):
+                       "CHECK (cardinality(stop_ids) = cardinality(delay_sec))",
+                       "detours JSONB"):
             self.assertIn(clause, init)
             self.assertIn(clause, TRIP_STOP_DELAYS_CREATE)
 

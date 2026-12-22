@@ -60,18 +60,23 @@ def trip_stop_schedule(gtfs: dict | None, schedule: dict) -> tuple[tuple[str, ..
 
 def stop_delays_record(
     source: str, stops: tuple[tuple[str, ...], list[int], list[int]], delays: list[int | None],
+    detours: list[dict] | None = None,
 ) -> dict | None:
     """Champ `stop_delays` d'une fiche : arrêts prévus, horaire prévu de chacun (arrivée, départ
-    au premier arrêt) et retard (None si inconnu) ; None si aucun retard n'est connu."""
+    au premier arrêt) et retard (None si inconnu) ; None si aucun retard n'est connu. `detours` :
+    écarts au tracé officiel (`positions.detect_detours`), champ absent s'il n'y en a pas."""
     if all(delay is None for delay in delays):
         return None
     stop_ids, arrivals, departures = stops
-    return {
+    record = {
         "source": source,
         "stop_ids": list(stop_ids),
         "scheduled_sec": [departures[0], *arrivals[1:]],
         "delay_sec": list(delays),
     }
+    if detours:
+        record["detours"] = detours
+    return record
 
 
 def stop_position(
@@ -364,7 +369,8 @@ def attach_stop_delays(
     Une seule source par course : `mesure` si la course a au moins un arrêt daté par GPS
     (`stop_delays` de la mesure, `positions.measure_service_date`), sans aucune valeur estimée ;
     sinon les estimations `E` par arrêt d'`aggregate_trip_journeys` (`estimation`), sans les
-    arrêts non desservis d'un trajet modifié ; sinon None. À appeler après
+    arrêts non desservis d'un trajet modifié ; sinon None. Écarts au tracé officiel
+    (`detours` de la mesure) : gardés avec la source `mesure` seulement. À appeler après
     `apply_measured_endpoints` ; ne touche à aucun autre champ.
     """
     measured = measured or {}
@@ -378,7 +384,7 @@ def attach_stop_delays(
         stops = trip_stop_schedule(gtfs, schedule)
         gps = measure.get("stop_delays")
         if gps and len(gps) == len(stops[0]) and any(delay is not None for delay in gps):
-            journey["stop_delays"] = stop_delays_record("mesure", stops, list(gps))
+            journey["stop_delays"] = stop_delays_record("mesure", stops, list(gps), measure.get("detours"))
             continue
         estimated = journey["stop_delays"]
         if estimated and journey.get("route_modified"):

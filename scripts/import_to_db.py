@@ -182,21 +182,29 @@ TRIP_STOP_DELAYS_CREATE = """
         stop_ids TEXT[] NOT NULL,
         scheduled_sec INTEGER[] NOT NULL,
         delay_sec INTEGER[] NOT NULL,
+        detours JSONB,
         PRIMARY KEY (service_date, line_id, direction_id, hour_slot, trip_id),
         CHECK (cardinality(stop_ids) = cardinality(scheduled_sec)),
         CHECK (cardinality(stop_ids) = cardinality(delay_sec))
     )
 """
+# Écarts au tracé officiel relevés par GPS (doc/calculs.md, « Écart au tracé officiel ») :
+# `[{"from": rang, "to": rang, "points": [[lon, lat], ...]}]`, NULL sans écart.
+TRIP_STOP_DELAYS_DETOURS_MIGRATION = """
+    ALTER TABLE trip_stop_delays
+    ADD COLUMN IF NOT EXISTS detours JSONB
+"""
 TRIP_STOP_DELAYS_UPSERT = """
     INSERT INTO trip_stop_delays (
         service_date, line_id, direction_id, hour_slot, trip_id, source,
-        stop_ids, scheduled_sec, delay_sec
-    ) VALUES (%s, %s, %s, %s, %s, %s, %s::text[], %s::integer[], %s::integer[])
+        stop_ids, scheduled_sec, delay_sec, detours
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s::text[], %s::integer[], %s::integer[], %s::jsonb)
     ON CONFLICT (service_date, line_id, direction_id, hour_slot, trip_id) DO UPDATE SET
         source = EXCLUDED.source,
         stop_ids = EXCLUDED.stop_ids,
         scheduled_sec = EXCLUDED.scheduled_sec,
-        delay_sec = EXCLUDED.delay_sec
+        delay_sec = EXCLUDED.delay_sec,
+        detours = EXCLUDED.detours
 """
 # V3 : référentiel des arrêts (noms et positions des arrêts de trip_stop_delays), rempli à
 # chaque import depuis le GTFS en vigueur ; un arrêt retiré du GTFS reste (anciennes courses).
@@ -438,6 +446,8 @@ def pending_schema_migrations(state_rows) -> list[str]:
         pending.append(TASK_RUNS_CREATE)
     if not has_table("trip_stop_delays"):
         pending.append(TRIP_STOP_DELAYS_CREATE)
+    elif "trip_stop_delays.detours" not in columns:
+        pending.append(TRIP_STOP_DELAYS_DETOURS_MIGRATION)
     if not has_table("stops"):
         pending.append(STOPS_CREATE)
     if not has_table("pattern_shapes"):
@@ -714,7 +724,33 @@ def _validate_stop_delays(record, location):
                 raise ValueError(
                     f"{location}.{field}[{index}] must be an integer" + (" or null" if nullable else "")
                 )
-    return source, arrays["stop_ids"], arrays["scheduled_sec"], arrays["delay_sec"]
+    detours = _validate_detours(value.get("detours"), len(arrays["stop_ids"]), f"{location}.detours")
+    return source, arrays["stop_ids"], arrays["scheduled_sec"], arrays["delay_sec"], detours
+
+
+def _is_lonlat(point) -> bool:
+    return (
+        isinstance(point, list) and len(point) == 2
+        and all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in point)
+        and abs(point[0]) <= 180 and abs(point[1]) <= 90
+    )
+
+
+def _validate_detours(value, stop_count, location):
+    """Écarts au tracé d'une course (`detours`) : JSON pour la colonne, None si aucun."""
+    if value is None or value == []:
+        return None
+    if not isinstance(value, list):
+        raise ValueError(f"{location} must be a list")
+    for index, detour in enumerate(value):
+        bounds = [detour.get(key) for key in ("from", "to")] if isinstance(detour, dict) else [None, None]
+        if not all(isinstance(rank, int) and not isinstance(rank, bool) for rank in bounds) \
+                or not 0 <= bounds[0] < bounds[1] < stop_count:
+            raise ValueError(f"{location}[{index}] must go from a stop to a later stop of the trip")
+        points = detour.get("points")
+        if not isinstance(points, list) or len(points) < 2 or not all(map(_is_lonlat, points)):
+            raise ValueError(f"{location}[{index}].points must hold at least two [longitude, latitude]")
+    return json.dumps(value, separators=(",", ":"))
 
 
 def _validate_trip_journeys(records, stop_delay_rows=None):

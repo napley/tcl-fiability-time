@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS trip_stop_delays (
     stop_ids TEXT[] NOT NULL,
     scheduled_sec INTEGER[] NOT NULL,
     delay_sec INTEGER[] NOT NULL,           -- éléments NULL : retard inconnu à cet arrêt
+    detours JSONB,                          -- écarts au tracé officiel relevés par GPS ; NULL : aucun
     PRIMARY KEY (service_date, line_id, direction_id, hour_slot, trip_id),
     CHECK (cardinality(stop_ids) = cardinality(scheduled_sec)),
     CHECK (cardinality(stop_ids) = cardinality(delay_sec))

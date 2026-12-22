@@ -42,7 +42,7 @@ case "$service" in
             --output-dir "${CACHE_DIRECTORY:-$PROJECT_DIR/data}" \
             --input-dir "$TCL_DATA_DIR" --gtfs-dir "$TCL_DATA_DIR/gtfs" \
             --state-file "$TCL_DATA_DIR/daily_pipeline_state.json" \
-            --vehicles-dir "$TCL_VEHICLES_DIR" \
+            --vehicles-dir "$TCL_VEHICLES_DIR" --shapes-dir "$TCL_DATA_DIR/shapes" \
             --record-task aggregate
         # Tronçons des motifs de course pour la carte (V4) : journées récentes, motifs pas
         # encore calculés seulement ; un échec ne bloque pas la réduction du GTFS qui suit.

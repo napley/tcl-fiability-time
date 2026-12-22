@@ -14,7 +14,7 @@ Ce plan se suit étape par étape ; chaque étape est petite, testable et commit
 
 ## 1. Objectif et périmètre
 
-**Objectif** : sur la carte d’une course suivie par GPS, montrer où le véhicule a quitté son itinéraire : tronçons prévus non suivis en pointillés, trajet relevé par GPS par-dessus ; dans la liste des arrêts, une ligne « Déviée entre X et Y ».
+**Objectif** : sur la carte d’une course suivie par GPS, montrer où le véhicule a quitté son itinéraire : tronçons prévus non suivis en pointillés, trajet relevé par GPS par-dessus ; dans la liste des arrêts, une ligne « Trajet relevé par GPS, différent du tracé officiel entre X et Y ».
 
 **Pourquoi cette approche** : le tracé officiel reste la référence (propre, léger) ; le GPS ne sert qu’à repérer les portions quittées et à en garder quelques points. Stockage : uniquement pour les courses déviées, quelques dizaines de points chacune, contre 30 à 60 Mo par jour pour garder toutes les traces.
 
@@ -58,7 +58,7 @@ Calculée sur la partie desservie d’une **course de bus** suivie par GPS, par 
 - Le 09/12, sur les 23 lignes les plus déviées, 12 ont une alerte « Déviée » ou « Arrêt … reporté » (115, C8, 117, C16, 60, 93, 52, 36, 85, C12, 63). Sans alerte, deux familles : **écart large et variable** (87 et 54 entre Gare de Vénissieux et Coblod - Rosenberg, environ 395 m ; 151, environ 290 m), proche des déviations annoncées ; **écart modéré et constant** (C25 à Saint-Priest, 205 à 210 m, 80 % des courses sur 14 jours ; 88, environ 180 m ; 125, environ 225 m), plutôt un tracé WFS qui suit une autre rue que le bus. Dans les deux cas, le bus ne passe pas où la carte le dessine.
 - Flux SIRI Lite *Estimated Timetables* et *Situation Exchange*, NeTEx : aucune information de lieu sur les déviations (`doc/api-donnees-grand-lyon.md`, section 5).
 
-**Décisions à prendre avant l’étape 2** : libellé neutre sur le site (« Trajet relevé par GPS, différent du tracé officiel » plutôt que « Déviée »), puisqu’un écart peut venir d’un tracé WFS inexact ; contrôle visuel de C25, 88 et 87 sur la trace (`--geojson`).
+**Décision du 22/12/2026** : libellé neutre sur le site, « Trajet relevé par GPS, différent du tracé officiel », plutôt que « Déviée », puisqu’un écart peut venir d’un tracé WFS inexact. Contrôle visuel de C25, 88 et 87 sur la trace (`--geojson`) facultatif.
 
 ### Étape 2 — Calcul journalier et base
 
@@ -74,6 +74,8 @@ Calculée sur la partie desservie d’une **course de bus** suivie par GPS, par 
 
 **Acceptation** : `make test` ; recalcul d’une journée sur le serveur (`make pipeline AGGREGATE_ARGS="--service-date …"`) et volume de la colonne noté dans `doc/exploitation.md` ; journées depuis le 04/12/2026 (début des positions) : `--service-date-from … --service-date-to …` en tâche de fond.
 
+**Code fait le 22/12/2026** : colonne `trip_stop_delays.detours` (migration par `make db-migrate`), `--shapes-dir` du calcul journalier (`deployment/run.sh`), `stop_delays.detours` pour la source `mesure` ; détail dans `doc/calculs.md`, « Écart au tracé officiel ». Volume estimé sur la copie locale : 93 à 284 Ko de JSON par jour (5 points par écart en médiane, 84 au plus). Reste à faire sur le serveur : mise à jour, puis recalcul des journées depuis le 04/12/2026.
+
 ### Étape 3 — Affichage
 
 **Fichiers** : `frontend/src/app/api/trips/stops/route.ts`, `frontend/src/types.ts`, `lib/tripShape.ts` (+ tests), `components/TripMap.tsx`, `components/TripView.tsx` ; `doc/site.md`, `CHANGELOG.md` (Site).
@@ -82,8 +84,8 @@ Calculée sur la partie desservie d’une **course de bus** suivie par GPS, par 
 - `types.ts` : `interface TripDetour { from: number; to: number; points: [number, number][] }` ; `TripStopsResponse.detours: TripDetour[]` (vide sans déviation).
 - `/api/trips/stops` : lit `detours` avec la course, validé par `toDetours(value: unknown, stopCount: number): TripDetour[]` dans `lib/tripStops.ts` (déviation mal formée écartée seule, jamais d’erreur).
 - `tripMapData(stops, shape, segments, range, detours)` : tronçons `from..to-1` en pointillés couleur `is-unserved` ; une ligne par déviation, trait plein violet (`DETOUR_COLOR = '#7c3aed'`), `properties.detour = true`, couche au-dessus des tronçons.
-- `TripMap` : mention sous la carte quand une déviation existe : « Trajet dévié relevé par GPS (une position toutes les 30 s environ, tracé approximatif) ».
-- `TripView`, onglet « Arrêts » : une ligne « Déviée entre {arrêt from} et {arrêt to} » par déviation, alternative textuelle de la carte.
+- `TripMap` : mention sous la carte quand un écart existe : « Trajet relevé par GPS, différent du tracé officiel (une position toutes les 30 s environ, tracé approximatif) ».
+- `TripView`, onglet « Arrêts » : une ligne « Trajet relevé par GPS, différent du tracé officiel entre {arrêt from} et {arrêt to} » par écart, alternative textuelle de la carte.
 
 **Tests** (`node --test`) : `toDetours` écarte rang hors course, `from ≥ to`, points invalides ; `tripMapData` passe en pointillés exactement les tronçons déviés et ajoute une ligne par déviation ; sans déviation, sortie identique à aujourd’hui.
 

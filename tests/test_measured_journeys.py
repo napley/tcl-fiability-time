@@ -316,6 +316,24 @@ class StopDelaysJourneyTests(unittest.TestCase):
         # Les extrémités sont celles de la fiche ; l'estimation à milieu (−60 s) n'est pas mêlée.
         self.assertEqual((journey["start_delay_sec"], journey["end_delay_sec"]), (150, 120))
 
+    def test_measured_trip_keeps_its_detours(self):
+        # Écart au tracé officiel (doc/calculs.md) : gardé avec les retards mesurés par GPS.
+        detours = [{"from": 1, "to": 3, "points": [[4.83, 45.74], [4.835, 45.745], [4.84, 45.74]]}]
+        journey = stop_journeys(measure("mesuree", [150, 100, 110, 120], start_delay_sec=150,
+                                        end_delay_sec=120, detours=detours))["mesuree"]
+        self.assertEqual(journey["stop_delays"]["detours"], detours)
+        # Sans écart : pas de champ (fiches inchangées).
+        journey = stop_journeys(measure("mesuree", [150, 100, 110, 120], start_delay_sec=150,
+                                        end_delay_sec=120, detours=[]))["mesuree"]
+        self.assertNotIn("detours", journey["stop_delays"])
+
+    def test_estimated_trip_has_no_detours(self):
+        # Retards estimés : la trace GPS ne date aucun arrêt, l'écart n'est pas gardé.
+        detours = [{"from": 1, "to": 3, "points": [[4.83, 45.74], [4.84, 45.74]]}]
+        journey = stop_journeys(measure("estimee", [None] * 4, detours=detours))["estimee"]
+        self.assertEqual(journey["stop_delays"]["source"], "estimation")
+        self.assertNotIn("detours", journey["stop_delays"])
+
     def test_estimated_trip_keeps_the_latest_estimate_of_each_stop(self):
         journey = stop_journeys()["estimee"]
         self.assertEqual(journey["stop_delays"]["source"], "estimation")

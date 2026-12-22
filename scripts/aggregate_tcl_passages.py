@@ -25,7 +25,7 @@ import tarfile
 import tempfile
 import time
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -33,7 +33,7 @@ if __package__ in (None, ""):
     # Lancement direct (python3 scripts/aggregate_tcl_passages.py) : rendre `scripts` importable.
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.env_files import gtfs_dir, load_env_files, sources_dir, state_file, vehicles_dir
+from scripts.env_files import gtfs_dir, load_env_files, shapes_dir, sources_dir, state_file, vehicles_dir
 from scripts.alerts_loader import (
     AlertBook,
     get_perturbations_for_line,
@@ -51,6 +51,8 @@ from scripts.aggregation.constants import MAX_TERMINAL_UPDATE_AGE, PARIS_TIMEZON
 from scripts.aggregation.hourly import aggregate_by_hour, annotate_stats_with_alerts
 from scripts.aggregation.pipeline import aggregate_and_import_by_service_date
 from scripts.aggregation.positions import load_vehicle_tracks
+from scripts.pattern_shapes import shapes_version
+from scripts.shape_matching import load_shapes
 from scripts.aggregation.service_dates import latest_gtfs_service_time, service_date_close_time
 from scripts.aggregation.reporting import display_results
 from scripts.aggregation.sources import (
@@ -130,6 +132,27 @@ def export_json(
             f"   → {len(trip_journeys)} courses dans `trip_journeys`, "
             f"dont {measured_journeys} avec une durée estimée"
         )
+
+
+def _shapes_loader(directory: Path) -> Callable[[date], dict | None] | None:
+    """Tracés WFS en vigueur à une date de service, par ligne (`pattern_shapes.shapes_version`),
+    une seule version gardée en mémoire ; dossier absent : avertissement, pas de détection des
+    écarts au tracé officiel."""
+    if not directory.is_dir():
+        print(f"⚠ Tracés des lignes introuvables ({directory}) : écarts au tracé officiel non détectés.")
+        return None
+    loaded: dict = {}
+
+    def shapes_for(service_day: date) -> dict | None:
+        valid_from, paths = shapes_version(directory, service_day)
+        if not paths:
+            return None
+        if loaded.get("version") != valid_from:
+            loaded.clear()
+            loaded.update(version=valid_from, shapes=load_shapes(paths))
+        return loaded["shapes"]
+
+    return shapes_for
 
 
 def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
@@ -259,6 +282,8 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
     if not vehicles_available:
         print(f"⚠ Positions des véhicules introuvables ({args.vehicles_dir}) : "
               "départs et arrivées estimés seulement.")
+    # Écarts au tracé officiel : tracés WFS en vigueur à chaque date, une version en mémoire.
+    shapes_for = _shapes_loader(args.shapes_dir) if vehicles_available else None
     result = {
         "stats_count": 0, "journeys_count": 0, "snapshots_count": 0,
         "raw_passages_count": 0, "late_observations": [], "elapsed_sec": 0.0,
@@ -320,6 +345,7 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
                         previous_capture_time=previous_capture_time,
                         failure_times=failure_times,
                         vehicle_tracks_for=vehicle_tracks_for,
+                        shapes_for=shapes_for,
                     )
             except (OSError, ValueError, RuntimeError, sqlite3.Error, tarfile.TarError, EOFError) as error:
                 print(f"❌ Le pipeline journalier a échoué; les archives restent en place : {error}", file=sys.stderr)
@@ -634,6 +660,15 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "Positions des véhicules pour mesurer départs et arrivées (--daily-import ; "
             "défaut : TCL_VEHICLES_DIR, sinon dossier voisin de TCL_DATA_DIR ; absent : estimations seules)"
+        ),
+    )
+    parser.add_argument(
+        "--shapes-dir",
+        type=Path,
+        default=shapes_dir(),
+        help=(
+            "Archives des tracés WFS pour repérer les écarts au tracé officiel (--daily-import ; "
+            "défaut : TCL_DATA_DIR/shapes ; absent : pas de détection)"
         ),
     )
     parser.add_argument(

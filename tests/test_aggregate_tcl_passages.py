@@ -4,6 +4,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from array import array
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -362,7 +363,7 @@ class SnapshotIterationTests(unittest.TestCase):
         imported = []
 
         with tempfile.TemporaryDirectory() as temporary_directory:
-            tracks_requested = []
+            tracks_requested, shapes_requested = [], []
             result = aggregate_and_import_by_service_date(
                 snapshots,
                 gtfs,
@@ -371,11 +372,15 @@ class SnapshotIterationTests(unittest.TestCase):
                     (stats, alerts, journeys, scopes)
                 ),
                 close_buffer=timedelta(minutes=10),
-                vehicle_tracks_for=lambda service_day: tracks_requested.append(service_day) or {},
+                # Une course inconnue du GTFS : des positions, sans mesure.
+                vehicle_tracks_for=lambda service_day: tracks_requested.append(service_day) or {"inconnue": array("d")},
+                shapes_for=lambda service_day: shapes_requested.append(service_day) or {},
             )
             self.assertEqual(list(Path(temporary_directory).iterdir()), [])
-            # Positions des véhicules lues une fois par date de service importée (V2).
+            # Positions des véhicules lues une fois par date de service importée (V2), tracés
+            # en vigueur aussi (écarts au tracé officiel).
             self.assertEqual(tracks_requested, [date(2026, 11, 20), date(2026, 11, 21)])
+            self.assertEqual(shapes_requested, tracks_requested)
 
         self.assertEqual(result["service_dates"], ["2026-11-20", "2026-11-21"])
         self.assertEqual(len(imported), 2)
