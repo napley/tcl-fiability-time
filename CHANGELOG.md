@@ -4,6 +4,11 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ## 22/12/2026
 
+### Site
+
+- **Vue d’une course** : en-têtes « Prévu » et « Écart » de la liste des arrêts alignés sur leurs colonnes.
+- **Marque ◉ (mesuré par GPS)** : centrée sur la hauteur des chiffres qu’elle suit, au lieu d’être posée sur leur ligne de base.
+
 ### Calculs
 
 - **Écart au tracé officiel** : pour chaque course de bus suivie par GPS, les portions où le véhicule passe à plus de 150 m du tracé de la ligne sont relevées, avec la trace GPS, pour la carte ; aucun retard ni statistique n’en dépend (doc/calculs.md, « Écart au tracé officiel »).

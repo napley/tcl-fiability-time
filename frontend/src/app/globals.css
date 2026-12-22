@@ -1988,7 +1988,9 @@ h1 {
   color: #94a3b8;
   font-size: 0.65em;
   font-weight: 400;
-  vertical-align: 1px;
+  /* Centré sur la hauteur des chiffres qu'il suit (en em : même rendu dans le billet et
+     dans les tableaux, quelle que soit la taille du texte). */
+  vertical-align: 0.25em;
   cursor: help;
 }
 .trip-table-delta.is-on-time { color: #15803d; }
@@ -2530,13 +2532,15 @@ h1 {
   }
 }
 
-/* En-tête des colonnes de la liste, collé en haut de la zone qui défile. */
+/* En-tête des colonnes de la liste, collé en haut de la zone qui défile. Mêmes colonnes que
+   `.trip-stop`, en rem : deux grilles séparées, de tailles de police différentes, ne
+   s'alignent que sur des largeurs fixes (`auto` ou `em` les décalaient). */
 .trip-stops-head {
   position: sticky;
   top: 0;
   z-index: 1;
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto 4.6em;
+  grid-template-columns: 22px minmax(0, 1fr) 2.8rem 4.2rem;
   column-gap: 8px;
   padding: 6px 0 4px;
   border-bottom: 1px solid #e2e8f0;
@@ -2548,7 +2552,7 @@ h1 {
   text-transform: uppercase;
 }
 
-.trip-stops-head > span:last-child {
+.trip-stops-head > span:nth-child(n + 3) {
   text-align: right;
 }
 
@@ -2701,7 +2705,7 @@ h1 {
 
 .trip-stop {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto 4.6em;
+  grid-template-columns: 22px minmax(0, 1fr) 2.8rem 4.2rem; /* comme .trip-stops-head */
   column-gap: 8px;
   align-items: stretch;
   scroll-margin-top: 32px; /* sous l'en-tête des colonnes */
@@ -2776,6 +2780,7 @@ h1 {
 .trip-stop-time {
   color: #475569;
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .trip-stop-delay {
