@@ -227,13 +227,18 @@ Onglet « Carte » (`TripMap.tsx`, V4), chargé au premier clic (`next/dynamic`,
 - La route répond toujours 204 ; elle n’écrit qu’un signal valide (type connu, ligne de `/api/lines`, journée entre le 01/12/2026 et le jour même) et au plus 120 signaux par minute et par adresse IP, comptés en mémoire. L’adresse vient de `X-Forwarded-For` ou `X-Real-IP` (proxy HTTPS) ; sans elles, pas de limite.
 - Une visite est un chargement, pas une personne : chiffre à lire en tendance.
 
+**Page privée `/audience`** (`app/audience/page.tsx`, rendu serveur) : visites par jour sur 30 jours (barres, info-bulle au survol, valeurs en tableau replié), totaux de chaque signal sur 7 et 30 jours, 15 lignes et 10 journées de service les plus consultées (`audienceSummary`, `lib/audienceSummary.ts`).
+
+- Accès par authentification HTTP Basic : mot de passe `AUDIENCE_PASSWORD` ([Configuration](../README.md#configuration)), nom d’utilisateur libre, comparaison en temps constant (`isAudienceAuthorized`, `lib/audienceAuth.ts`). `proxy.ts` demande le mot de passe (401), la page le revérifie ; sans la variable, 404.
+- Hors des moteurs : `noindex` (balise et en-tête `X-Robots-Tag`), `Disallow: /audience` dans `robots.txt`, absente du sitemap ; `Cache-Control: no-store`.
+
 ## Référencement
 
 `lib/seo.ts`, testé par `make frontend-test` ; tout est lu à chaque requête.
 
 - `generateMetadata` (`app/page.tsx`) pose côté serveur, d’après `line`, titre (« Ligne C13 : ponctualité heure par heure · Fiabilité des lignes TCL »), description et Open Graph. Ligne inconnue (absente de `hourly_line_stats`) ou base injoignable : ceux de l’accueil.
 - URL canonique : `/?line=C13`, sans date, terminus ni comparaison.
-- `/robots.txt` (`app/robots.ts`) : tout sauf `/api/`.
+- `/robots.txt` (`app/robots.ts`) : tout sauf `/api/` et `/audience`.
 - `/sitemap.xml` (`app/sitemap.ts`) : l’accueil et les lignes **avec temps réel** (une arrivée mesurée ou estimée sur les 30 dernières journées, `listRealtimeLineIds`, `lib/lines.ts`) ; les autres (métro, JD…) restent accessibles, hors sitemap.
 - **Résumé de la ligne** rendu côté serveur en tête de la grille (`loadLineSummary`, `lib/lines.ts` ; phrases dans `lib/lineSummary.ts`) : sur 7 journées, courses prévues, arrivées connues, part à ±5 min (dès 20 arrivées), retard médian, part GPS, terminus ; annonces incohérentes exclues, toutes heures comprises (contrairement à la pastille du jour). La part à l’heure s’ajoute à la meta description.
 - Changement de ligne sans rechargement : `Dashboard` met à jour le titre de l’onglet (`lineTitle`) et recharge le résumé par `/api/lines/summary` (l’ancien disparaît aussitôt).

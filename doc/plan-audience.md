@@ -84,6 +84,8 @@ CREATE TABLE IF NOT EXISTS site_audience (
 
 ### Étape 3 — Page `/audience`
 
+**Fait le 22/12/2026** : `proxy.ts` (Next 16 remplace `middleware.ts` par `proxy.ts`), page revérifiant l'accès elle-même, `lib/audienceAuth.ts`, `lib/audienceSummary.ts`, `components/AudienceVisitsChart.tsx` (barres en SVG rendu serveur, info-bulle native, tableau replié).
+
 **Fichiers** : `frontend/src/middleware.ts`, `frontend/src/lib/audienceAuth.ts` (+ test), `frontend/src/app/audience/page.tsx`, `app/robots.ts`, `docker-compose.yml` (variable `AUDIENCE_PASSWORD`), `README.md` (tableau des variables), `doc/site.md`.
 
 - **Accès** : authentification HTTP Basic, mot de passe `AUDIENCE_PASSWORD` du `.env` (nom d’utilisateur libre), comparaison en temps constant ; **variable vide : 404**, la page n’existe pas. `isAudienceAuthorized(header: string | null, password: string): boolean`.

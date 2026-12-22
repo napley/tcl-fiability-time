@@ -242,6 +242,7 @@ Les scripts (`make pipeline`, `make collect`, `make gtfs-refresh`…) lisent dan
 | `TCL_DATA_DIR` | Dossier unique des données collectées : captures, marqueurs, alertes, archives, `gtfs/`, état du rattrapage. Écrit par `install.sh` ; vide : dossiers `data/` du projet |
 | `TCL_VEHICLES_DIR` | Positions des véhicules, hors de `TCL_DATA_DIR` ; vide : dossier voisin `<TCL_DATA_DIR>-vehicles` |
 | `SITE_URL` | Adresse publique du site, avec `https://` (ex. `https://tcl.example.org`) : URL canonique des pages, lien du sitemap dans `robots.txt`, entrées de `sitemap.xml` (une par ligne). Vide : ni canonique ni sitemap. Lue par le frontend à chaque requête ; prise en compte à la recréation du conteneur (`docker compose up -d frontend`) |
+| `AUDIENCE_PASSWORD` | Mot de passe de la page privée `/audience` (mesure d’audience, [doc/site.md](doc/site.md#mesure-daudience)) ; nom d’utilisateur libre. Long et aléatoire (ex. `openssl rand -base64 24`) : aucune limite d’essais. Vide : la page n’existe pas (404). Prise en compte à la recréation du conteneur (`docker compose up -d frontend`) |
 | `COLLECTION_PAUSE_UNTIL` | Dernière date (AAAA-MM-JJ) de l’ancienne pause 01:00–04:30 ; lue par tous les lancements |
 
 ## Tests et vérifications

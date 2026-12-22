@@ -3407,3 +3407,104 @@ h1 {
     font-size: 0.9rem;
   }
 }
+
+/* Page privée /audience (mesure d'audience) : tableaux et graphique sobres. */
+.audience-page h1 {
+  margin: 0 0 8px;
+  font-size: 1.4rem;
+}
+
+.audience-section {
+  margin-top: 24px;
+}
+
+.audience-section h2 {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+}
+
+.audience-note {
+  margin: 4px 0 8px;
+  color: #536176;
+  font-size: 0.88rem;
+}
+
+.audience-table {
+  border-collapse: collapse;
+  background: #fff;
+  font-size: 0.9rem;
+}
+
+.audience-table th,
+.audience-table td {
+  padding: 6px 12px;
+  border-bottom: 1px solid #e3e9f1;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.audience-table th:first-child {
+  text-align: left;
+}
+
+.audience-table thead th {
+  color: #536176;
+  font-weight: 600;
+}
+
+.audience-chart {
+  max-width: 760px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #e3e9f1;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.audience-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.audience-chart-grid line {
+  stroke: #e3e9f1;
+  stroke-width: 1;
+}
+
+.audience-chart-grid text,
+.audience-chart-axis {
+  fill: #536176;
+  font-size: 11px;
+}
+
+.audience-chart-baseline {
+  stroke: #9aa7b8;
+  stroke-width: 1;
+}
+
+.audience-chart-hit {
+  fill: transparent;
+}
+
+.audience-chart-bar {
+  fill: #2563eb;
+}
+
+.audience-chart-day:hover .audience-chart-hit {
+  fill: #eef4ff;
+}
+
+.audience-chart-day:hover .audience-chart-bar {
+  fill: #1d4ed8;
+}
+
+.audience-chart-table {
+  margin-top: 8px;
+  font-size: 0.85rem;
+}
+
+.audience-chart-table > summary {
+  color: #2563eb;
+  cursor: pointer;
+}
