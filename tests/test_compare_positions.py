@@ -20,6 +20,7 @@ from scripts.aggregation.positions import (
     load_vehicle_tracks,
     locate_track,
     measure_service_date,
+    arrival_track,
     measured_endpoints,
     measured_stop_delays,
     relayed_arrival,
@@ -195,6 +196,23 @@ class MeasuredEndpointsTests(unittest.TestCase):
     def test_departure_and_arrival_are_measured(self):
         result = measured_endpoints(self.TRACK, self.STOPS, STOPS, DAY)
         self.assertEqual(result, {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": [], "relayed": False})
+
+    def test_arrival_ignores_an_early_pass_near_the_terminus(self):
+        # Boucle (88 du 10/12/2026 vers St-Genis-Laval Hôp. Sud) : le terminus est à 55 m d'un
+        # arrêt du milieu de course ; le bus entre dans son rayon vers 8:04, bien avant d'y
+        # revenir vers 8:11 après l'arrêt le plus éloigné (s3, 8:08).
+        terminus = (45.7605, along(1.0)[1])
+        coordinates = {**STOPS, "t": terminus}
+        stops = (("s1", "s2", "s3", "t"), [28800, 29040, 29280, 29520], [28800, 29040, 29280, 29520])
+        track = [(at(0), along(0.1)), (at(2), along(0.1)), (at(3), along(0.5)), (at(5), along(0.9)),
+                 (at(6), along(1.5)), (at(8), along(2.0)), (at(10), along(1.5)), (at(12), terminus)]
+        self.assertEqual(gps_arrival(track, terminus, timedelta(minutes=5)), at(4))
+        result = measured_endpoints(track, stops, coordinates, DAY)
+        self.assertEqual((result["start_delay_sec"], result["end_delay_sec"]), (150, -60))
+        # Entrée à moins de 1 km du terminus le long des arrêts (approche normale) : gardée.
+        self.assertEqual(gps_arrival(arrival_track(track[5:], stops[0], coordinates), terminus, timedelta(minutes=5)), at(11))
+        # Terminus sans coordonnées : trace entière, rien d'écarté.
+        self.assertEqual(arrival_track(track, stops[0], {**STOPS}), track)
 
     def test_undatable_endpoints_are_left_to_the_estimates(self):
         # Vu pour la première fois en route, et jamais arrivé dans les relevés.

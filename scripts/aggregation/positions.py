@@ -52,6 +52,9 @@ DEPARTURE_RADIUS_M = 250
 STOP_RADIUS_M = 80
 TERMINUS_RADIUS_M = 150
 MAX_GAP = timedelta(minutes=3)
+# Entrée dans le rayon du terminus à plus de cette distance de lui le long des arrêts :
+# passage en milieu de course d'une ligne en boucle, pas l'arrivée (`arrival_track`).
+EARLY_TERMINUS_PASS_M = 1000
 # Arrivée mesurée (`measured_endpoints`) : la datation au milieu des deux relevés se trompe
 # au plus de la moitié de l'écart, quelle que soit l'approche (bouchon ou non). Simulation
 # du 08/12/2026 (relevés retirés d'arrivées mesurées à 1 min près) : erreur médiane 90 s,
@@ -214,6 +217,39 @@ def relayed_arrival(
     )
 
 
+def arrival_track(
+    track: list[tuple[datetime, Point]], stop_ids, coordinates: dict[str, Point],
+) -> list[tuple[datetime, Point]]:
+    """Relevés où chercher l'arrivée (`gps_arrival`) : sans les entrées dans le rayon du
+    terminus faites en milieu de course.
+
+    Une ligne en boucle peut frôler son terminus en route (88 du 10/12/2026 : terminus à 110 m
+    de Pav. Urgences, desservi 15 min plus tôt). Une entrée est écartée si le relevé qui la
+    fait est situé (`locate_track` : progression monotone, vitesse bornée) à plus de
+    `EARLY_TERMINUS_PASS_M` du terminus le long des arrêts ; la recherche reprend après elle.
+    Relevé non situé : entrée gardée, comme avant.
+    """
+    points = [coordinates.get(stop_id) for stop_id in stop_ids]
+    terminus = points[-1]
+    if terminus is None or not track or distance_m(terminus, track[0][1]) <= TERMINUS_RADIUS_M:
+        return track
+    lengths = [distance_m(a, b) if a is not None and b is not None else 0.0 for a, b in zip(points, points[1:])]
+    total = sum(lengths)
+    offsets = [sum(lengths[:index]) for index in range(len(lengths))]
+    located = None
+    start = 0
+    for index in range(1, len(track)):
+        if not (distance_m(terminus, track[index][1]) <= TERMINUS_RADIUS_M < distance_m(terminus, track[index - 1][1])):
+            continue
+        if located is None:
+            located = locate_track(track, points)
+        item = located[index]
+        if item is None or total - (offsets[item[2]] + item[3] * lengths[item[2]]) <= EARLY_TERMINUS_PASS_M:
+            return track[max(index - 1, start):]
+        start = index
+    return track[start:]
+
+
 def measured_endpoints(
     track: list[tuple[datetime, Point]],
     stops: tuple[tuple[str, ...], list[int], list[int]],
@@ -245,9 +281,13 @@ def measured_endpoints(
     if arrived is None and last:
         arrived = relayed_arrival(track, sorted(relay), last)
         relayed = arrived is not None
+    # Entrée dans le rayon du terminus avant le départ : véhicule qui finit sa course précédente.
     if departed is not None and arrived is not None and departed >= arrived:
         result["rejected"] = ["depart", "arrivee"]
         return result
+    if arrived is not None and not relayed:
+        # Ligne en boucle : entrée en milieu de course écartée (`arrival_track`).
+        arrived = gps_arrival(arrival_track(track, stop_ids, coordinates), last, MAX_ARRIVAL_GAP)
 
     for key, label, moment, scheduled_sec, (low, high) in (
         ("start_delay_sec", "depart", departed, departures[0], MEASURED_START_DELAY_RANGE),

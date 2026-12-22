@@ -56,7 +56,7 @@ Ce sont des **estimations** de TCL faites au plus près du passage, pas des mesu
 
 Positions disponibles depuis le 04/12/2026 (V2, [`plan-v2.md`](archives/plan-v2.md) ; `measured_endpoints`, `scripts/aggregation/positions.py`).
 
-- **Départ** : sortie d’un rayon de 250 m autour du premier arrêt (la traversée ajoute environ 30 s, gardées). **Arrivée** : entrée dans un rayon de 150 m autour du terminus.
+- **Départ** : sortie d’un rayon de 250 m autour du premier arrêt (la traversée ajoute environ 30 s, gardées). **Arrivée** : entrée dans un rayon de 150 m autour du terminus. Ligne en boucle qui frôle ou dessert son terminus en route (88, 84) : une entrée faite à plus de 1 km du terminus le long des arrêts (`EARLY_TERMINUS_PASS_M`, position de `locate_track`) est un passage en milieu de course, ignoré (`arrival_track`) ; l’arrivée est l’entrée suivante.
 - Datation au milieu des deux relevés qui encadrent le franchissement, erreur au plus de la moitié de l’écart : écart maximal de 3 min au départ (comme `compare_positions`), 5 min à l’arrivée (`MAX_ARRIVAL_GAP`).
 - **Garde-fous** : départ entre −5 et +90 min, arrivée entre −20 et +120 min, départ avant l’arrivée ; sinon l’estimation est gardée (un même véhicule apparaît parfois sous la course suivante).
 - Une course prévue absente du flux des passages mais suivie par GPS devient observée.

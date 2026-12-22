@@ -15,6 +15,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Calculs
 
+- **Arrivée des lignes en boucle** : un bus qui frôle ou dessert son terminus en milieu de course (88, 84) n’est plus compté arrivé à ce passage ; la 88 affichait des arrivées 15 à 20 min en avance (doc/calculs.md, « Départ et arrivée mesurés par la position des véhicules »). Effet sur les journées déjà calculées après leur recalcul.
 - **Écart au tracé officiel** : pour chaque course de bus suivie par GPS, les portions où le véhicule passe à plus de 150 m du tracé de la ligne sont relevées, avec la trace GPS, pour la carte ; aucun retard ni statistique n’en dépend (doc/calculs.md, « Écart au tracé officiel »).
 
 ### Données
