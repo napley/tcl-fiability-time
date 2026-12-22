@@ -34,6 +34,7 @@ import {
   type StopDrift,
   type TripStopsSource,
 } from '@/lib/tripStops';
+import { audienceSignal, sendAudienceSignal } from '@/lib/audience';
 import type { TripJourney, TripStop, TripStopsResponse } from '@/types';
 import dynamic from 'next/dynamic';
 import DelayCurve from './DelayCurve';
@@ -657,6 +658,17 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
   useEffect(() => {
     titleRef.current?.focus({ preventScroll: true });
   }, []);
+
+  // Mesure d'audience : vue remise à zéro (clé) pour chaque course ; carte comptée une fois.
+  useEffect(() => {
+    sendAudienceSignal(audienceSignal('course', lineId, serviceDate));
+  }, [lineId, serviceDate, journey.trip_id]);
+  const mapCounted = useRef(false);
+  useEffect(() => {
+    if (tab !== 'map' || mapCounted.current) return;
+    mapCounted.current = true;
+    sendAudienceSignal(audienceSignal('carte', lineId, serviceDate));
+  }, [tab, lineId, serviceDate]);
 
   useEffect(() => {
     const controller = new AbortController();

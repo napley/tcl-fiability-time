@@ -207,7 +207,25 @@ Onglet « Carte » (`TripMap.tsx`, V4), chargé au premier clic (`next/dynamic`,
   - 10 dernières journées à offre réduite sur le réseau.
 - **Version** : tag, lien vers le commit du dépôt public.
 - **Changements** : une carte par journée pour les trois dernières du [`CHANGELOG.md`](../CHANGELOG.md), lien vers le journal complet.
+- Dernière phrase, toujours affichée : le site compte ses visites et les pages consultées, sans cookie ni donnée sur les visiteurs ([Mesure d’audience](#mesure-daudience)).
 - Le conteneur ne voit que `frontend/` : `deployment/site_info.sh` (`make update`, `site-info`, `up`, `frontend-dev`) écrit la version (`git describe`) et une copie du CHANGELOG dans `frontend/generated/` (ignoré par git), lus à chaque appel sans rebuild. Repli sur `../CHANGELOG.md` hors conteneur, « version de développement » sans fichier.
+
+## Mesure d’audience
+
+`lib/audience.ts`, testé par `make frontend-test`. Le navigateur envoie un signal à `POST /api/audience`, qui ajoute 1 au compteur du jour (heure de Paris) dans `site_audience` ([exploitation](exploitation.md#base-de-données)) : ni cookie, ni stockage dans le navigateur, ni adresse IP ou `User-Agent` enregistrés, donc pas de bandeau de consentement.
+
+| Signal | Envoyé par | Quand |
+|---|---|---|
+| `visite` | `Dashboard` | chargement de la page, avec la ligne de l’adresse si elle existe ; un rechargement compte à nouveau |
+| `ligne` | `Dashboard` | ligne affichée (adresse ou choix), une fois par ligne et non à chaque filtre |
+| `journee` | `DayPanel` | panneau d’une journée ouvert, avec la journée |
+| `course` | `TripView` | vue d’une course ouverte, avec sa journée |
+| `carte` | `TripView` | premier passage sur l’onglet « Carte » d’une course |
+
+- Envoi en tâche de fond (`sendBeacon`, repli `fetch` avec `keepalive`), erreurs ignorées : le comptage ne ralentit ni ne casse l’affichage.
+- Aucun signal si le navigateur refuse le suivi (`navigator.globalPrivacyControl`, `doNotTrack` à `1`) ou est piloté par un robot (`navigator.webdriver`).
+- La route répond toujours 204 ; elle n’écrit qu’un signal valide (type connu, ligne de `/api/lines`, journée entre le 01/12/2026 et le jour même) et au plus 120 signaux par minute et par adresse IP, comptés en mémoire. L’adresse vient de `X-Forwarded-For` ou `X-Real-IP` (proxy HTTPS) ; sans elles, pas de limite.
+- Une visite est un chargement, pas une personne : chiffre à lire en tendance.
 
 ## Référencement
 
@@ -236,6 +254,7 @@ Onglet « Carte » (`TripMap.tsx`, V4), chargé au premier clic (`next/dynamic`,
 | `GET /api/offer?line=JD1&from=YYYY-MM-DD[&to=…]` | Journées où la ligne a été retirée (aucune course prévue, au moins une dans l’horaire d’une semaine avant), avec l’offre du réseau |
 | `GET /api/status` | Bloc « Statut » : dernière réussite et tentative des trois tâches (`task_runs`) ; `tasks` à `null` sans table ou sans base (gardée 30 s) |
 | `GET /api/about` | Encart « Les données du projet » (gardée 5 min) |
+| `POST /api/audience` | Signal de mesure d’audience (`{ kind, line, date }`) ; toujours 204, voir [Mesure d’audience](#mesure-daudience) |
 
 ## Fichiers utiles
 

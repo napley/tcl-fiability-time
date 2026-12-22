@@ -8,6 +8,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 - **Vue d’une course** : en-têtes « Prévu » et « Écart » de la liste des arrêts alignés sur leurs colonnes.
 - **Marque ◉ (mesuré par GPS)** : centrée sur la hauteur des chiffres qu’elle suit, au lieu d’être posée sur leur ligne de base.
+- **Mesure d’audience** : le site compte ses visites et ce qui est consulté (lignes, journées, courses, carte), en compteurs par jour, sans cookie ni donnée sur les visiteurs ; aucun comptage si le navigateur refuse le suivi (doc/site.md, « Mesure d’audience »).
 
 ### Calculs
 

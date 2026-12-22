@@ -261,6 +261,10 @@ export default function ProjectInfo() {
           </PanelRow>
         </div>
       ) : null}
+      {/* Mesure d'audience (lib/audience.ts) : transparence, sans bandeau de consentement. */}
+      <p className="project-info-note">
+        Le site compte ses visites et les pages consultées, sans cookie ni donnée sur les visiteurs.
+      </p>
     </details>
   );
 }

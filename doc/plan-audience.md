@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS site_audience (
 
 ### Étape 2 — Signaux côté navigateur
 
+**Fait le 22/12/2026** : `audienceSignal` et `sendAudienceSignal` (`lib/audience.ts`) ; signaux dans `Dashboard`, `DayPanel` (journée, envoyé par le panneau plutôt que par `Dashboard`) et `TripView` ; phrase de transparence ; `doc/site.md` (« Mesure d’audience »).
+
 **Fichiers** : `frontend/src/lib/audience.ts` (`sendAudienceSignal(signal: AudienceSignal): void`), `components/Dashboard.tsx` (visite, ligne, journée), `components/TripView.tsx` (course, carte) ; `doc/site.md`.
 
 - `navigator.sendBeacon` (repli `fetch` avec `keepalive`) : n’attend rien, n’affiche aucune erreur.

@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createRateLimiter, parisDay, parseAudienceSignal, shouldSendAudience } from './audience.ts';
+import {
+  audienceSignal,
+  createRateLimiter,
+  parisDay,
+  parseAudienceSignal,
+  sendAudienceSignal,
+  shouldSendAudience,
+} from './audience.ts';
 
 const TODAY = '2026-12-22';
 
@@ -61,4 +68,20 @@ test('aucun signal si le navigateur refuse le suivi ou est piloté par un robot'
   assert.equal(shouldSendAudience({ globalPrivacyControl: true }), false);
   assert.equal(shouldSendAudience({ doNotTrack: '1' }), false);
   assert.equal(shouldSendAudience({ webdriver: true }), false);
+});
+
+test('signal construit depuis un affichage : journée normalisée, ligne obligatoire', () => {
+  assert.deepEqual(audienceSignal('visite', ''), { kind: 'visite', line: '', date: null });
+  assert.deepEqual(audienceSignal('ligne', ' C25 ', '2026-12-09'), { kind: 'ligne', line: 'C25', date: null });
+  assert.deepEqual(audienceSignal('journee', '115', '2026-12-03T00:00:00.000Z'),
+    { kind: 'journee', line: '115', date: '2026-12-03' });
+  assert.deepEqual(audienceSignal('carte', '31', '2026-12-09'), { kind: 'carte', line: '31', date: '2026-12-09' });
+  assert.equal(audienceSignal('ligne', ''), null);
+  assert.equal(audienceSignal('course', '31'), null);
+  assert.equal(audienceSignal('course', '31', ''), null);
+});
+
+test('envoi : rien hors navigateur, ni pour un signal absent', () => {
+  assert.doesNotThrow(() => sendAudienceSignal(null));
+  assert.doesNotThrow(() => sendAudienceSignal({ kind: 'visite', line: '', date: null }));
 });

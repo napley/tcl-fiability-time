@@ -1,6 +1,7 @@
 'use client';
 
-import { Fragment, useCallback, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { audienceSignal, sendAudienceSignal } from '@/lib/audience';
 import { PARTIAL_ARRIVAL_COVERAGE, STATUS_COLORS, worstStatus } from '@/lib/delays';
 import { formatLongServiceDate, plannedTrips } from '@/lib/journeys';
 import type { HourlyStat, TripJourney } from '@/types';
@@ -61,6 +62,10 @@ export default function DayPanel({ lineId, serviceDate, stats, summary, onClose 
     discard();
     onClose();
   }, [discard, onClose]);
+  // Mesure d'audience : panneau remis à zéro (clé) pour chaque ligne et journée.
+  useEffect(() => {
+    sendAudienceSignal(audienceSignal('journee', lineId, serviceDate));
+  }, [lineId, serviceDate]);
   const byHour = new Map<number, HourlyStat[]>();
   for (const stat of stats) {
     byHour.set(stat.hour_slot, [...(byHour.get(stat.hour_slot) ?? []), stat]);

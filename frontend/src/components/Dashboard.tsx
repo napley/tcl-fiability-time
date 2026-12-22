@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import HourlyGrid from './HourlyGrid';
 import DayPanel, { type DayPanelTarget } from './DayPanel';
 import TripsPanel, { type TripsPanelTarget } from './TripsPanel';
@@ -23,6 +23,7 @@ import {
   minPeriodStart,
   parseCompareOffset,
 } from '@/lib/period';
+import { audienceSignal, sendAudienceSignal } from '@/lib/audience';
 import { SITE_NAME, lineTitle } from '@/lib/seo';
 import type { HourlyStat, LineOption, RemovedLineDay } from '@/types';
 
@@ -215,6 +216,7 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
             : '',
         );
         setFiltersInitialized(true);
+        sendAudienceSignal(audienceSignal('visite', initialLine));
       } catch (loadError) {
         if (!controller.signal.aborted) {
           setError(loadError instanceof Error ? loadError.message : 'Erreur de chargement des lignes.');
@@ -222,6 +224,7 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
           setInitialPeriod();
           setSelectedDirection(new URLSearchParams(window.location.search).get('direction')?.trim() ?? '');
           setFiltersInitialized(true);
+          sendAudienceSignal(audienceSignal('visite', ''));
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -247,6 +250,14 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
       compare: compareOffset ? String(compareOffset) : '',
     });
   }, [filtersInitialized, selectedLine, selectedDirection, dateFrom, dateTo, compareOffset]);
+
+  // Mesure d'audience : une fois par ligne affichée, pas à chaque changement de filtre.
+  const countedLine = useRef('');
+  useEffect(() => {
+    if (!filtersInitialized || !selectedLine || countedLine.current === selectedLine) return;
+    countedLine.current = selectedLine;
+    sendAudienceSignal(audienceSignal('ligne', selectedLine));
+  }, [filtersInitialized, selectedLine]);
 
   // Titre de l'onglet : celui que le serveur donne à la page de la ligne (lib/seo.ts).
   useEffect(() => {

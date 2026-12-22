@@ -94,3 +94,38 @@ export function shouldSendAudience(navigatorLike: {
     && navigatorLike.doNotTrack !== '1'
     && !navigatorLike.webdriver;
 }
+
+/**
+ * Signal à envoyer pour un affichage : journée ramenée à `AAAA-MM-JJ` (l'API la renvoie
+ * parfois en horodatage) ; null si la ligne manque (sauf visite) ou si la journée manque pour
+ * une journée, une course ou la carte. La route refait toutes les vérifications.
+ */
+export function audienceSignal(kind: AudienceKind, line: string, date: string | null = null): AudienceSignal | null {
+  const lineId = line.trim();
+  if (kind !== 'visite' && !lineId) return null;
+  if (!DATED_KINDS.has(kind)) return { kind, line: lineId, date: null };
+  const day = date?.slice(0, 10) ?? '';
+  return isCalendarDate(day) ? { kind, line: lineId, date: day } : null;
+}
+
+/**
+ * Envoie un signal en tâche de fond (`sendBeacon`, repli `fetch` avec `keepalive`) : rien
+ * n'est attendu, aucune erreur n'est affichée ; rien n'est envoyé si le navigateur refuse le
+ * suivi (`shouldSendAudience`).
+ */
+export function sendAudienceSignal(signal: AudienceSignal | null): void {
+  if (!signal || typeof window === 'undefined') return;
+  try {
+    if (!shouldSendAudience(navigator as Parameters<typeof shouldSendAudience>[0])) return;
+    const body = JSON.stringify(signal);
+    if (typeof navigator.sendBeacon === 'function'
+      && navigator.sendBeacon('/api/audience', new Blob([body], { type: 'application/json' }))) {
+      return;
+    }
+    void fetch('/api/audience', {
+      method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'application/json' },
+    }).catch(() => undefined);
+  } catch {
+    // Le comptage ne doit jamais gêner l'affichage.
+  }
+}
