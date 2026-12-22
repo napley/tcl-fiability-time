@@ -121,6 +121,7 @@ tcl-fiability-time/
 │   ├── shape_matching.py             # Rapprochement d'une course et d'un tracé WFS, tronçons entre arrêts (V4)
 │   ├── pattern_shapes.py             # Tronçons des motifs de course en base, pour la carte (V4)
 │   ├── diagnose_shapes.py            # Qualité de ce rapprochement (make diagnose-shapes)
+│   ├── diagnose_detours.py           # Tronçons déviés vus par GPS (make diagnose-detours)
 │   ├── alerts_loader.py              # Alertes trafic
 │   ├── collection_gaps.py            # Détection et cause des coupures (CLI d'audit)
 │   ├── recompress_archives.py        # Conversion des archives .tar.gz en .tar.xz

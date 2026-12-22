@@ -46,6 +46,7 @@ from scripts.aggregation.service_dates import (
     normalize_gtfs_trip_id,
     service_date_for_departure,
 )
+from scripts.shape_matching import Projection, match_pattern, to_xy
 
 DEPARTURE_RADIUS_M = 250
 STOP_RADIUS_M = 80
@@ -485,6 +486,124 @@ def measured_stop_delays(
     return delays
 
 
+# Tronçons déviés (doc/plan-deviations.md) : relevés comparés au tracé WFS rapproché de la
+# course (`shape_matching.match_pattern`), pas aux segments droits entre arrêts, qui s'écartent
+# de la voie dans les courbes entre arrêts éloignés (25 % des courses suivies marquées déviées
+# le 09/12/2026, trams compris ; 5 % avec le tracé). Hors parcours : à plus de
+# `SEARCH_RADIUS_M` (150 m) du tracé ; au moins DETOUR_MIN_POINTS relevés consécutifs (un relevé
+# isolé peut être une imprécision du GPS). Bus seulement : un tram ou un train ne quitte pas ses
+# voies, et le tracé grossier de certaines lignes (Rhônexpress) ferait de fausses déviations.
+DETOUR_MIN_POINTS = 2
+# Recul toléré le long du tracé d'un relevé à l'autre (arrêt, imprécision du GPS) ; au-delà, le
+# relevé est sur une autre partie du tracé (boucle) et n'est pas un repère.
+DETOUR_BACKTRACK_M = 50
+# Comme `shape_matching._ORDER_TOLERANCE_M` : parmi les positions presque aussi proches, la
+# première le long du tracé.
+DETOUR_ORDER_TOLERANCE_M = 15
+
+
+def _lonlat(point: Point) -> list[float]:
+    return [round(point[1], 6), round(point[0], 6)]
+
+
+def detect_detours(
+    track: list[tuple[datetime, Point]],
+    stop_ids: tuple[str, ...],
+    coordinates: dict[str, Point],
+    first: int,
+    last: int,
+    projection: Projection,
+) -> list[dict]:
+    """Portions de la partie desservie (rangs `first` à `last`) où le véhicule a quitté le tracé.
+
+    `projection` : arrêts de la course projetés sur le tracé WFS retenu (`match_pattern`), une
+    position par arrêt de `stop_ids` (None : arrêt hors du tracé). Relevés antérieurs au rayon
+    de départ du premier arrêt desservi écartés (fin de la course précédente du véhicule).
+    Chaque relevé est situé le long du tracé sans reculer de plus de `DETOUR_BACKTRACK_M` ; à
+    plus de `SEARCH_RADIUS_M` du tracé, il est hors parcours. Déviation : au moins
+    `DETOUR_MIN_POINTS` relevés hors parcours consécutifs, encadrés par un relevé situé avant et
+    un après, dans la partie desservie ; une suite non encadrée (avant le départ, après la fin
+    de la trace) est une attente ou un trajet vers le dépôt.
+
+    Renvoie `[{"from": rang, "to": rang, "points": [[lon, lat], ...]}]` dans l'ordre du parcours :
+    de l'arrêt `from` (dernier avant le relevé situé avant) à l'arrêt `to` (premier après le
+    relevé situé après), rangs dans `stop_ids` ; points du relevé situé avant au relevé situé
+    après. Déviations dont les tronçons se touchent : fusionnées.
+    """
+    shape = projection.shape
+    served = [(rank, position) for rank in range(first, last + 1)
+              if (position := projection.positions[rank]) is not None]
+    if len(served) < 2:
+        return []
+    track = sorted(track)
+    first_point = coordinates.get(stop_ids[first])
+    if first_point is not None:
+        start = next((index for index, (_, point) in enumerate(track)
+                      if distance_m(first_point, point) <= DEPARTURE_RADIUS_M), None)
+        if start is None:
+            return []
+        track = track[start:]
+
+    def along(position: float) -> float:
+        return shape.length - position if projection.reversed else position
+
+    detours: list[dict] = []
+    before: tuple[Point, float] | None = None  # dernier relevé situé : position GPS, position le long du tracé
+    run: list[Point] = []
+    reached = -math.inf
+    for _, point in track:
+        candidates = [(distance, along(position))
+                      for distance, position in shape.candidates(to_xy(point[1], point[0]))]
+        if not candidates:
+            if before is not None:
+                run.append(point)
+            continue
+        ahead = [(distance, position) for distance, position in candidates
+                 if position >= reached - DETOUR_BACKTRACK_M]
+        if not ahead:
+            continue  # près du tracé, mais sur une partie déjà parcourue : ni déviation ni repère
+        nearest = min(distance for distance, _ in ahead)
+        position = min(position for distance, position in ahead if distance <= nearest + DETOUR_ORDER_TOLERANCE_M)
+        if len(run) >= DETOUR_MIN_POINTS and before is not None \
+                and before[1] < served[-1][1] and position > served[0][1]:
+            start_rank = max((rank for rank, stop in served if stop <= before[1]), default=served[0][0])
+            end_rank = min((rank for rank, stop in served if stop >= position and rank > start_rank),
+                           default=served[-1][0])
+            detour = {"from": start_rank, "to": end_rank,
+                      "points": [_lonlat(before[0]), *map(_lonlat, run), _lonlat(point)]}
+            if detours and detours[-1]["to"] >= detour["from"]:
+                previous = detours[-1]
+                previous["to"] = max(previous["to"], detour["to"])
+                previous["points"].extend(detour["points"][1:])
+            else:
+                detours.append(detour)
+        run = []
+        before = (point, position)
+        reached = max(reached, position)
+    return detours
+
+
+def trip_projection(
+    gtfs: dict, schedule: dict, stop_ids: tuple[str, ...], coordinates: dict[str, Point],
+    shapes_by_line: dict, cache: dict,
+) -> Projection | None:
+    """Arrêts d'une course de bus projetés sur son tracé WFS (`match_pattern`, comme la carte
+    de la V4), mis en cache par ligne et suite d'arrêts ; None hors bus, sans tracé convenable
+    ou si un arrêt n'a pas de coordonnées."""
+    route = gtfs.get("routes", {}).get(schedule.get("route_id"), {})
+    if not is_bus_route_type(route.get("route_type")):
+        return None
+    line = str(route.get("route_short_name", "")).strip()
+    key = (line, stop_ids)
+    if key not in cache:
+        if any(stop_id not in coordinates for stop_id in stop_ids):
+            cache[key] = None
+        else:
+            points = [to_xy(coordinates[stop_id][1], coordinates[stop_id][0]) for stop_id in stop_ids]
+            cache[key] = match_pattern(points, shapes_by_line.get(line, [])).best
+    return cache[key]
+
+
 # Positions d'une date de service, par course : tableau plat [t, lat, lon, t, lat, lon…]
 # (t en secondes, heure de Paris sans fuseau) : environ 860 000 positions un jour de
 # semaine, trop pour des tuples de datetime.
@@ -817,7 +936,9 @@ def served_stops(
     return (first, last) if first < last else (0, len(stop_ids) - 1)
 
 
-def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: date) -> tuple[dict, dict]:
+def measure_service_date(
+    tracks: dict[str, array], gtfs: dict, service_date: date, shapes_by_line: dict | None = None,
+) -> tuple[dict, dict]:
     """Départs et arrivées mesurés des courses d'une date de service.
 
     `tracks` : résultat de `load_vehicle_tracks` (relais d'arrivée lus dans `tracks.relays`,
@@ -844,14 +965,21 @@ def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: dat
     `gps_fallback` (`gps_fallback_arrival`), retenu seulement si la course n'a pas non plus
     d'estimation `E` d'arrivée (`journeys.apply_measured_endpoints`). Correction des bus
     (`is_bus_route_type`) : `GPS_FALLBACK_BUS_CORRECTION_SEC`.
+
+    Tronçons déviés : `detours` (`detect_detours` sur la partie desservie, par rapport au tracé
+    WFS de la course parmi `shapes_by_line`, tracés par ligne de `shape_matching.load_shapes` ;
+    liste vide sans déviation, hors bus, sans tracé convenable ou sans `shapes_by_line`) ; une
+    course déviée est gardée même sans autre mesure, sans effet sur la fiche.
     """
     coordinates = stop_coordinates(gtfs)
     schedules = gtfs.get("trip_schedules", {})
     routes = gtfs.get("routes", {})
     relays = getattr(tracks, "relays", {})
     turns = getattr(tracks, "turns", {})
+    projections: dict = {}
     measured: dict[str, dict] = {}
-    counts = {"departs": 0, "arrivees": 0, "arrivees_relais": 0, "trajets_modifies": 0, "ecartes": 0}
+    counts = {"departs": 0, "arrivees": 0, "arrivees_relais": 0, "trajets_modifies": 0, "ecartes": 0,
+              "courses_deviees": 0}
     for trip_id, track in tracks.items():
         schedule = schedules.get(trip_id)
         if schedule is None or schedule.get("departure_time_sec") is None:
@@ -906,12 +1034,19 @@ def measure_service_date(tracks: dict[str, array], gtfs: dict, service_date: dat
         stop_delays[first] = result["start_delay_sec"]
         stop_delays[last] = result["end_delay_sec"]
         result["stop_delays"] = stop_delays
+        # Tronçons déviés (doc/plan-deviations.md) : affichage seulement, aucun retard n'en dépend.
+        projection = trip_projection(gtfs, schedule, stops[0], coordinates, shapes_by_line, projections) \
+            if shapes_by_line else None
+        result["detours"] = detect_detours(points, stops[0], coordinates, first, last, projection) \
+            if projection is not None else []
         if (
             result["start_delay_sec"] is None and result["end_delay_sec"] is None
             and not modified and "gps_fallback" not in result
             and all(delay is None for delay in stop_delays)
+            and not result["detours"]
         ):
             continue
+        counts["courses_deviees"] += bool(result["detours"])
         counts["departs"] += result["start_delay_sec"] is not None
         counts["arrivees"] += result["end_delay_sec"] is not None
         counts["arrivees_relais"] += result["relayed"]

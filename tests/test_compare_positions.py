@@ -249,8 +249,8 @@ class MeasuredEndpointsTests(unittest.TestCase):
 
         # Retards par arrêt (V3) : départ et arrivée mesurés aux deux extrémités.
         self.assertEqual(measured, {"mesuree": {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": [], "relayed": False,
-                                                "stop_delays": [150, 90]}})
-        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 0, "trajets_modifies": 0, "ecartes": 2})
+                                                "stop_delays": [150, 90], "detours": []}})
+        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 0, "trajets_modifies": 0, "ecartes": 2, "courses_deviees": 0})
 
     def test_departure_after_arrival_rejects_both(self):
         # Véhicule affiché sous cette course en finissant la précédente : il entre dans le
@@ -363,7 +363,7 @@ class RelayedArrivalTests(unittest.TestCase):
         tracks.relays["aller"] = flat([(at(5), along(1.95))])
         measured, counts = measure_service_date(tracks, gtfs, DAY)
         self.assertEqual(measured["aller"]["end_delay_sec"], 30)
-        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 1, "trajets_modifies": 0, "ecartes": 0})
+        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 1, "trajets_modifies": 0, "ecartes": 0, "courses_deviees": 0})
         # Un simple dict (sans relais) reste accepté.
         self.assertEqual(measure_service_date({"aller": flat(self.TRACK)}, gtfs, DAY)[1]["arrivees_relais"], 0)
 
@@ -484,6 +484,7 @@ class RouteModificationTests(unittest.TestCase):
             "served_start_stop_id": None, "served_end_stop_id": "s2",
             "served_start_offset_sec": 0, "served_end_lead_sec": 240, "served_duration_sec": 120,
             "stop_delays": [90, 30, None, None],  # rien au-delà du dernier arrêt desservi (V3)
+            "detours": [],
         })
         # Retour : parti de s2 (prévu 8:05, 4 min après le départ de s4) à 8:05:30, arrivé à s1
         # à 8:06:30 pour 8:07.
@@ -493,6 +494,7 @@ class RouteModificationTests(unittest.TestCase):
             "served_start_offset_sec": 240, "served_end_lead_sec": 0, "served_duration_sec": 120,
             # Rien avant le premier arrêt desservi, départ mesuré à celui-ci (V3).
             "stop_delays": [None, None, 30, -30],
+            "detours": [],
         })
         self.assertEqual(counts["trajets_modifies"], 2)
 

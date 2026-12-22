@@ -13,9 +13,10 @@ RECOMPRESS_ARGS ?=
 DIAGNOSE_ARGS ?=
 COMPARE_ARGS ?=
 DIAGNOSE_SHAPES_ARGS ?=
+DIAGNOSE_DETOURS_ARGS ?=
 SHAPES_BACKFILL_ARGS ?=
 
-.PHONY: help install update update-here install-units collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives planned-offer gtfs-list gtfs-refresh gtfs-add gtfs-prune diagnose compare-positions shapes-archive diagnose-shapes shapes-backfill test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-test frontend-build frontend-check check compose-check compose-config up site-info down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
+.PHONY: help install update update-here install-units collect aggregate import pipeline pipeline-background detect-gaps recompress-archives recompress-vehicle-archives planned-offer gtfs-list gtfs-refresh gtfs-add gtfs-prune diagnose compare-positions shapes-archive diagnose-shapes diagnose-detours shapes-backfill test frontend-image frontend-install frontend-dev frontend-lint frontend-typecheck frontend-test frontend-build frontend-check check compose-check compose-config up site-info down status logs logs-db logs-frontend db-shell db-migrate db-sync-alerts db-backup db-restore
 
 help:
 	@printf '%s\n' \
@@ -42,6 +43,7 @@ help:
 	  '  compare-positions   Compare E estimates with passages dated by vehicle positions (default: yesterday; COMPARE_ARGS="--lines T1,115 ...")' \
 	  '  shapes-archive      Archive Grand Lyon WFS line shapes when they change' \
 	  '  diagnose-shapes     Measure how well trips match WFS line shapes (DIAGNOSE_SHAPES_ARGS="--lines T1 --details")' \
+	  '  diagnose-detours    Measure bus detours seen by GPS (DIAGNOSE_DETOURS_ARGS="--date-from 2026-12-09 --lines 115")' \
 	  '  shapes-backfill     Compute trip-pattern map segments for past days (SHAPES_BACKFILL_ARGS="--date-from 2026-12-01 --date-to 2026-12-20")' \
 	  '  test                Run the Python unit tests' \
 	  '' \
@@ -166,6 +168,9 @@ shapes-archive:
 
 diagnose-shapes:
 	$(PYTHON) scripts/diagnose_shapes.py $(DIAGNOSE_SHAPES_ARGS)
+
+diagnose-detours:
+	$(PYTHON) scripts/diagnose_detours.py $(DIAGNOSE_DETOURS_ARGS)
 
 shapes-backfill:
 	$(PYTHON) scripts/pattern_shapes.py $(SHAPES_BACKFILL_ARGS)

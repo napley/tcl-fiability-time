@@ -352,9 +352,11 @@ Intérêt : en collectant ce flux toutes les 30 à 60 s, la position d'un véhic
 
 `EstimatedTimetableDelivery[0].EstimatedJourneyVersionFrame[].EstimatedVehicleJourney[]` : 1 424 courses (toutes `Monitored`, aucune annulée), 26 570 passages `EstimatedCall` (`StopPointRef`, `Order`, `AimedArrivalTime`, `AimedDepartureTime`, `Cancellation`). `ExpectedArrivalTime` n'est présent que pour 46 % des passages, `ExpectedDepartureTime` pour 4 %. Aucun `VehicleRef`. Probablement la même information que `tclpassagearret` (comparaison à faire sur un même instant).
 
+**Déviations : rien.** Relevé du 22/12/2026, 11:10, 115 déviée (alertes « Déviée deux sens », « Arrêt La Saulaie reporté ») : les 18 courses de la 115 annoncent les arrêts du GTFS, arrêts reportés compris, aucun arrêt ajouté, `Cancellation` = `false` sur les 26 681 passages du réseau. Les `EstimatedCall` d'une course ne sont pas triés par `Order` (ordre lexicographique : 1, 10, 11…, 2, 20…).
+
 ### Situation Exchange
 
-Perturbations au format SIRI, équivalent supposé de `tclalertetrafic_2` ; non analysé.
+Perturbations au format SIRI, mêmes informations que `tclalertetrafic_2` (relevé du 02/12/2026, 512 `PtSituationElement`) : période (`ValidityPeriod`), titre seul dans `Description` (« Déviée deux sens - »), ligne (`AffectedLine/LineRef`, `ActIV:Line::115:SYTRAL`), identifiant stable `SituationNumber`. **Aucun lieu** : `StopPoints` vide dans les 512 perturbations ; une déviation ne peut pas être située par ce flux.
 
 ### NeTEx — `NETEX_TCL.ZIP`
 
