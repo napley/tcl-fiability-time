@@ -2835,6 +2835,26 @@ h1 {
   color: #64748b;
 }
 
+/* Écart au tracé officiel : même violet que la trace GPS sur la carte (DETOUR_COLOR). */
+.trip-detour-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 4px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: #7c3aed;
+  vertical-align: 0.2em;
+}
+
+.trip-stop-detour .trip-stop-wide {
+  margin: 2px 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #f3effe;
+  color: #5b21b6;
+  font-weight: 600;
+}
+
 .trip-stops-cut .trip-stop-wide {
   margin: 4px 0;
   padding: 4px 8px;

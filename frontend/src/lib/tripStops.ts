@@ -8,7 +8,7 @@ import {
   DRIFT_SLOW_MAX_SEC,
   DRIFT_STEADY_MAX_SEC,
 } from './delays.ts';
-import type { TripJourney, TripStop, TripStopsResponse } from '@/types';
+import type { TripDetour, TripJourney, TripStop, TripStopsResponse } from '@/types';
 
 export type TripStopsSource = TripStopsResponse['source'];
 
@@ -186,6 +186,32 @@ export function formatTripDuration(seconds: number | null): string {
   return `${sign}${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
 }
 
+function isLonLat(value: unknown): value is [number, number] {
+  return Array.isArray(value) && value.length === 2
+    && typeof value[0] === 'number' && typeof value[1] === 'number'
+    && Number.isFinite(value[0]) && Number.isFinite(value[1])
+    && Math.abs(value[0]) <= 180 && Math.abs(value[1]) <= 90;
+}
+
+/**
+ * Écarts au tracé d'une course (colonne `detours`, JSONB décodé par le pilote) pour
+ * `stopCount` arrêts : un écart mal formé (rangs hors de la course ou dans le désordre, moins
+ * de deux points valides) est écarté seul ; jamais d'erreur.
+ */
+export function toDetours(value: unknown, stopCount: number): TripDetour[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item: unknown): TripDetour[] => {
+    if (typeof item !== 'object' || item === null) return [];
+    const { from, to, points } = item as Record<string, unknown>;
+    if (!Number.isInteger(from) || !Number.isInteger(to)) return [];
+    const first = from as number;
+    const last = to as number;
+    if (first < 0 || first >= last || last >= stopCount) return [];
+    if (!Array.isArray(points) || points.length < 2 || !points.every(isLonLat)) return [];
+    return [{ from: first, to: last, points: points.map(([lon, lat]) => [lon, lat] as [number, number]) }];
+  });
+}
+
 /** Arrêts d'une course (route /api/trips/stops). */
 export async function fetchTripStops(
   params: { lineId: string; serviceDate: string; tripId: string },
@@ -201,5 +227,5 @@ export async function fetchTripStops(
   if (!response.ok || !('stops' in data) || !Array.isArray(data.stops)) {
     throw new Error('error' in data && data.error ? data.error : 'Impossible de charger les arrêts de la course.');
   }
-  return data;
+  return { ...data, detours: Array.isArray(data.detours) ? data.detours : [] };
 }

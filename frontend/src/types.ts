@@ -128,6 +128,18 @@ export interface TripStop {
 export interface TripStopsResponse {
   source: 'mesure' | 'estimation' | null;
   stops: TripStop[];
+  /** Écarts au tracé officiel relevés par GPS (vide sans écart, ou course non mesurée). */
+  detours: TripDetour[];
+}
+
+/**
+ * Écart au tracé officiel (doc/calculs.md, « Écart au tracé officiel ») : de l'arrêt `from`
+ * à l'arrêt `to` (rangs dans la course), trace GPS `points` en [longitude, latitude].
+ */
+export interface TripDetour {
+  from: number;
+  to: number;
+  points: [number, number][];
 }
 
 /** Tronçon entre deux arrêts successifs (V4) : points [longitude, latitude], suit-il le tracé WFS. */

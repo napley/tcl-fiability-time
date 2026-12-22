@@ -11,8 +11,8 @@ import {
 } from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
 import type { DriftClass } from '@/lib/tripStops';
-import { fetchTripShape, straightShape, tripMapData } from '@/lib/tripShape';
-import type { TripShapeResponse, TripStop } from '@/types';
+import { DETOUR_COLOR, fetchTripShape, straightShape, tripMapData } from '@/lib/tripShape';
+import type { TripDetour, TripShapeResponse, TripStop } from '@/types';
 
 // Fond de carte (doc/plan-v4.md, § 4) : plan OpenFreeMap, gratuit et sans clé. Attributions
 // (OpenFreeMap, OpenMapTiles, OpenStreetMap, tracés SYTRAL) en légende sous la carte plutôt
@@ -22,6 +22,10 @@ const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const PICK_RADIUS_PX = 14;
 
 setWorkerUrl(`/api/map-worker?v=${getVersion()}`);
+
+// Libellé retenu le 22/12/2026 (doc/archives/plan-deviations.md) : un constat, pas une cause.
+const DETOUR_NOTE = 'Trajet relevé par GPS, différent du tracé officiel (une position toutes les 30 s '
+  + 'environ, tracé approximatif) ; le tracé officiel non suivi est en pointillés gris.';
 
 const NO_WEBGL = 'Carte indisponible sur ce navigateur (WebGL désactivé ou non pris en charge).';
 
@@ -52,6 +56,8 @@ interface TripMapProps {
   /** Classe de dérive du tronçon qui mène à chaque arrêt (`segmentClasses`, comme la liste). */
   segments: (DriftClass | null)[];
   range: { first: number; last: number };
+  /** Écarts au tracé officiel relevés par GPS (`/api/trips/stops`). */
+  detours: TripDetour[];
   highlighted: number | null;
   /** Survol d'un arrêt à la souris (sans clic). */
   onHover: (index: number) => void;
@@ -66,7 +72,7 @@ interface TripMapProps {
  * Chargée à la demande (onglet « Carte ») : MapLibre n'alourdit pas le reste du site.
  */
 export default function TripMap({
-  lineId, serviceDate, tripId, stops, segments, range, highlighted, onHover, onPick,
+  lineId, serviceDate, tripId, stops, segments, range, detours, highlighted, onHover, onPick,
 }: TripMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -95,7 +101,7 @@ export default function TripMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lineId, serviceDate, tripId]);
 
-  const data = shape ? tripMapData(stops, shape, segments, range) : null;
+  const data = shape ? tripMapData(stops, shape, segments, range, detours) : null;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -173,6 +179,22 @@ export default function TripMap({
         filter: ['get', 'dashed'],
         paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-dasharray': [1.5, 1.2] },
       });
+      // Trajet relevé par GPS hors du tracé officiel : au-dessus des tronçons, sous les arrêts.
+      map.addSource('trip-detours', { type: 'geojson', data: data.detours });
+      map.addLayer({
+        id: 'trip-detours-casing',
+        type: 'line',
+        source: 'trip-detours',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#ffffff', 'line-width': 8 },
+      });
+      map.addLayer({
+        id: 'trip-detours',
+        type: 'line',
+        source: 'trip-detours',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': DETOUR_COLOR, 'line-width': 4 },
+      });
       const known: ExpressionSpecification = ['==', ['get', 'state'], 'known'];
       map.addLayer({
         id: 'trip-stops',
@@ -247,6 +269,12 @@ export default function TripMap({
           {shape?.route === 'wfs'
             ? 'Tracé approximatif par endroits : pointillés en ligne droite entre deux arrêts.'
             : 'Tracé approximatif : arrêts reliés en ligne droite.'}
+        </p>
+      ) : null}
+      {detours.length > 0 ? (
+        <p className="trip-map-note">
+          <span className="trip-detour-swatch" aria-hidden="true" />
+          {DETOUR_NOTE}
         </p>
       ) : null}
       <p className="trip-map-note trip-map-credits">

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DRIFT_COLORS, straightShape, toTripShape, tripMapData } from './tripShape.ts';
+import { DETOUR_COLOR, DRIFT_COLORS, straightShape, toTripShape, tripMapData } from './tripShape.ts';
 
 // Ligne de `pattern_shapes` au format réel (scripts/pattern_shapes.py) : JSONB décodé par pg.
 const segments = [
@@ -84,4 +84,33 @@ test('sans tracé calculé : arrêts reliés en ligne droite', () => {
   ]);
   // Un arrêt sans coordonnées : pas de tronçon inventé, rien à dessiner.
   assert.deepEqual(straightShape([stop(0, 4.83, 60), stop(1, null, 60)]), { route: null, segments: [] });
+});
+
+test('écart au tracé : tronçons remplacés en pointillés gris, trace GPS à part', () => {
+  const stops = [stop(0, 4.83, 60), stop(1, 4.835, 120), stop(2, 4.84, 150), stop(3, 4.845, 160)];
+  const classes = [null, 'is-steady', 'is-steady', 'is-steady'] as const;
+  const range = { first: 0, last: 3 };
+  const detour = { from: 0, to: 2, points: [[4.831, 45.76], [4.836, 45.75], [4.841, 45.76]] as [number, number][] };
+  const data = tripMapData(stops, shape, [...classes], range, [detour]);
+  const lines = data.lines.features.map((feature) => feature.properties);
+  assert.deepEqual(lines.map((line) => line.dashed), [true, true, false]);
+  assert.deepEqual(lines.map((line) => line.color),
+    [DRIFT_COLORS['is-unserved'], DRIFT_COLORS['is-unserved'], DRIFT_COLORS['is-steady']]);
+  assert.deepEqual(data.detours.features, [{
+    type: 'Feature',
+    geometry: { type: 'LineString', coordinates: detour.points },
+    properties: { from: 0, to: 2 },
+  }]);
+  // Cadrage : la trace GPS compte (45,75 au sud des arrêts).
+  assert.deepEqual(data.bounds, [[4.83, 45.75], [4.845, 45.76]]);
+  assert.equal(DETOUR_COLOR, '#7c3aed');
+});
+
+test('sans écart : carte inchangée', () => {
+  const stops = [stop(0, 4.83, 60), stop(1, 4.835, 120), stop(2, 4.84, 150), stop(3, 4.845, 160)];
+  const classes = [null, 'is-steady', 'is-slow', 'is-bad'] as const;
+  const range = { first: 0, last: 3 };
+  const without = tripMapData(stops, shape, [...classes], range);
+  assert.deepEqual(tripMapData(stops, shape, [...classes], range, []), without);
+  assert.deepEqual(without.detours.features, []);
 });

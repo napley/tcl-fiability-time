@@ -35,7 +35,7 @@ import {
   type TripStopsSource,
 } from '@/lib/tripStops';
 import { audienceSignal, sendAudienceSignal } from '@/lib/audience';
-import type { TripJourney, TripStop, TripStopsResponse } from '@/types';
+import type { TripDetour, TripJourney, TripStop, TripStopsResponse } from '@/types';
 import dynamic from 'next/dynamic';
 import DelayCurve from './DelayCurve';
 import { MeasuredMark } from './TripTable';
@@ -422,6 +422,8 @@ interface StopListProps {
   drifts: StopDrift[];
   segments: (DriftClass | null)[];
   range: { first: number; last: number };
+  /** Écarts au tracé officiel : une ligne après l'arrêt où chacun commence. */
+  detours: TripDetour[];
   notes: { start: string | null; end: string | null };
   highlighted: number | null;
   /** Survol d'un arrêt à la souris : le curseur de la courbe se place sur lui (sauf arrêt figé). */
@@ -433,7 +435,9 @@ interface StopListProps {
   listRef: RefObject<HTMLOListElement | null>;
 }
 
-function StopList({ stops, source, drifts, segments, range, notes, highlighted, onHover, onPick, onTouchSelect, listRef }: StopListProps) {
+function StopList({
+  stops, source, drifts, segments, range, detours, notes, highlighted, onHover, onPick, onTouchSelect, listRef,
+}: StopListProps) {
   const unservedBefore = range.first;
   const unservedAfter = stops.length - 1 - range.last;
   // Type du dernier pointeur appuyé : le clic qui suit fige l'arrêt seulement à la souris.
@@ -509,6 +513,16 @@ function StopList({ stops, source, drifts, segments, range, notes, highlighted, 
                 </>
               ) : null}
             </li>
+            {detours.filter((detour) => detour.from === index).map((detour) => (
+              <li key={`detour-${detour.from}-${detour.to}`} className="trip-stop trip-stop-detour">
+                <Rail line={lineOut} />
+                <span className="trip-stop-wide">
+                  <span className="trip-detour-swatch" aria-hidden="true" />
+                  Trajet relevé par GPS, différent du tracé officiel entre {stop.stop_name} et{' '}
+                  {stops[detour.to].stop_name}
+                </span>
+              </li>
+            ))}
             {index === range.last && unservedAfter > 0 ? (
               <li className="trip-stop trip-stops-cut">
                 <Rail line="is-unserved" />
@@ -788,6 +802,7 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
                   stops={stops}
                   segments={segments}
                   range={range}
+                  detours={data?.detours ?? []}
                   highlighted={highlighted}
                   onHover={(index) => {
                     if (!pinned) setHighlighted(index);
@@ -816,6 +831,7 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
               drifts={drifts}
               segments={segments}
               range={range}
+              detours={data?.detours ?? []}
               notes={headerOnlyNotes(journey, source, stops, range)}
               highlighted={highlighted}
               onHover={(index) => {

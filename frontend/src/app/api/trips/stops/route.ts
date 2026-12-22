@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { pool } from '@/lib/db';
-import { withDrifts, type TripStopRow } from '@/lib/tripStops';
+import { toDetours, withDrifts, type TripStopRow } from '@/lib/tripStops';
 import type { TripStopsResponse } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +21,8 @@ function isValidDate(value: string): boolean {
 /**
  * Arrêts d'une course (V3) : tableaux de `trip_stop_delays` dépliés dans l'ordre de la course,
  * noms et coordonnées du référentiel `stops`, dérive de chaque tronçon calculée ici
- * (`withDrifts`). Sans ligne pour la course : `{ source: null, stops: [] }`.
+ * (`withDrifts`), écarts au tracé officiel relevés par GPS (`toDetours`). Sans ligne pour la
+ * course : `{ source: null, stops: [], detours: [] }`.
  */
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -41,9 +42,9 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await pool.query<TripStopRow & { source: 'mesure' | 'estimation' }>(
+    const result = await pool.query<TripStopRow & { source: 'mesure' | 'estimation'; detours: unknown }>(
       `WITH course AS (
-         SELECT source, stop_ids, scheduled_sec, delay_sec
+         SELECT source, stop_ids, scheduled_sec, delay_sec, detours
          FROM trip_stop_delays
          WHERE line_id = $1
            AND service_date = $2::date
@@ -53,6 +54,8 @@ export async function GET(request: Request) {
        )
        SELECT
          course.source,
+         -- Écarts au tracé : une fois, sur le premier arrêt (trace GPS de quelques Ko).
+         CASE WHEN arret.rang = 1 THEN course.detours END AS detours,
          (arret.rang - 1)::int AS position,
          arret.stop_id,
          COALESCE(stops.stop_name, arret.stop_id) AS stop_name,
@@ -80,6 +83,7 @@ export async function GET(request: Request) {
         scheduled_sec: row.scheduled_sec,
         delay_sec: row.delay_sec,
       }))),
+      detours: rows.length > 0 ? toDetours(rows[0].detours, rows.length) : [],
     };
     return NextResponse.json(response);
   } catch (error) {

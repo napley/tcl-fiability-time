@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  toDetours,
   driftClass,
   driftLabel,
   formatTripDuration,
@@ -183,4 +184,29 @@ test('durée d’un trajet arrondie à la minute, en heures au-delà d’une heu
   assert.equal(formatTripDuration(7200), '2 h 00');
   assert.equal(formatTripDuration(20), '0 min');
   assert.equal(formatTripDuration(null), '—');
+});
+
+// Écarts au tracé au format réel de la colonne `detours` (scripts/aggregation/positions.py).
+const detour = { from: 3, to: 6, points: [[4.8159, 45.7298], [4.8172, 45.7311], [4.8190, 45.7322]] };
+
+test('écarts au tracé : repris tels quels s’ils sont bien formés', () => {
+  assert.deepEqual(toDetours([detour], 10), [detour]);
+  assert.deepEqual(toDetours(null, 10), []);
+  assert.deepEqual(toDetours('pas un tableau', 10), []);
+});
+
+test('écart mal formé écarté seul', () => {
+  const broken = [
+    { ...detour, to: 10 }, // rang hors de la course (10 arrêts : 0 à 9)
+    { ...detour, from: -1 },
+    { ...detour, from: 6, to: 6 },
+    { ...detour, from: 7, to: 6 },
+    { ...detour, from: 1.5 },
+    { ...detour, points: [[4.81, 45.72]] },
+    { ...detour, points: [[4.81, 45.72], [200, 45.73]] },
+    { ...detour, points: [[4.81, 45.72], ['4.82', 45.73]] },
+    { ...detour, points: [[4.81, 45.72], [4.82]] },
+    null,
+  ];
+  assert.deepEqual(toDetours([...broken, detour], 10), [detour]);
 });

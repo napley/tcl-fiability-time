@@ -4,7 +4,7 @@
  */
 import { delayStatus, STATUS_COLORS } from './delays.ts';
 import type { DriftClass } from './tripStops.ts';
-import type { TripShapeResponse, TripShapeSegment, TripStop } from '@/types';
+import type { TripDetour, TripShapeResponse, TripShapeSegment, TripStop } from '@/types';
 
 /** Ligne de `pattern_shapes` lue par la route (JSONB décodé par le pilote). */
 export interface PatternShapeRow {
@@ -66,6 +66,15 @@ export const DRIFT_COLORS: Record<DriftClass | 'is-unserved', string> = {
 
 type Coordinate = [number, number];
 
+/** Trajet relevé par GPS hors du tracé officiel : violet, distinct des couleurs de dérive. */
+export const DETOUR_COLOR = '#7c3aed';
+
+export interface TripMapDetour {
+  type: 'Feature';
+  geometry: { type: 'LineString'; coordinates: Coordinate[] };
+  properties: { from: number; to: number };
+}
+
 export interface TripMapLine {
   type: 'Feature';
   geometry: { type: 'LineString'; coordinates: Coordinate[] };
@@ -84,6 +93,8 @@ export interface TripMapPoint {
 export interface TripMapData {
   lines: { type: 'FeatureCollection'; features: TripMapLine[] };
   points: { type: 'FeatureCollection'; features: TripMapPoint[] };
+  /** Trajets relevés par GPS hors du tracé officiel, dessinés au-dessus des tronçons. */
+  detours: { type: 'FeatureCollection'; features: TripMapDetour[] };
   /** Coin sud-ouest et nord-est de tout ce qui est dessiné (cadrage), null si rien. */
   bounds: [Coordinate, Coordinate] | null;
 }
@@ -91,18 +102,21 @@ export interface TripMapData {
 /**
  * Données GeoJSON de la carte d'une course : le tronçon `k` relie les arrêts `k` et `k + 1`,
  * coloré par la dérive de l'arrêt `k + 1` (`segments`, comme la liste) ; pointillé hors du
- * tracé WFS ou s'il touche un arrêt non desservi (`range`). Arrêts sans coordonnées : pas de
- * pastille.
+ * tracé WFS ou s'il touche un arrêt non desservi (`range`). Écart au tracé (`detours`) : les
+ * tronçons qu'il remplace en pointillés gris (tracé officiel non suivi), la trace GPS en trait
+ * plein violet. Arrêts sans coordonnées : pas de pastille.
  */
 export function tripMapData(
   stops: TripStop[],
   shape: TripShapeResponse,
   segments: (DriftClass | null)[],
   range: { first: number; last: number },
+  detours: TripDetour[] = [],
 ): TripMapData {
   const served = (index: number) => index >= range.first && index <= range.last;
+  const bypassed = (index: number) => detours.some((detour) => index >= detour.from && index < detour.to);
   const lines: TripMapLine[] = shape.segments.map((segment, index) => {
-    const unserved = !served(index) || !served(index + 1);
+    const unserved = !served(index) || !served(index + 1) || bypassed(index);
     const driftClass = unserved ? 'is-unserved' : segments[index + 1] ?? 'is-unknown';
     return {
       type: 'Feature',
@@ -110,6 +124,11 @@ export function tripMapData(
       properties: { index, color: DRIFT_COLORS[driftClass], dashed: unserved || !segment.on_route },
     };
   });
+  const detourLines: TripMapDetour[] = detours.map((detour) => ({
+    type: 'Feature',
+    geometry: { type: 'LineString', coordinates: detour.points },
+    properties: { from: detour.from, to: detour.to },
+  }));
   const points: TripMapPoint[] = [];
   stops.forEach((stop, index) => {
     if (stop.stop_lat === null || stop.stop_lon === null) return;
@@ -125,7 +144,11 @@ export function tripMapData(
       },
     });
   });
-  const all = [...lines.flatMap((line) => line.geometry.coordinates), ...points.map((point) => point.geometry.coordinates)];
+  const all = [
+    ...lines.flatMap((line) => line.geometry.coordinates),
+    ...detourLines.flatMap((line) => line.geometry.coordinates),
+    ...points.map((point) => point.geometry.coordinates),
+  ];
   const bounds: TripMapData['bounds'] = all.length === 0 ? null : [
     [Math.min(...all.map(([lon]) => lon)), Math.min(...all.map(([, lat]) => lat))],
     [Math.max(...all.map(([lon]) => lon)), Math.max(...all.map(([, lat]) => lat))],
@@ -133,6 +156,7 @@ export function tripMapData(
   return {
     lines: { type: 'FeatureCollection', features: lines },
     points: { type: 'FeatureCollection', features: points },
+    detours: { type: 'FeatureCollection', features: detourLines },
     bounds,
   };
 }
