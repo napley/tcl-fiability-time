@@ -35,7 +35,8 @@ import {
   type TripStopsSource,
 } from '@/lib/tripStops';
 import { audienceSignal, sendAudienceSignal } from '@/lib/audience';
-import type { TripDetour, TripJourney, TripStop, TripStopsResponse } from '@/types';
+import { fetchTripShape, splitDetours, straightShape } from '@/lib/tripShape';
+import type { TripDetour, TripJourney, TripShapeResponse, TripStop, TripStopsResponse } from '@/types';
 import dynamic from 'next/dynamic';
 import DelayCurve from './DelayCurve';
 import { MeasuredMark } from './TripTable';
@@ -644,6 +645,35 @@ function Rail({ line }: { line: string }) {
  * Vue d'une course.
  * ---------------------------------------------------------------------------------------- */
 
+/**
+ * Tracé de la course (`/api/trips/shape`), chargé une fois si `enabled` (carte ouverte, ou écart
+ * au tracé à trier pour la liste) ; arrêts reliés en ligne droite sans tracé calculé ou en cas
+ * d'erreur. Null tant qu'il n'est pas chargé.
+ */
+function useTripShape(
+  params: { lineId: string; serviceDate: string; tripId: string },
+  stops: TripStop[],
+  enabled: boolean,
+): TripShapeResponse | null {
+  const [shape, setShape] = useState<TripShapeResponse | null>(null);
+  const { lineId, serviceDate, tripId } = params;
+  useEffect(() => {
+    if (!enabled || shape !== null) return;
+    const controller = new AbortController();
+    fetchTripShape({ lineId, serviceDate, tripId }, controller.signal)
+      .then((loaded) => setShape(loaded.route === null ? straightShape(stops) : loaded))
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        console.error('Failed to load trip shape:', error);
+        setShape(straightShape(stops));
+      });
+    return () => controller.abort();
+  }, [enabled, shape, lineId, serviceDate, tripId, stops]);
+  return shape;
+}
+
+const EMPTY_DETOURS: TripDetour[] = [];
+
 interface TripViewProps {
   lineId: string;
   serviceDate: string;
@@ -722,6 +752,13 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
   const range = servedRange(stops, journey);
   const drifts = stopDrifts(stops, source, range.first);
   const segments = segmentClasses(drifts, stops);
+  const detours = data?.detours ?? EMPTY_DETOURS;
+  const shape = useTripShape(
+    { lineId, serviceDate, tripId: journey.trip_id }, stops, hasStops && (tab === 'map' || detours.length > 0),
+  );
+  // Liste : seulement les vrais écarts, connus une fois le tracé chargé (une trace GPS qui
+  // remplace des lignes droites n'en est pas un, `splitDetours`).
+  const listedDetours = shape ? splitDetours(detours, shape).real : EMPTY_DETOURS;
 
   return (
     <section className="trip-view" aria-labelledby="trip-view-title">
@@ -796,13 +833,11 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
             {tab === 'map' ? (
               <div id="trip-panel-map" role="tabpanel" aria-labelledby="trip-tab-map">
                 <TripMap
-                  lineId={lineId}
-                  serviceDate={serviceDate}
-                  tripId={journey.trip_id}
+                  shape={shape}
                   stops={stops}
                   segments={segments}
                   range={range}
-                  detours={data?.detours ?? []}
+                  detours={detours}
                   highlighted={highlighted}
                   onHover={(index) => {
                     if (!pinned) setHighlighted(index);
@@ -831,7 +866,7 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
               drifts={drifts}
               segments={segments}
               range={range}
-              detours={data?.detours ?? []}
+              detours={listedDetours}
               notes={headerOnlyNotes(journey, source, stops, range)}
               highlighted={highlighted}
               onHover={(index) => {

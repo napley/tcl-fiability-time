@@ -69,6 +69,24 @@ type Coordinate = [number, number];
 /** Trajet relevé par GPS hors du tracé officiel : violet, distinct des couleurs de dérive. */
 export const DETOUR_COLOR = '#7c3aed';
 
+/**
+ * Écart qui ne remplace que des tronçons déjà hors du tracé officiel (arrêts reliés en ligne
+ * droite) : le tracé officiel ne passe pas par ces arrêts, la trace GPS suit la rue desservie.
+ * Ce n'est pas un écart à montrer, mais le meilleur tracé de ces tronçons.
+ */
+export function replacesApproximateOnly(detour: TripDetour, shape: TripShapeResponse): boolean {
+  if (detour.to > shape.segments.length) return false;
+  return shape.segments.slice(detour.from, detour.to).every((segment) => !segment.on_route);
+}
+
+/** Écarts à montrer (`real`) et traces GPS qui remplacent des lignes droites (`gpsRoute`). */
+export function splitDetours(detours: TripDetour[], shape: TripShapeResponse) {
+  return {
+    real: detours.filter((detour) => !replacesApproximateOnly(detour, shape)),
+    gpsRoute: detours.filter((detour) => replacesApproximateOnly(detour, shape)),
+  };
+}
+
 export interface TripMapDetour {
   type: 'Feature';
   geometry: { type: 'LineString'; coordinates: Coordinate[] };
@@ -95,6 +113,10 @@ export interface TripMapData {
   points: { type: 'FeatureCollection'; features: TripMapPoint[] };
   /** Trajets relevés par GPS hors du tracé officiel, dessinés au-dessus des tronçons. */
   detours: { type: 'FeatureCollection'; features: TripMapDetour[] };
+  /** Un tronçon dessiné en ligne droite (pointillé hors du tracé WFS) reste sur la carte. */
+  approximate: boolean;
+  /** Des lignes droites ont été remplacées par la trace GPS (`replacesApproximateOnly`). */
+  gpsRouted: boolean;
   /** Coin sud-ouest et nord-est de tout ce qui est dessiné (cadrage), null si rien. */
   bounds: [Coordinate, Coordinate] | null;
 }
@@ -104,7 +126,9 @@ export interface TripMapData {
  * coloré par la dérive de l'arrêt `k + 1` (`segments`, comme la liste) ; pointillé hors du
  * tracé WFS ou s'il touche un arrêt non desservi (`range`). Écart au tracé (`detours`) : les
  * tronçons qu'il remplace en pointillés gris (tracé officiel non suivi), la trace GPS en trait
- * plein violet. Arrêts sans coordonnées : pas de pastille.
+ * plein violet ; s'il ne remplace que des lignes droites, la trace GPS les remplace, dans la
+ * couleur de la dérive (gris si les tronçons n'ont pas la même). Arrêts sans coordonnées : pas
+ * de pastille.
  */
 export function tripMapData(
   stops: TripStop[],
@@ -114,17 +138,32 @@ export function tripMapData(
   detours: TripDetour[] = [],
 ): TripMapData {
   const served = (index: number) => index >= range.first && index <= range.last;
-  const bypassed = (index: number) => detours.some((detour) => index >= detour.from && index < detour.to);
-  const lines: TripMapLine[] = shape.segments.map((segment, index) => {
-    const unserved = !served(index) || !served(index + 1) || bypassed(index);
-    const driftClass = unserved ? 'is-unserved' : segments[index + 1] ?? 'is-unknown';
-    return {
+  const { real, gpsRoute } = splitDetours(detours, shape);
+  const within = (list: TripDetour[], index: number) => list.some((detour) => index >= detour.from && index < detour.to);
+  const segmentClass = (index: number): DriftClass | 'is-unserved' => (
+    !served(index) || !served(index + 1) || within(real, index) ? 'is-unserved' : segments[index + 1] ?? 'is-unknown');
+  const lines: TripMapLine[] = [];
+  shape.segments.forEach((segment, index) => {
+    if (within(gpsRoute, index)) return;
+    const driftClass = segmentClass(index);
+    lines.push({
       type: 'Feature',
       geometry: { type: 'LineString', coordinates: segment.coordinates },
-      properties: { index, color: DRIFT_COLORS[driftClass], dashed: unserved || !segment.on_route },
-    };
+      properties: { index, color: DRIFT_COLORS[driftClass], dashed: driftClass === 'is-unserved' || !segment.on_route },
+    });
   });
-  const detourLines: TripMapDetour[] = detours.map((detour) => ({
+  const approximate = lines.some((line) => !shape.segments[line.properties.index].on_route);
+  for (const detour of gpsRoute) {
+    const classes = new Set(shape.segments.slice(detour.from, detour.to).map((_, offset) => segmentClass(detour.from + offset)));
+    const [only] = classes;
+    const driftClass = classes.size === 1 ? only : 'is-unknown';
+    lines.push({
+      type: 'Feature',
+      geometry: { type: 'LineString', coordinates: detour.points },
+      properties: { index: detour.from, color: DRIFT_COLORS[driftClass], dashed: driftClass === 'is-unserved' },
+    });
+  }
+  const detourLines: TripMapDetour[] = real.map((detour) => ({
     type: 'Feature',
     geometry: { type: 'LineString', coordinates: detour.points },
     properties: { from: detour.from, to: detour.to },
@@ -157,6 +196,8 @@ export function tripMapData(
     lines: { type: 'FeatureCollection', features: lines },
     points: { type: 'FeatureCollection', features: points },
     detours: { type: 'FeatureCollection', features: detourLines },
+    approximate,
+    gpsRouted: gpsRoute.length > 0,
     bounds,
   };
 }

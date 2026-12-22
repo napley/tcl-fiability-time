@@ -11,7 +11,7 @@ import {
 } from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
 import type { DriftClass } from '@/lib/tripStops';
-import { DETOUR_COLOR, fetchTripShape, straightShape, tripMapData } from '@/lib/tripShape';
+import { DETOUR_COLOR, tripMapData } from '@/lib/tripShape';
 import type { TripDetour, TripShapeResponse, TripStop } from '@/types';
 
 // Fond de carte (doc/plan-v4.md, § 4) : plan OpenFreeMap, gratuit et sans clé. Attributions
@@ -26,6 +26,8 @@ setWorkerUrl(`/api/map-worker?v=${getVersion()}`);
 // Libellé retenu le 22/12/2026 (doc/archives/plan-deviations.md) : un constat, pas une cause.
 const DETOUR_NOTE = 'Trajet relevé par GPS, différent du tracé officiel (une position toutes les 30 s '
   + 'environ, tracé approximatif) ; le tracé officiel non suivi est en pointillés gris.';
+
+const GPS_ROUTE_NOTE = 'Par endroits, tracé relevé par GPS : le tracé officiel ne passe pas par ces arrêts.';
 
 const NO_WEBGL = 'Carte indisponible sur ce navigateur (WebGL désactivé ou non pris en charge).';
 
@@ -49,9 +51,8 @@ const FRENCH_LOCALE = {
 };
 
 interface TripMapProps {
-  lineId: string;
-  serviceDate: string;
-  tripId: string;
+  /** Tracé chargé par la vue de la course (`useTripShape`), null pendant le chargement. */
+  shape: TripShapeResponse | null;
   stops: TripStop[];
   /** Classe de dérive du tronçon qui mène à chaque arrêt (`segmentClasses`, comme la liste). */
   segments: (DriftClass | null)[];
@@ -68,15 +69,15 @@ interface TripMapProps {
 /**
  * Carte d'une course (V4) : tracé coloré par la dérive de chaque tronçon, arrêts colorés par
  * leur retard, arrêt sélectionné entouré (le même que la courbe et la liste). Tracé de
- * `/api/trips/shape`, ou arrêts reliés en ligne droite s'il n'est pas encore calculé.
+ * `/api/trips/shape` chargé par la vue de la course, ou arrêts reliés en ligne droite s'il
+ * n'est pas encore calculé.
  * Chargée à la demande (onglet « Carte ») : MapLibre n'alourdit pas le reste du site.
  */
 export default function TripMap({
-  lineId, serviceDate, tripId, stops, segments, range, detours, highlighted, onHover, onPick,
+  shape, stops, segments, range, detours, highlighted, onHover, onPick,
 }: TripMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-  const [shape, setShape] = useState<TripShapeResponse | null>(null);
   // Composant chargé côté navigateur seulement (`ssr: false`) : document disponible.
   const [failure, setFailure] = useState(() => (webglAvailable() ? '' : NO_WEBGL));
   // Derniers rappels et arrêt sélectionné, lus par les écouteurs de la carte (posés une fois).
@@ -86,20 +87,6 @@ export default function TripMap({
     callbacksRef.current = { onHover, onPick };
     highlightedRef.current = highlighted;
   });
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchTripShape({ lineId, serviceDate, tripId }, controller.signal)
-      .then((loaded) => setShape(loaded.route === null ? straightShape(stops) : loaded))
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        console.error('Failed to load trip shape:', error);
-        setShape(straightShape(stops));
-      });
-    return () => controller.abort();
-    // Arrêts fixes pour une course (composant recréé à chaque course).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lineId, serviceDate, tripId]);
 
   const data = shape ? tripMapData(stops, shape, segments, range, detours) : null;
 
@@ -255,7 +242,6 @@ export default function TripMap({
   if (failure) return <p className="status-message">{failure}</p>;
   if (!data) return <p className="status-message" role="status">Chargement du tracé…</p>;
   if (!data.bounds) return <p className="trip-view-empty">Aucun arrêt localisé : carte impossible.</p>;
-  const approximate = shape?.route !== 'wfs' || shape.segments.some((segment) => !segment.on_route);
   return (
     <div className="trip-map">
       <div
@@ -264,12 +250,15 @@ export default function TripMap({
         role="region"
         aria-label="Carte de la course : la liste des arrêts donne les mêmes informations"
       />
-      {approximate ? (
+      {data.approximate ? (
         <p className="trip-map-note">
-          {shape?.route === 'wfs'
+          {shape?.route === 'wfs' || data.gpsRouted
             ? 'Tracé approximatif par endroits : pointillés en ligne droite entre deux arrêts.'
             : 'Tracé approximatif : arrêts reliés en ligne droite.'}
         </p>
+      ) : null}
+      {data.gpsRouted ? (
+        <p className="trip-map-note">{GPS_ROUTE_NOTE}</p>
       ) : null}
       {detours.length > 0 ? (
         <p className="trip-map-note">

@@ -80,6 +80,8 @@ Calculée sur la partie desservie d’une **course de bus** suivie par GPS, par 
 
 **Fait le 22/12/2026** : `toDetours` (`lib/tripStops.ts`), `detours` dans `/api/trips/stops` (lu sur le premier arrêt seulement) ; `tripMapData(…, detours)` renvoie les traces dans une collection à part (`detours`) plutôt qu'avec `properties.detour` dans les tronçons : couche MapLibre sans filtre ; mention sous la carte complétée (pointillés gris) ; ligne violette dans la liste des arrêts.
 
+**Complément du 22/12/2026** (contrôle en production, 125 du 10/12 entre Kimmerling – Genêts et Monge) : un écart qui ne remplace que des lignes droites (tracé WFS qui ne passe pas par les arrêts) n'est pas un écart ; sa trace GPS remplace ces lignes, qui traversaient les immeubles (`splitDetours`, `lib/tripShape.ts`). Tracé chargé par `TripView` (`useTripShape`) pour trier les écarts de la liste.
+
 **Fichiers** : `frontend/src/app/api/trips/stops/route.ts`, `frontend/src/types.ts`, `lib/tripShape.ts` (+ tests), `components/TripMap.tsx`, `components/TripView.tsx` ; `doc/site.md`, `CHANGELOG.md` (Site).
 
 **Interfaces** :

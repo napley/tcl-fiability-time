@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DETOUR_COLOR, DRIFT_COLORS, straightShape, toTripShape, tripMapData } from './tripShape.ts';
+import { DETOUR_COLOR, DRIFT_COLORS, splitDetours, straightShape, toTripShape, tripMapData } from './tripShape.ts';
 
 // Ligne de `pattern_shapes` au format réel (scripts/pattern_shapes.py) : JSONB décodé par pg.
 const segments = [
@@ -113,4 +113,29 @@ test('sans écart : carte inchangée', () => {
   const without = tripMapData(stops, shape, [...classes], range);
   assert.deepEqual(tripMapData(stops, shape, [...classes], range, []), without);
   assert.deepEqual(without.detours.features, []);
+});
+
+test('écart qui ne remplace que des lignes droites : trace GPS à leur place, sans violet', () => {
+  const stops = [stop(0, 4.83, 60), stop(1, 4.835, 120), stop(2, 4.84, 150), stop(3, 4.845, 160)];
+  const classes = [null, 'is-steady', 'is-slow', 'is-steady'] as const;
+  const range = { first: 0, last: 3 };
+  // Tronçon 1 (arrêts 1 → 2) hors du tracé WFS : ligne droite, que la trace GPS remplace.
+  const gps = { from: 1, to: 2, points: [[4.835, 45.76], [4.8375, 45.762], [4.84, 45.76]] as [number, number][] };
+  const data = tripMapData(stops, shape, [...classes], range, [gps]);
+  assert.deepEqual(data.detours.features, []);
+  const lines = data.lines.features;
+  assert.deepEqual(lines.map((line) => line.properties.index), [0, 2, 1]);
+  assert.deepEqual(lines[2].geometry.coordinates, gps.points);
+  assert.equal(lines[2].properties.color, DRIFT_COLORS['is-slow']);
+  assert.equal(lines[2].properties.dashed, false);
+  assert.equal(data.approximate, false);
+  assert.equal(data.gpsRouted, true);
+  assert.deepEqual(splitDetours([gps], shape), { real: [], gpsRoute: [gps] });
+});
+
+test('écart sur un tronçon suivi et une ligne droite : écart montré', () => {
+  const detour = { from: 0, to: 2, points: [[4.83, 45.76], [4.84, 45.76]] as [number, number][] };
+  assert.deepEqual(splitDetours([detour], shape), { real: [detour], gpsRoute: [] });
+  // Rangs au-delà du tracé (tracé absent) : montré tel quel.
+  assert.deepEqual(splitDetours([detour], { route: null, segments: [] }), { real: [detour], gpsRoute: [] });
 });
