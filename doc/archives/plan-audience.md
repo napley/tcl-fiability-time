@@ -96,11 +96,15 @@ CREATE TABLE IF NOT EXISTS site_audience (
 
 ### Étape 4 — Commande `make audience`
 
+**Fait le 22/12/2026** : `scripts/audience_report.py` (`summarize`, `format_report`, `--days` de 7 à 366), cible `make audience` (`AUDIENCE_ARGS`), `tests/test_audience_report.py`, `doc/exploitation.md`.
+
 **Fichiers** : `scripts/audience_report.py`, `Makefile` (`AUDIENCE_ARGS="--days 30"`), `tests/test_audience_report.py`, `doc/exploitation.md`.
 
 Même résumé que la page, en texte, depuis le serveur (connexion de `import_to_db.database_config`). **Tests** : mise en forme sur des lignes construites, sans base.
 
 ### Étape 5 — Clôture
+
+**Fait le 22/12/2026** : phrase de transparence livrée à l’étape 2 ; ROADMAP (élément 14) ; plan archivé ; renvois du code vers `doc/site.md`, « Mesure d’audience ».
 
 Phrase de transparence dans « Les données du projet » (étape 2 au plus tard, avant le premier signal en production) ; `ROADMAP.md` ; plan déplacé dans `doc/archives/`.
 

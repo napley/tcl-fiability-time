@@ -1,5 +1,5 @@
 /**
- * Mesure d'audience (doc/plan-audience.md) : signaux envoyés par le navigateur, comptés par
+ * Mesure d'audience (doc/site.md, « Mesure d’audience ») : signaux envoyés par le navigateur, comptés par
  * jour dans `site_audience`, sans cookie ni donnée sur les visiteurs. Exécuté tel quel par
  * `node --test` : aucun import d'exécution.
  */

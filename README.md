@@ -122,6 +122,7 @@ tcl-fiability-time/
 │   ├── pattern_shapes.py             # Tronçons des motifs de course en base, pour la carte (V4)
 │   ├── diagnose_shapes.py            # Qualité de ce rapprochement (make diagnose-shapes)
 │   ├── diagnose_detours.py           # Tronçons déviés vus par GPS (make diagnose-detours)
+│   ├── audience_report.py            # Mesure d'audience en texte (make audience)
 │   ├── alerts_loader.py              # Alertes trafic
 │   ├── collection_gaps.py            # Détection et cause des coupures (CLI d'audit)
 │   ├── recompress_archives.py        # Conversion des archives .tar.gz en .tar.xz

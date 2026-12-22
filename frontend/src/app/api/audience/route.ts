@@ -53,7 +53,7 @@ const AUDIENCE_UPSERT = `
   DO UPDATE SET count = site_audience.count + 1`;
 
 /**
- * Mesure d'audience (doc/plan-audience.md) : compte un signal du navigateur. Réponse toujours
+ * Mesure d'audience (doc/site.md, « Mesure d’audience ») : compte un signal du navigateur. Réponse toujours
  * 204, même pour un signal refusé ou si la base est indisponible : le site n'attend rien.
  */
 export async function POST(request: Request) {

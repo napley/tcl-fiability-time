@@ -238,7 +238,7 @@ PATTERN_SHAPES_CREATE = """
         PRIMARY KEY (stops_key, valid_from)
     )
 """
-# Mesure d'audience (doc/plan-audience.md) : compteurs agrégés par jour, écrits par le
+# Mesure d'audience (doc/site.md, « Mesure d’audience ») : compteurs agrégés par jour, écrits par le
 # frontend (`/api/audience`), sans donnée sur les visiteurs.
 SITE_AUDIENCE_CREATE = """
     CREATE TABLE IF NOT EXISTS site_audience (

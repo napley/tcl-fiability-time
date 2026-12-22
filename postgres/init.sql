@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS pattern_shapes (
     PRIMARY KEY (stops_key, valid_from)
 );
 
--- Mesure d'audience (doc/plan-audience.md) : compteurs agrégés par jour (heure de Paris),
+-- Mesure d'audience (doc/site.md, « Mesure d’audience ») : compteurs agrégés par jour (heure de Paris),
 -- écrits par le frontend ; consulted_date NULL pour les visites et les lignes
 CREATE TABLE IF NOT EXISTS site_audience (
     day DATE NOT NULL,

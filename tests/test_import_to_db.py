@@ -788,7 +788,7 @@ class FrontendRoleTests(unittest.TestCase):
         self.assertIn("GRANT SELECT ON ALL TABLES IN SCHEMA public TO tcl_frontend", statements)
         self.assertIn("ALTER DEFAULT PRIVILEGES FOR ROLE tcluser IN SCHEMA public "
                       "GRANT SELECT ON TABLES TO tcl_frontend", statements)
-        # Seule écriture : les compteurs de la mesure d'audience (doc/plan-audience.md).
+        # Seule écriture : les compteurs de la mesure d'audience (doc/site.md, « Mesure d’audience »).
         self.assertIn("GRANT INSERT, UPDATE ON site_audience TO tcl_frontend", statements)
         others = [s for s in statements if "site_audience" not in s]
         self.assertFalse(any(word in s for s in others for word in ("INSERT", "UPDATE", "DELETE", "ALL PRIVILEGES")))
