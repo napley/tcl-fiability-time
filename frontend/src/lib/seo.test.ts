@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lineDescription, lineParam, linePath, lineTitle, siteUrl } from './seo.ts';
+import { groupLines, lineDescription, lineParam, linePath, lineTitle, pageHeading, siteUrl } from './seo.ts';
 
 test('siteUrl : adresse normalisée sans barre finale', () => {
   assert.equal(siteUrl('https://tcl.example.org/'), 'https://tcl.example.org');
@@ -42,4 +42,19 @@ test('linePath : chemin canonique', () => {
 test('titre et description portent la ligne', () => {
   assert.match(lineTitle('C13'), /^Ligne C13 : /);
   assert.match(lineDescription('T1'), /^Ligne T1 des TCL/);
+});
+
+test('pageHeading : titre principal propre à chaque ligne', () => {
+  assert.equal(pageHeading('C25'), 'Ligne C25 : est-elle à l’heure ?');
+  assert.equal(pageHeading(null), 'Votre ligne est-elle à l’heure ?');
+});
+
+test('groupLines : trams, lignes C, autres, en ordre numérique', () => {
+  assert.deepEqual(groupLines(['102', '31', 'C13', 'C2', 'C20EX', 'RX', 'T1', 'TB11', 'T7']), [
+    { label: 'Trams', lineIds: ['T1', 'T7'] },
+    { label: 'Lignes C', lineIds: ['C2', 'C13', 'C20EX'] },
+    { label: 'Autres lignes', lineIds: ['31', '102', 'RX', 'TB11'] },
+  ]);
+  assert.deepEqual(groupLines(['T1']), [{ label: 'Trams', lineIds: ['T1'] }]);
+  assert.deepEqual(groupLines([]), []);
 });

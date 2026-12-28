@@ -41,6 +41,22 @@ export async function listRealtimeLineIds(): Promise<string[]> {
   return result.rows.map((row) => row.line_id);
 }
 
+// Liens de bas de page : la requête parcourt 30 journées de courses, alors que la liste ne
+// change qu'au calcul quotidien. Gardée en mémoire du serveur, oubliée en cas d'erreur.
+const LINE_LINKS_TTL_MS = 60 * 60 * 1000;
+let lineLinks: { expires: number; lineIds: Promise<string[]> } | null = null;
+
+export function cachedRealtimeLineIds(): Promise<string[]> {
+  if (!lineLinks || lineLinks.expires <= Date.now()) {
+    const entry = { expires: Date.now() + LINE_LINKS_TTL_MS, lineIds: listRealtimeLineIds() };
+    lineLinks = entry;
+    entry.lineIds.catch(() => {
+      if (lineLinks === entry) lineLinks = null;
+    });
+  }
+  return lineLinks.lineIds;
+}
+
 type SummaryRow = {
   first_date: string;
   last_date: string;

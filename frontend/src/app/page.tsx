@@ -1,4 +1,6 @@
 import Dashboard from '@/components/Dashboard';
+import LineLinks from '@/components/LineLinks';
+import PageHeading from '@/components/PageHeading';
 import ProjectInfo from '@/components/ProjectInfo';
 import StatusInfo from '@/components/StatusInfo';
 import { DAY_ON_TIME_GREEN_MIN, DAY_ON_TIME_ORANGE_MIN, ON_TIME_MAX_SEC, PARTIAL_ARRIVAL_COVERAGE } from '@/lib/delays';
@@ -57,14 +59,14 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
 const percent = (share: number) => `${Math.round(share * 100)} %`;
 
 export default async function HomePage({ searchParams }: PageProps) {
-  const { summary } = await resolveLine(searchParams);
+  const { lineId, summary } = await resolveLine(searchParams);
   return (
     <main className="page-shell">
       <header className="page-header">
         <div className="page-hero">
           <span className="page-hero-icon" aria-hidden="true">⏱️</span>
           <div>
-            <h1>Votre ligne est-elle à l’heure ?</h1>
+            <PageHeading initialLine={lineId} />
             <p className="page-intro">
               La fiabilité des lignes TCL, heure par heure, d’après les annonces temps réel.
             </p>
@@ -122,6 +124,7 @@ export default async function HomePage({ searchParams }: PageProps) {
       />
       <StatusInfo />
       <ProjectInfo />
+      <LineLinks />
       <footer className="page-footer">
         Données : SYTRAL Mobilités et Métropole de Lyon,{' '}
         <a href="https://data.grandlyon.com" rel="noreferrer">data.grandlyon.com</a>.

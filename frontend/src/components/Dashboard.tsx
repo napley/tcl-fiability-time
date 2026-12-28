@@ -24,7 +24,7 @@ import {
   parseCompareOffset,
 } from '@/lib/period';
 import { audienceSignal, sendAudienceSignal } from '@/lib/audience';
-import { SITE_NAME, lineTitle } from '@/lib/seo';
+import { LINE_CHANGE_EVENT, SITE_NAME, lineTitle } from '@/lib/seo';
 import type { HourlyStat, LineOption, RemovedLineDay } from '@/types';
 
 const LEGEND_ORDER: DelayStatus[] = ['bleu', 'vert', 'orange', 'rouge', 'indisponible'];
@@ -263,6 +263,7 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
   useEffect(() => {
     if (filtersInitialized) {
       document.title = selectedLine ? lineTitle(selectedLine) : SITE_NAME;
+      window.dispatchEvent(new CustomEvent(LINE_CHANGE_EVENT, { detail: selectedLine }));
     }
   }, [filtersInitialized, selectedLine]);
 

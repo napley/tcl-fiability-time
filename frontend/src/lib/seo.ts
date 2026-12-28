@@ -41,3 +41,28 @@ export function lineTitle(lineId: string): string {
 export function lineDescription(lineId: string): string {
   return `Ligne ${lineId} des TCL à Lyon : retards au départ et à l’arrivée, courses suivies, alertes trafic, heure par heure et jour par jour, d’après le temps réel.`;
 }
+
+/** Titre principal de la page (`h1`) : propre à chaque ligne. */
+export function pageHeading(lineId: string | null): string {
+  return lineId ? `Ligne ${lineId} : est-elle à l’heure ?` : 'Votre ligne est-elle à l’heure ?';
+}
+
+/** Ligne choisie sans rechargement (`detail` : identifiant, vide sans ligne) : `Dashboard` → `PageHeading`. */
+export const LINE_CHANGE_EVENT = 'tcl:line-change';
+
+export interface LineGroup {
+  label: string;
+  lineIds: string[];
+}
+
+/** Lignes des liens de bas de page : trams, lignes C, puis les autres, en ordre numérique. */
+export function groupLines(lineIds: string[]): LineGroup[] {
+  const sorted = [...lineIds].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true, sensitivity: 'base' }));
+  const isTram = (lineId: string) => /^T\d+$/.test(lineId);
+  const isC = (lineId: string) => /^C\d/.test(lineId);
+  return [
+    { label: 'Trams', lineIds: sorted.filter(isTram) },
+    { label: 'Lignes C', lineIds: sorted.filter(isC) },
+    { label: 'Autres lignes', lineIds: sorted.filter((lineId) => !isTram(lineId) && !isC(lineId)) },
+  ].filter((group) => group.lineIds.length > 0);
+}

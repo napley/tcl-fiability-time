@@ -143,6 +143,57 @@ h1 {
   margin-top: 4px;
 }
 
+.line-links {
+  margin-top: 16px;
+  color: #536176;
+  font-size: 0.82rem;
+}
+
+.line-links summary {
+  width: fit-content;
+  min-height: 28px;
+  color: #2563eb;
+  cursor: pointer;
+}
+
+.line-links summary:focus-visible,
+.line-links a:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.line-links h2 {
+  margin: 10px 0 4px;
+  color: #334155;
+  font-size: 0.8rem;
+}
+
+.line-links ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.line-links a {
+  display: grid;
+  min-width: 44px;
+  min-height: 32px;
+  place-items: center;
+  padding: 0 8px;
+  border: 1px solid #dbe7f5;
+  border-radius: 6px;
+  background: #fff;
+  color: #1e40af;
+  text-decoration: none;
+}
+
+.line-links a:hover {
+  background: #eef5ff;
+}
+
 .page-footer {
   margin-top: 24px;
   color: #64748b;
