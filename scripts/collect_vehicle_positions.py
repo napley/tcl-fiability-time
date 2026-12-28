@@ -11,13 +11,10 @@ de ~600 Ko) ; les journées UTC terminées sont regroupées dans une archive `.v
 même format que celles des passages : JSON décompressés, xz niveau 7 sur toute la journée
 (44 % plus petite qu'un `.tar` d'instantanés compressés un par un : les instantanés
 successifs se ressemblent). Un appel raté laisse un marqueur `.error`.
-
-`--convert-archives` convertit les anciennes archives `.vm.tar` (avant le 08/12/2026).
 """
 
 import argparse
 import base64
-import fcntl
 import hashlib
 import io
 import json
@@ -40,7 +37,6 @@ try:
         FAILURE_MARKER_SUFFIX,
         MAX_RESPONSE_SIZE,
         AuthFailureTracker,
-        _archive_matches,
         _write_atomically,
         fsync_path,
         handle_auth_failure,
@@ -55,7 +51,6 @@ except ImportError:  # lancement direct : python3 scripts/collect_vehicle_positi
         FAILURE_MARKER_SUFFIX,
         MAX_RESPONSE_SIZE,
         AuthFailureTracker,
-        _archive_matches,
         _write_atomically,
         fsync_path,
         handle_auth_failure,
@@ -69,8 +64,6 @@ except ImportError:  # lancement direct : python3 scripts/collect_vehicle_positi
 VEHICLE_MONITORING_URL = "https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json"
 VEHICLES_SUFFIX = ".vm.json.xz"
 VEHICLES_ARCHIVE_SUFFIX = ".vm.tar.xz"
-# Ancien format (jusqu'au 08/12/2026) : instantanés compressés un par un, sans recompression.
-LEGACY_VEHICLES_ARCHIVE_SUFFIX = ".vm.tar"
 # 30 s depuis le 09/12/2026 (60 s avant) : le flux se met à jour environ toutes les 30 s ;
 # à 60 s, une vague de positions sur deux était perdue (ROADMAP, V2 étape 2).
 DEFAULT_VEHICLES_INTERVAL = 30
@@ -131,7 +124,7 @@ def _archive_members(archive_path: Path) -> list[tuple[str, str]]:
     return sorted(members)
 
 
-def _write_vehicle_archive(destination: Path, sources, expected: list[tuple[str, str]], mode: int | None = None) -> None:
+def _write_vehicle_archive(destination: Path, sources, expected: list[tuple[str, str]]) -> None:
     """Archive `.vm.tar.xz` écrite à côté, vérifiée membre par membre, fsync, puis renommée."""
     temp_path = None
     try:
@@ -147,8 +140,6 @@ def _write_vehicle_archive(destination: Path, sources, expected: list[tuple[str,
                 archive.addfile(info, io.BytesIO(data))
         if _archive_members(temp_path) != expected:
             raise tarfile.TarError(f"Vérification de l’archive échouée : {temp_path}")
-        if mode is not None:
-            os.chmod(temp_path, mode)
         fsync_path(temp_path)
         temp_path.replace(destination)
         fsync_path(destination.parent)
@@ -169,15 +160,10 @@ def archive_completed_vehicle_days(output_dir: Path, today: date) -> list[Path]:
     for file_day, files in sorted(files_by_day.items()):
         files = sorted(files)
         archive_path = output_dir / f"{file_day.isoformat()}{VEHICLES_ARCHIVE_SUFFIX}"
-        legacy_path = output_dir / f"{file_day.isoformat()}{LEGACY_VEHICLES_ARCHIVE_SUFFIX}"
         expected = _expected_members((path.name, path.read_bytes()) for path in files)
         if archive_path.exists():
             if not set(expected) <= set(_archive_members(archive_path)):
                 raise RuntimeError(f"Archive existante invalide : {archive_path}")
-        elif legacy_path.exists():
-            # Archivage interrompu avant le 08/12/2026 : fichiers déjà dans l'ancienne archive.
-            if not _archive_matches(legacy_path, files):
-                raise RuntimeError(f"Archive existante invalide : {legacy_path}")
         else:
             _write_vehicle_archive(
                 archive_path,
@@ -189,67 +175,6 @@ def archive_completed_vehicle_days(output_dir: Path, today: date) -> list[Path]:
             path.unlink()
         fsync_path(output_dir)
     return created
-
-
-def convert_legacy_vehicle_archive(legacy_path: Path, keep_original: bool = False) -> Path:
-    """Convertit une archive `.vm.tar` (instantanés compressés un par un) en `.vm.tar.xz` vérifiée."""
-    destination = legacy_path.with_name(
-        legacy_path.name[: -len(LEGACY_VEHICLES_ARCHIVE_SUFFIX)] + VEHICLES_ARCHIVE_SUFFIX
-    )
-    if destination.exists():
-        raise FileExistsError(f"{destination} existe déjà : {legacy_path} n'est pas converti")
-
-    def sources():
-        with tarfile.open(legacy_path, "r:") as archive:
-            for member in sorted((m for m in archive.getmembers() if m.isfile()), key=lambda m: m.name):
-                handle = archive.extractfile(member)
-                yield member.name, handle.read() if handle else b"", int(member.mtime)
-
-    expected = _expected_members((name, content) for name, content, _ in sources())
-    _write_vehicle_archive(destination, sources, expected, legacy_path.stat().st_mode & 0o777)
-    if not keep_original:
-        legacy_path.unlink()
-        fsync_path(legacy_path.parent)
-    return destination
-
-
-def convert_legacy_vehicle_archives(output_dir: Path, dry_run: bool = False) -> int:
-    """Convertit toutes les `.vm.tar` du dossier ; renvoie le nombre d'échecs."""
-    archives = sorted(p for p in output_dir.glob(f"*{LEGACY_VEHICLES_ARCHIVE_SUFFIX}") if not p.name.startswith("."))
-    print(f"{len(archives)} archive(s) {LEGACY_VEHICLES_ARCHIVE_SUFFIX} dans {output_dir}.")
-    failures = 0
-    for index, path in enumerate(archives, start=1):
-        try:
-            # Verrou sur l'archive elle-même : une seconde conversion lancée en parallèle
-            # (08/12/2026) passe son chemin au lieu de la traiter deux fois. Aucun fichier
-            # de verrou créé : lancé avec sudo, il appartiendrait à root.
-            with path.open("rb") as legacy_handle:
-                try:
-                    fcntl.flock(legacy_handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    print(f"… [{index}/{len(archives)}] {path.name} : conversion en cours dans un autre processus")
-                    continue
-                if not path.exists():
-                    print(f"✓ [{index}/{len(archives)}] {path.name} : déjà convertie par un autre processus")
-                    continue
-                size_before = path.stat().st_size
-                if dry_run:
-                    print(f"  {path.name} : {size_before / 1e6:.1f} Mo")
-                    continue
-                converted = convert_legacy_vehicle_archive(path)
-        except FileNotFoundError:
-            print(f"✓ [{index}/{len(archives)}] {path.name} : déjà convertie par un autre processus")
-            continue
-        except (OSError, tarfile.TarError, lzma.LZMAError, EOFError) as error:
-            failures += 1
-            print(f"❌ [{index}/{len(archives)}] {path.name} : {error}", file=sys.stderr)
-            continue
-        print(
-            f"✓ [{index}/{len(archives)}] {path.name} → {converted.name} : "
-            f"{size_before / 1e6:.1f} Mo → {converted.stat().st_size / 1e6:.1f} Mo",
-            flush=True,
-        )
-    return failures
 
 
 def fetch_vehicles_once(
@@ -337,18 +262,10 @@ def main() -> None:
         "--interval", type=float, default=DEFAULT_VEHICLES_INTERVAL,
         help=f"intervalle entre deux relevés, en secondes (défaut : {DEFAULT_VEHICLES_INTERVAL})",
     )
-    parser.add_argument(
-        "--convert-archives", action="store_true",
-        help=f"convertit les anciennes archives {LEGACY_VEHICLES_ARCHIVE_SUFFIX} en "
-             f"{VEHICLES_ARCHIVE_SUFFIX} puis s'arrête (sans collecter)",
-    )
-    parser.add_argument("--dry-run", action="store_true", help="avec --convert-archives : liste sans convertir")
     args = parser.parse_args()
     if args.interval <= 0:
         parser.error("--interval doit être strictement positif")
     load_env_files()
-    if args.convert_archives:
-        raise SystemExit(1 if convert_legacy_vehicle_archives(args.output_dir or vehicles_dir(), args.dry_run) else 0)
     username = os.environ.get("GRANDLYON_API_USERNAME")
     password = os.environ.get("GRANDLYON_API_PASSWORD")
     if not username or not password:

@@ -125,7 +125,6 @@ tcl-fiability-time/
 │   ├── audience_report.py            # Mesure d'audience en texte (make audience)
 │   ├── alerts_loader.py              # Alertes trafic
 │   ├── collection_gaps.py            # Détection et cause des coupures (CLI d'audit)
-│   ├── recompress_archives.py        # Conversion des archives .tar.gz en .tar.xz
 │   ├── diagnose_journeys.py          # Diagnostic du flux et des retards (make diagnose)
 │   ├── compare_positions.py          # Estimations E face aux positions des véhicules (make compare-positions)
 │   ├── env_files.py                  # Lecture de .env et /etc/tcl-collect/credentials

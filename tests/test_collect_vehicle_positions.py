@@ -1,4 +1,3 @@
-import fcntl
 import io
 import json
 import lzma
@@ -19,8 +18,6 @@ from scripts.collect_tcl_passages import AUTH_FAILURE_EXIT_CODE, AuthFailureTrac
 from scripts.collect_vehicle_positions import (
     archive_completed_vehicle_days,
     collect_vehicles,
-    convert_legacy_vehicle_archive,
-    convert_legacy_vehicle_archives,
     fetch_vehicles_once,
     vehicle_count,
     write_vehicles_snapshot,
@@ -136,49 +133,6 @@ class VehicleSnapshotTests(unittest.TestCase):
                 self.assertEqual(archive.getnames(), ["20261202T235900.000000Z.vm.json"])
                 self.assertEqual(archive.extractfile("20261202T235900.000000Z.vm.json").read(), body)
 
-    def test_legacy_archives_are_converted_and_verified(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            output_dir = Path(temp_dir)
-            body = json.dumps(SIRI_RESPONSE).encode("utf-8")
-            snapshot = write_vehicles_snapshot(output_dir, datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc), body)
-            marker = output_dir / "20261204T100100.000000Z.error"
-            marker.write_text("HTTP 503", encoding="utf-8")
-            legacy = output_dir / "2026-12-04.vm.tar"
-            with tarfile.open(legacy, "w") as archive:  # ancien format : instantanés déjà en xz
-                for path in (snapshot, marker):
-                    archive.add(path, arcname=path.name)
-            snapshot.unlink()
-            marker.unlink()
-
-            converted = convert_legacy_vehicle_archive(legacy)
-
-            self.assertEqual(converted.name, "2026-12-04.vm.tar.xz")
-            self.assertFalse(legacy.exists())
-            with tarfile.open(converted, "r:xz") as archive:
-                self.assertEqual(
-                    archive.getnames(), ["20261204T100000.000000Z.vm.json", "20261204T100100.000000Z.error"],
-                )
-                self.assertEqual(archive.extractfile("20261204T100000.000000Z.vm.json").read(), body)
-                self.assertEqual(archive.extractfile("20261204T100100.000000Z.error").read(), b"HTTP 503")
-            with self.assertRaises(FileExistsError):
-                legacy.write_bytes(b"")
-                convert_legacy_vehicle_archive(legacy)
-
-
-    def test_an_archive_being_converted_elsewhere_is_skipped(self):
-        # 08/12/2026 : deux conversions lancées en parallèle ; la seconde a planté sur les
-        # archives déjà converties et supprimées par la première.
-        with tempfile.TemporaryDirectory() as temp_dir:
-            output_dir = Path(temp_dir)
-            legacy = output_dir / "2026-12-04.vm.tar"
-            with tarfile.open(legacy, "w"):
-                pass
-            with legacy.open("rb") as other_process, redirect_stdout(io.StringIO()) as output:
-                fcntl.flock(other_process, fcntl.LOCK_EX)
-                self.assertEqual(convert_legacy_vehicle_archives(output_dir), 0)
-            self.assertIn("conversion en cours dans un autre processus", output.getvalue())
-            self.assertTrue(legacy.exists())
-            self.assertFalse((output_dir / "2026-12-04.vm.tar.xz").exists())
 
 class _StopLoop(Exception):
     """Sort de la boucle infinie de `collect_vehicles` après le nombre de cycles voulu."""
