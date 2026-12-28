@@ -10,7 +10,7 @@ Révisé le 08/12/2026 : **source unique, le WFS Grand Lyon** (données officiel
 
 **Prérequis** : V3 livrée ([`plan-v3.md`](plan-v3.md)) : la carte est un onglet de la vue d’une course.
 
-**À lire d’abord** : [`ROADMAP.md`](../../ROADMAP.md), section « V4 » (décision du 02/12/2026 : **pas de suivi en direct**, la carte montre une course passée) ; [`doc/api-donnees-grand-lyon.md`](../api-donnees-grand-lyon.md), section 4 (couches WFS, URL, pièges) ; README, `make shapes-archive`.
+**À lire d’abord** : [`ROADMAP.md`](historique-roadmap.md), section « V4 » (décision du 02/12/2026 : **pas de suivi en direct**, la carte montre une course passée) ; [`doc/api-donnees-grand-lyon.md`](../api-donnees-grand-lyon.md), section 4 (couches WFS, URL, pièges) ; README, `make shapes-archive`.
 
 **Vérification** : `make test` et `make frontend-check` à la fin de chaque étape.
 

@@ -1,6 +1,6 @@
 """Passages mesurés par la position des véhicules (flux SIRI Lite Vehicle Monitoring).
 
-V2 (ROADMAP, doc/archives/plan-v2.md) : le départ et l'arrivée d'une course se datent par ses
+V2 (doc/archives/plan-v2.md) : le départ et l'arrivée d'une course se datent par ses
 positions GPS successives, là où le flux des passages n'a que des estimations `E`
 biaisées au départ (le départ réel est 2 à 3 min plus tard en médiane, constat du
 08/12/2026 sur T1, T2, 115 et C13 ; au terminus, `E` et les positions concordent).

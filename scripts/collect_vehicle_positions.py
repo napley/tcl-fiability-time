@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collecte d'essai des positions des véhicules TCL (SIRI Lite Vehicle Monitoring).
 
-Étape 2 de la V2 (ROADMAP) : mesurer la couverture du flux (lignes et courses suivies,
+Étape 2 de la V2 (doc/archives/historique-roadmap.md) : mesurer la couverture du flux (lignes et courses suivies,
 stabilité selon l'heure) avant de s'en servir pour dater les passages aux arrêts.
 
 Les instantanés vont dans un dossier **distinct de TCL_DATA_DIR** : le pipeline et
@@ -65,7 +65,7 @@ VEHICLE_MONITORING_URL = "https://data.grandlyon.com/siri-lite/2.0/vehicle-monit
 VEHICLES_SUFFIX = ".vm.json.xz"
 VEHICLES_ARCHIVE_SUFFIX = ".vm.tar.xz"
 # 30 s depuis le 09/12/2026 (60 s avant) : le flux se met à jour environ toutes les 30 s ;
-# à 60 s, une vague de positions sur deux était perdue (ROADMAP, V2 étape 2).
+# à 60 s, une vague de positions sur deux était perdue (doc/archives/historique-roadmap.md).
 DEFAULT_VEHICLES_INTERVAL = 30
 # Compression rapide à l'écriture (à chaque relevé) ; l'archive du jour recompresse tout.
 VEHICLES_XZ_PRESET = 6

@@ -177,7 +177,7 @@ gtfs-refresh:
 gtfs-add:
 	$(PYTHON) scripts/gtfs_versions.py add "$(GTFS_FILE)" --first-seen "$(GTFS_FIRST_SEEN)"
 
-# Versions remplacées réduites aux jours qu'elles servent (ROADMAP, étape 13) ; simulation
+# Versions remplacées réduites aux jours qu'elles servent (doc/calculs.md, « Réduction des versions passées ») ; simulation
 # par défaut, GTFS_PRUNE_ARGS="--apply" pour remplacer les archives (sous tcl).
 gtfs-prune:
 	$(PYTHON) scripts/gtfs_prune.py $(GTFS_PRUNE_ARGS)

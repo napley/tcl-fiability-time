@@ -90,7 +90,7 @@ On retient la **dernière estimation `E`** faite juste avant le passage, compar�
 - **Fenêtre de 20 min à l’arrivée** : certains sens n’ont que l’horaire théorique sur leurs derniers arrêts (115 vers Bellecour) ; jusqu’à 20 min, le retard reste proche de celui du terminus (écart de 1,2 min en médiane avec une estimation à 10 min au plus, sous 3,4 min pour 90 % des courses), au-delà l’erreur croît pour un gain faible.
 - Les passages théoriques (`type` = `T`, égaux à l’horaire GTFS) ne servent jamais : ils donneraient un retard nul par construction. Les sens sans estimation (métros A, B, D, funiculaires) restent non estimés.
 - **Annonces incohérentes** (`is_suspect`) : un départ ou une arrivée estimés **en avance de plus de 20 min** (`IMPLAUSIBLE_EARLY_SEC`) sont impossibles (aucun départ estimé entre 10 et 20 min d’avance, moins de 1 % au-delà) ; le flux publie parfois une course sous l’identifiant d’une autre course du même véhicule. La fiche garde les heures publiées et le statut « Annonce incohérente », mais la course sort de toutes les statistiques, comme une course sans estimation ; rien n’est réattribué. La règle ne porte que sur les estimations `E`.
-- **Retard au départ sous-estimé** : au premier arrêt, `E` reprend l’horaire prévu jusqu’au départ alors que les positions montrent des départs en retard de quelques minutes ; aux arrêts suivants, `E` reste en avance, l’écart se résorbant vers le terminus. L’écart au départ et l’écart de durée sont à lire avec prudence quand ils viennent d’estimations ; l’arrivée, qui donne les couleurs, n’est pas concernée (ROADMAP, étape 3).
+- **Retard au départ sous-estimé** : au premier arrêt, `E` reprend l’horaire prévu jusqu’au départ alors que les positions montrent des départs en retard de quelques minutes ; aux arrêts suivants, `E` reste en avance, l’écart se résorbant vers le terminus. L’écart au départ et l’écart de durée sont à lire avec prudence quand ils viennent d’estimations ; l’arrivée, qui donne les couleurs, n’est pas concernée ([mesures](archives/historique-roadmap.md)).
 - **Pas de datation par la disparition du passage** : le flux retire un passage 2 à 7 min après son heure annoncée, estimé ou théorique, quel que soit le véhicule.
 
 Ce sont des **estimations** de TCL faites au plus près du passage, pas des mesures.
@@ -233,7 +233,7 @@ Un jour de grève, TCL publie un plan de transport adapté dans le GTFS du jour 
 
 ### Réduction des versions passées
 
-`scripts/gtfs_prune.py`, `make gtfs-prune` (ROADMAP, étape 13) : une version pèse 21 à 27 Mo, surtout `stop_times.txt`, et TCL en publie environ une par jour.
+`scripts/gtfs_prune.py`, `make gtfs-prune` : une version pèse 21 à 27 Mo, surtout `stop_times.txt`, et TCL en publie environ une par jour.
 
 - Une version remplacée ne sert plus qu’à ses **dates servies** (celles où elle est retenue), avec la veille et le lendemain de chacune (rattachement au jour du calendrier le plus proche), et à ses **dates de référence** pour l’offre réduite (`reference_version`), sans lesquelles un recalcul de l’offre comparerait à une référence presque vide.
 - `trips.txt` et `stop_times.txt` sont réduits aux courses dont le service circule l’un de ces jours ; les autres fichiers sont gardés tels quels, la période couverte ne change pas.
@@ -244,7 +244,7 @@ Un jour de grève, TCL publie un plan de transport adapté dans le GTFS du jour 
 
 ### Limite connue : novembre 2026
 
-Aucune version archivée ne décrit novembre 2026 : ces journées ne sont pas recalculées, et celles en base viennent d’un GTFS très incomplet (courses sans correspondance, départs prévus manquants). La version alors en vigueur (publiée le 18/11/2026) n’existe que chez [Transitland](https://www.transit.land/data/feeds/f-u05-tcl~systral) (flux `f-u05-tcl~systral`), au téléchargement payant (ROADMAP). Si elle devient accessible : vérifier son empreinte (`sha1sum` = `e3452df5afc10f56e1a75a2bd61fe60b2b25fd4c`), l’archiver avec `make gtfs-add GTFS_FILE=… GTFS_FIRST_SEEN=2026-11-18`, relancer le pipeline sur `--service-date-from 2026-11-20 --service-date-to 2026-11-30` et contrôler le rapprochement avec `make diagnose` (une version intermédiaire a pu exister).
+Aucune version archivée ne décrit novembre 2026 : ces journées ne sont pas recalculées, et celles en base viennent d’un GTFS très incomplet (courses sans correspondance, départs prévus manquants). La version alors en vigueur (publiée le 18/11/2026) n’existe que chez [Transitland](https://www.transit.land/data/feeds/f-u05-tcl~systral) (flux `f-u05-tcl~systral`), au téléchargement payant. Si elle devient accessible : vérifier son empreinte (`sha1sum` = `e3452df5afc10f56e1a75a2bd61fe60b2b25fd4c`), l’archiver avec `make gtfs-add GTFS_FILE=… GTFS_FIRST_SEEN=2026-11-18`, relancer le pipeline sur `--service-date-from 2026-11-20 --service-date-to 2026-11-30` et contrôler le rapprochement avec `make diagnose` (une version intermédiaire a pu exister).
 
 ## Alertes trafic
 

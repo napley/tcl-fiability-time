@@ -1,4 +1,4 @@
-"""Réduction des versions passées du GTFS (scripts/gtfs_prune.py, ROADMAP étape 13)."""
+"""Réduction des versions passées du GTFS (scripts/gtfs_prune.py)."""
 
 import json
 import tempfile

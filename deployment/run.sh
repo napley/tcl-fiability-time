@@ -49,7 +49,7 @@ case "$service" in
         "$PYTHON" -u scripts/pattern_shapes.py \
             --gtfs-dir "$TCL_DATA_DIR/gtfs" --shapes-dir "$TCL_DATA_DIR/shapes" \
             || echo "⚠ Tracés des motifs non calculés : voir les messages ci-dessus." >&2
-        # Puis réduction des versions du GTFS remplacées (ROADMAP, étape 13), dans le même
+        # Puis réduction des versions du GTFS remplacées (doc/calculs.md, « Réduction des versions passées »), dans le même
         # service : jamais pendant le téléchargement d'une version. Suppression définitive :
         # versions complètes gardées 30 jours après leur dernière date utile.
         exec "$PYTHON" -u scripts/gtfs_prune.py --apply --min-age-days 30 --gtfs-dir "$TCL_DATA_DIR/gtfs"

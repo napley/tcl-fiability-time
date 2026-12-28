@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Réduction des versions passées du GTFS (ROADMAP, étape 13).
+Réduction des versions passées du GTFS (doc/calculs.md, « Réduction des versions passées »).
 
 Une version par jour est archivée (21 à 27 Mo, environ 9 Go par an) et chaque journée se
 recalcule avec la version de son propre jour (`gtfs_versions.select_version`). Une version
