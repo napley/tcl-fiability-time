@@ -1,4 +1,4 @@
-"""Tronçons des motifs de course en base (V4, doc/plan-v4.md, étape 4), sans base ni réseau."""
+"""Tronçons des motifs de course en base (V4, doc/archives/plan-v4.md, étape 4), sans base ni réseau."""
 
 import hashlib
 import json

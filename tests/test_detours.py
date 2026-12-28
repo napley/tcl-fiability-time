@@ -1,4 +1,4 @@
-"""Tronçons déviés d'une course de bus suivie par GPS (doc/plan-deviations.md, étape 1)."""
+"""Tronçons déviés d'une course de bus suivie par GPS (doc/archives/plan-deviations.md, étape 1)."""
 
 import unittest
 from datetime import date, datetime, timedelta

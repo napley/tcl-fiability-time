@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Tronçons des motifs de course pour la carte d'une course (V4, doc/plan-v4.md, étape 4).
+Tronçons des motifs de course pour la carte d'une course (V4, doc/archives/plan-v4.md, étape 4).
 
 Un motif est la suite d'arrêts d'une course (`trip_stop_delays.stop_ids`). Pour chaque
 journée, les motifs pas encore calculés avec la version des tracés en vigueur ce jour-là

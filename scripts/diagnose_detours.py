@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Tronçons déviés détectés par GPS (doc/plan-deviations.md, étape 1) : mesure avant stockage.
+Tronçons déviés détectés par GPS (doc/archives/plan-deviations.md, étape 1) : mesure avant stockage.
 
 Pour chaque date de service, applique le calcul journalier des positions
 (`positions.measure_service_date`, qui appelle `detect_detours` avec les tracés WFS en

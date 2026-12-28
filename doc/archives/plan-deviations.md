@@ -1,5 +1,7 @@
 # Plan — tronçons déviés sur la carte d’une course
 
+**Livré le 22/12/2026**, recalcul depuis le 04/12/2026 terminé le 28/12/2026 : 20 280 courses avec écart du 07 au 27/12, 457 Ko par jour en base (~165 Mo par an).
+
 Ce plan se suit étape par étape ; chaque étape est petite, testable et commitable seule. Les valeurs marquées **(à valider)** se fixent sur les chiffres de l’étape 1, avant de coder les étapes suivantes.
 
 ## 0. Avant de commencer

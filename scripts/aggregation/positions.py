@@ -526,7 +526,7 @@ def measured_stop_delays(
     return delays
 
 
-# Tronçons déviés (doc/plan-deviations.md) : relevés comparés au tracé WFS rapproché de la
+# Tronçons déviés (doc/archives/plan-deviations.md) : relevés comparés au tracé WFS rapproché de la
 # course (`shape_matching.match_pattern`), pas aux segments droits entre arrêts, qui s'écartent
 # de la voie dans les courbes entre arrêts éloignés (25 % des courses suivies marquées déviées
 # le 09/12/2026, trams compris ; 5 % avec le tracé). Hors parcours : à plus de
@@ -1103,7 +1103,7 @@ def measure_service_date(
         stop_delays[first] = result["start_delay_sec"]
         stop_delays[last] = result["end_delay_sec"]
         result["stop_delays"] = stop_delays
-        # Tronçons déviés (doc/plan-deviations.md) : affichage seulement, aucun retard n'en dépend.
+        # Tronçons déviés (doc/archives/plan-deviations.md) : affichage seulement, aucun retard n'en dépend.
         projection = trip_projection(gtfs, schedule, stops[0], coordinates, shapes_by_line, projections) \
             if shapes_by_line else None
         result["detours"] = detect_detours(points, stops[0], coordinates, first, last, projection) \

@@ -120,7 +120,7 @@ Les fiches (`trip_journeys`), la grille et ses couleurs ne dépendent pas des re
 
 ### Tracé d’une course (V4)
 
-Pour la carte d’une course ([plan](plan-v4.md)) ; le tracé sert à l’affichage seulement, jamais aux retards.
+Pour la carte d’une course ([plan](archives/plan-v4.md)) ; le tracé sert à l’affichage seulement, jamais aux retards.
 
 - **Motif** : la suite d’arrêts d’une course (`stop_ids` de `trip_stop_delays`), identifiée par `stops_key` = `md5(array_to_string(stop_ids, '|'))`, calculé à l’identique en Python et en SQL.
 - **Version des tracés** : pour chaque couche WFS, l’archive en vigueur à la date de service (la dernière archivée ce jour-là ou avant, sinon la première) ; `valid_from` = jour de la plus récente d’entre elles, une couche qui change donnant une nouvelle version de tous les motifs.
@@ -130,7 +130,7 @@ Pour la carte d’une course ([plan](plan-v4.md)) ; le tracé sert à l’affich
 
 ### Écart au tracé officiel
 
-Pour la carte d’une course ([plan](plan-deviations.md)) ; affichage seulement, aucun retard ni statistique n’en dépend. TCL ne situe ses déviations que dans le texte des alertes : seules les positions montrent le trajet suivi.
+Pour la carte d’une course ([plan](archives/plan-deviations.md)) ; affichage seulement, aucun retard ni statistique n’en dépend. TCL ne situe ses déviations que dans le texte des alertes : seules les positions montrent le trajet suivi.
 
 - **Courses concernées** : bus suivis par GPS dont les arrêts se rapprochent d’un tracé WFS (`trip_projection`, même rapprochement que la carte, tracés en vigueur à la date de service) ; un tram ou un train ne quitte pas ses voies.
 - **Référence** : le tracé WFS, pas les segments droits entre arrêts, qui s’écartent de la voie dans les courbes entre arrêts éloignés.

@@ -134,7 +134,7 @@ def archive_all(directory: Path, fetch: Fetch = fetch_url, today: date | None = 
 def version_for_date(directory: Path, layer: str, service_date: date) -> Path | None:
     """Archive d'une couche en vigueur à une date de service : la dernière archivée ce jour-là
     ou avant ; pour une date antérieure à la première archive, la première (le WFS n'a pas
-    d'historique, doc/plan-v4.md, § 5)."""
+    d'historique, doc/archives/plan-v4.md, § 5)."""
     if not directory.is_dir():
         return None
     versions = []

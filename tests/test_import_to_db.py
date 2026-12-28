@@ -839,7 +839,7 @@ class TripStopDelaysTests(unittest.TestCase):
         )])
 
     def test_detours_are_stored_as_json(self):
-        # Écart au tracé (doc/plan-deviations.md) : du premier au dernier arrêt, trace GPS.
+        # Écart au tracé (doc/archives/plan-deviations.md) : du premier au dernier arrêt, trace GPS.
         detours = [{"from": 0, "to": 2, "points": [[4.83, 45.74], [4.835, 45.745], [4.84, 45.74]]}]
         row = validate_trip_stop_delays([journey_with_stop_delays(detours=detours)])[0]
         self.assertEqual(json.loads(row[-1]), detours)

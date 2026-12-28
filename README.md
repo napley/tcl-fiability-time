@@ -15,8 +15,8 @@ Ce README donne la vue d’ensemble ; le détail est dans `doc/`. Ensemble, ils 
 | [`doc/exploitation.md`](doc/exploitation.md) | Collecte, agrégation et import, base de données, installation sur le serveur, mises à jour, sauvegardes |
 | [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md) | Format réel des sources (passages, alertes, GTFS, tracés WFS, SIRI Lite, NeTEx, bus-tracker.fr), extraits, hypothèses ouvertes |
 | [`CHANGELOG.md`](CHANGELOG.md) | Changements visibles des lecteurs du site, datés (calculs, site, collecte, données) |
-| [`ROADMAP.md`](ROADMAP.md) | État du projet et suite ; plan en cours : [`doc/plan-v4.md`](doc/plan-v4.md) (carte de la course) |
-| [`doc/archives/`](doc/archives/) | Plans terminés (V2 positions, V3 détail par arrêt, statut) : historique des décisions |
+| [`ROADMAP.md`](ROADMAP.md) | État du projet et suite |
+| [`doc/archives/`](doc/archives/) | Plans terminés (V2 positions, V3 détail par arrêt, V4 carte, déviations, statut) : historique des décisions |
 | [`AGENTS.md`](AGENTS.md) | Consignes pour les agents qui modifient le code |
 
 ## Sommaire
@@ -91,8 +91,7 @@ tcl-fiability-time/
 │   ├── site.md                       # Comportement du site
 │   ├── exploitation.md               # Collecte, import, base, serveur, mises à jour
 │   ├── api-donnees-grand-lyon.md     # Format réel des sources (API, WFS, SIRI Lite, NeTEx, GTFS)
-│   ├── plan-v4.md                    # Plan d'implémentation de la V4 (en cours)
-│   └── archives/                     # Plans terminés (V2, V3, statut, déploiement)
+│   └── archives/                     # Plans terminés (V2, V3, V4, déviations, statut, audience)
 ├── .env.example                      # Modèle de configuration (.env ignoré par Git)
 ├── Makefile                          # Toutes les commandes (make help)
 ├── requirements.txt                  # psycopg (import PostgreSQL)
@@ -265,7 +264,7 @@ Les tests couvrent la collecte (écriture atomique, marqueurs, archivage), la le
 | `make diagnose` (`scripts/diagnose_journeys.py`) | Sur les captures réelles (la veille par défaut, dates UTC) : part des annonces `T` et `E` égales à l’horaire GTFS aux terminus (`T` doit rester à 100 %), délai de retrait d’un passage du flux, couverture et répartition des retards calculés comme dans l’agrégation ; `--csv` pour le détail par course |
 | `make compare-positions` (`scripts/compare_positions.py`) | Estimations `E` face aux passages déduits des positions GPS, aux mêmes arrêts (départ, arrêts 2 à N, terminus), par ligne : médiane, P10, P90 ; `COMPARE_ARGS="--date-from 2026-12-04 --lines T1,115"` |
 | `make shapes-archive` (`scripts/shapes_archive.py`, timer quotidien 07:30) | Archive les tracés des lignes du WFS Grand Lyon (cinq couches, GeoJSON xz) quand ils changent, la source n’ayant pas d’historique ; réponse vide ou tronquée refusée ; pour la carte de la V4 |
-| `make diagnose-shapes` (`scripts/diagnose_shapes.py`) | Qualité du rapprochement des courses et des tracés WFS (`scripts/shape_matching.py`) : distance médiane ≤ 40 m, maximale ≤ 150 m, au plus 10 % d’arrêts hors du tracé ; résultats dans [`doc/plan-v4.md`](doc/plan-v4.md) |
+| `make diagnose-shapes` (`scripts/diagnose_shapes.py`) | Qualité du rapprochement des courses et des tracés WFS (`scripts/shape_matching.py`) : distance médiane ≤ 40 m, maximale ≤ 150 m, au plus 10 % d’arrêts hors du tracé ; résultats dans [`doc/archives/plan-v4.md`](doc/archives/plan-v4.md) |
 | `make shapes-backfill` (`scripts/pattern_shapes.py`) | Tronçons des motifs de course pour la carte (V4, [calculs](doc/calculs.md#tracé-dune-course-v4)) sur des journées passées : `SHAPES_BACKFILL_ARGS="--date-from 2026-12-01 --date-to 2026-12-20"` (sans argument : les 7 derniers jours) ; seuls les motifs absents sont calculés |
 
 Prérequis : Python 3.10+ (bibliothèque standard, plus `psycopg` pour l’import), et Podman Compose ou Docker Compose pour les commandes frontend et PostgreSQL. Node.js/npm ne sont requis ni sur l’hôte ni pour les tests frontend.

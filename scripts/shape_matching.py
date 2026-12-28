@@ -1,4 +1,4 @@
-"""Rapprochement d'une course et d'un tracé du WFS Grand Lyon (V4, doc/plan-v4.md, étape 3).
+"""Rapprochement d'une course et d'un tracé du WFS Grand Lyon (V4, doc/archives/plan-v4.md, étape 3).
 
 Le WFS publie un tracé par variante et sens d'une ligne, sans lien avec les courses du
 GTFS. Pour une suite d'arrêts (« motif » de course), on choisit parmi les tracés de la
@@ -305,7 +305,7 @@ class Segment:
 
 
 def cut_segments(stops: list[Point], projection: Projection | None) -> list[Segment]:
-    """Un tronçon par paire d'arrêts successifs (doc/plan-v4.md, étape 3, point 6).
+    """Un tronçon par paire d'arrêts successifs (doc/archives/plan-v4.md, étape 3, point 6).
 
     Avec un tracé retenu, chaque tronçon suit le tracé de la projection d'un arrêt à celle du
     suivant (ils se suivent donc sans trou) ; un arrêt hors du tracé est relié à ses voisins

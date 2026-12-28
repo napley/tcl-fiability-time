@@ -16,7 +16,7 @@ import type { DriftClass } from '@/lib/tripStops';
 import { DETOUR_COLOR, tripMapData } from '@/lib/tripShape';
 import type { TripDetour, TripShapeResponse, TripStop } from '@/types';
 
-// Fond de carte (doc/plan-v4.md, § 4) : plan OpenFreeMap, gratuit et sans clé. Attributions
+// Fond de carte (doc/archives/plan-v4.md, § 4) : plan OpenFreeMap, gratuit et sans clé. Attributions
 // (OpenFreeMap, OpenMapTiles, OpenStreetMap, tracés SYTRAL) en légende sous la carte plutôt
 // que sur elle : toujours visibles, sans recouvrir le plan d'un petit panneau.
 const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
