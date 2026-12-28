@@ -68,11 +68,12 @@ export function slowSegmentDates(lastDate: string): string[] {
 /** Tronçon tel que lu en base : moyennes en secondes, nulles sans aucun passage. */
 export interface SegmentRow {
   direction_id: string;
+  from_stop_id: string;
+  to_stop_id: string;
   from_name: string;
   to_name: string;
   trip_count: number;
   mean_sec: number;
-  slow_share: number;
   morning_count: number;
   morning_sec: number | null;
   evening_count: number;
@@ -80,7 +81,7 @@ export interface SegmentRow {
 }
 
 /** Pire moyenne du tronçon : journée entière ou une des heures de pointe. */
-function worstMean(segment: SlowSegment): number {
+export function worstMean(segment: SlowSegment): number {
   return Math.max(segment.mean_sec, segment.morning_sec ?? -Infinity, segment.evening_sec ?? -Infinity);
 }
 
@@ -93,11 +94,12 @@ export function groupSlowSegments(rows: SegmentRow[]): SlowSegmentGroup[] {
   for (const row of rows) {
     if (row.trip_count < SLOW_SEGMENTS_MIN_TRIPS) continue;
     const segment: SlowSegment = {
+      from_stop_id: row.from_stop_id,
+      to_stop_id: row.to_stop_id,
       from_name: row.from_name,
       to_name: row.to_name,
       trip_count: row.trip_count,
       mean_sec: row.mean_sec,
-      slow_share: row.slow_share,
       morning_sec: row.morning_count >= SLOW_SEGMENTS_MIN_TRIPS ? row.morning_sec : null,
       evening_sec: row.evening_count >= SLOW_SEGMENTS_MIN_TRIPS ? row.evening_sec : null,
     };

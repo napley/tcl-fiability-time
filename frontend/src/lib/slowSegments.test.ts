@@ -11,11 +11,12 @@ import {
 
 const base: SegmentRow = {
   direction_id: 'Grange Blanche',
+  from_stop_id: '1',
+  to_stop_id: '2',
   from_name: 'La Villette',
   to_name: 'Rouget de Lisle',
   trip_count: 1033,
   mean_sec: 111,
-  slow_share: 0.51,
   morning_count: 120,
   morning_sec: 90,
   evening_count: 200,

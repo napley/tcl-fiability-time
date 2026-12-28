@@ -11,32 +11,17 @@ import {
   type MapMouseEvent,
 } from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
+import MapCredits from './MapCredits';
 import { formatCompactDelta } from '@/lib/journeys';
+import { FIT_OPTIONS, FRENCH_LOCALE, MAP_STYLE_URL, NO_WEBGL, sizeByZoom, webglAvailable } from '@/lib/mapBase';
 import type { DriftClass } from '@/lib/tripStops';
 import { DETOUR_COLOR, tripMapData } from '@/lib/tripShape';
 import type { TripDetour, TripShapeResponse, TripStop } from '@/types';
 
-// Fond de carte (doc/archives/plan-v4.md, § 4) : plan OpenFreeMap, gratuit et sans clé. Attributions
-// (OpenFreeMap, OpenMapTiles, OpenStreetMap, tracés SYTRAL) en légende sous la carte plutôt
-// que sur elle : toujours visibles, sans recouvrir le plan d'un petit panneau.
-const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 // Rayon de sélection d'un arrêt autour du clic ou du toucher, en pixels.
 const PICK_RADIUS_PX = 14;
-// Traits et pastilles grossissent entre ces deux zooms : sur une longue ligne vue en entier
-// (environ 50 m par pixel à 10), des pastilles de taille fixe se toucheraient et cacheraient
-// la dérive des tronçons.
-const OVERVIEW_ZOOM = 10;
-const FULL_SIZE_ZOOM = 12.5;
 // Arrêt figé depuis la courbe ou la liste : la carte s'en approche si elle est plus loin que cela.
 const STOP_ZOOM = 13.5;
-const FIT_OPTIONS = { padding: 32, maxZoom: 16 };
-
-type SizeValue = number | ExpressionSpecification;
-
-/** Taille selon le zoom : `far` sur la course entière d'une longue ligne, `near` de près. */
-function sizeByZoom(far: SizeValue, near: SizeValue): ExpressionSpecification {
-  return ['interpolate', ['linear'], ['zoom'], OVERVIEW_ZOOM, far, FULL_SIZE_ZOOM, near] as ExpressionSpecification;
-}
 
 /** Valeur selon l'importance de l'arrêt (`TripMapStopRank`). */
 function byRank(terminus: number, late: number, minor: number): ExpressionSpecification {
@@ -52,29 +37,6 @@ const DETOUR_NOTE = 'Trajet relevé par GPS, différent du tracé officiel : cha
 
 const GPS_ROUTE_NOTE = 'Par endroits, tracé relevé par GPS (points : positions relevées, trait approximatif '
   + 'entre eux) : le tracé officiel ne passe pas par ces arrêts.';
-
-const NO_WEBGL = 'Carte indisponible sur ce navigateur (WebGL désactivé ou non pris en charge).';
-
-function webglAvailable(): boolean {
-  try {
-    const canvas = document.createElement('canvas');
-    return Boolean(canvas.getContext('webgl2') ?? canvas.getContext('webgl'));
-  } catch {
-    return false;
-  }
-}
-
-const FRENCH_LOCALE = {
-  'CooperativeGesturesHandler.WindowsHelpText': 'Ctrl + molette pour zoomer',
-  'CooperativeGesturesHandler.MacHelpText': '⌘ + molette pour zoomer',
-  'CooperativeGesturesHandler.MobileHelpText': 'Deux doigts pour déplacer la carte',
-  'FullscreenControl.Enter': 'Agrandir la carte',
-  'FullscreenControl.Exit': 'Réduire la carte',
-  'Map.Title': 'Carte de la course',
-  'NavigationControl.ZoomIn': 'Zoomer',
-  'NavigationControl.ZoomOut': 'Dézoomer',
-  'NavigationControl.ResetBearing': 'Remettre le nord en haut',
-};
 
 interface TripMapProps {
   /** Tracé chargé par la vue de la course (`useTripShape`), null pendant le chargement. */
@@ -357,14 +319,7 @@ export default function TripMap({
           {DETOUR_NOTE}
         </p>
       ) : null}
-      <p className="trip-map-note trip-map-credits">
-        Fond{' '}
-        <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a>
-        {' '}© <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>
-        {' '}© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">contributeurs OpenStreetMap</a>
-        {' '}· tracés SYTRAL Mobilités (Licence Ouverte). Le fond est chargé depuis OpenFreeMap,
-        qui reçoit votre adresse IP.
-      </p>
+      <MapCredits />
     </div>
   );
 }

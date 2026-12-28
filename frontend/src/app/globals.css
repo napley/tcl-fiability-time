@@ -3694,110 +3694,190 @@ h1 {
   cursor: pointer;
 }
 
-/* « Où la ligne perd du temps » (SlowSegments), sous la grille. */
+/* « Où la ligne perd du temps » (SlowSegments), sous la grille : une carte par terminus. */
 .slow-segments {
-  margin-top: 20px;
-  padding: 12px 16px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #f8fafc;
+  margin-top: 24px;
   color: #334155;
   font-size: 0.875rem;
-  line-height: 1.5;
+  line-height: 1.4;
 }
 
 .slow-segments h2 {
-  margin: 0 0 4px;
+  margin: 0 0 2px;
   color: #172033;
   font-size: 1.05rem;
 }
 
 .slow-segments p {
-  margin: 0 0 8px;
+  margin: 0;
 }
 
-.slow-segments-table {
-  width: 100%;
-  margin: 12px 0;
-  border-collapse: collapse;
-}
-
-.slow-segments-table caption {
-  padding-bottom: 4px;
-  color: #172033;
-  font-weight: 700;
-  text-align: left;
-}
-
-.slow-segments-table th,
-.slow-segments-table td {
-  padding: 6px 8px;
-  border-top: 1px solid #e2e8f0;
-  text-align: right;
-}
-
-.slow-segments-table th:first-child {
-  padding-left: 0;
-  text-align: left;
-}
-
-.slow-segments-table thead th {
-  border-top: 0;
-  color: #64748b;
-  font-size: 0.78rem;
-}
-
-.slow-segments-table tbody th {
-  font-weight: 600;
-}
-
-.slow-segments-value {
-  white-space: nowrap;
-}
-
-.slow-segments-value.is-slow { color: #c2410c; font-weight: 700; }
-.slow-segments-value.is-bad { color: #b91c1c; font-weight: 700; }
-
+.slow-segments .slow-segments-period,
 .slow-segments .slow-segments-note {
-  margin-bottom: 0;
   color: #64748b;
   font-size: 0.8rem;
 }
 
+.slow-segments-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+  gap: 12px;
+  align-items: start;
+  margin: 10px 0;
+}
+
+.slow-segments-group {
+  max-width: 720px;
+  padding: 4px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.slow-segments-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Nom puis trois valeurs ; faute de place, les valeurs passent sous le nom. */
+.slow-segments-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 7px 0;
+}
+
+li.slow-segments-row {
+  border-top: 1px solid #eef2f7;
+}
+
+.slow-segments-row h3,
+.slow-segments-name {
+  flex: 100 1 190px;
+  min-width: 0;
+  margin: 0;
+}
+
+.slow-segments-row h3 {
+  color: #172033;
+  font-size: 0.9rem;
+}
+
+.slow-segments-values {
+  display: grid;
+  flex: 1 0 234px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  text-align: center;
+}
+
+.slow-segments-row.is-head .slow-segments-values {
+  color: #64748b;
+  font-size: 0.75rem;
+}
+
+.slow-segments-value {
+  padding: 3px 0;
+  border-radius: 6px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.slow-segments-value.is-slow {
+  background: #ffedd5;
+  color: #9a3412;
+  font-weight: 700;
+}
+
+.slow-segments-value.is-bad {
+  background: #fee2e2;
+  color: #991b1b;
+  font-weight: 700;
+}
+
+button.slow-segments-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+button.slow-segments-name:hover,
+.slow-segments-row.is-selected .slow-segments-name {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.slow-segments-map-toggle {
+  margin: 10px 0 0;
+  padding: 6px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #1d4ed8;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+
+button.slow-segments-name:focus-visible,
+.slow-segments-map-toggle:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.slow-segments-map {
+  margin-top: 10px;
+}
+
+.slow-segments-map .trip-map-canvas {
+  height: 420px;
+}
+
+/* Le tronçon choisi est nommé sur la carte, pas seulement en plein écran. */
+.slow-segments-map .trip-map-selected {
+  display: block;
+  max-width: calc(100% - 20px);
+}
+
+.slow-segments-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
+.slow-segments .slow-segments-map .trip-map-note {
+  margin: 0;
+}
+
+.slow-segments-legend i {
+  display: inline-block;
+  width: 18px;
+  height: 5px;
+  margin-right: 5px;
+  border-radius: 3px;
+  vertical-align: middle;
+}
+
+.slow-segments-legend .is-route { height: 3px; background: #475569; }
+.slow-segments-legend .is-slow { background: #f97316; }
+.slow-segments-legend .is-bad { background: #ef4444; }
+
 @media (max-width: 640px) {
-  /* Un tronçon par bloc : son nom, puis une ligne par valeur avec son libellé. */
-  .slow-segments-table thead {
-    display: none;
+  .slow-segments-map .trip-map-canvas {
+    height: 320px;
   }
+}
 
-  .slow-segments-table,
-  .slow-segments-table caption,
-  .slow-segments-table tbody,
-  .slow-segments-table tr,
-  .slow-segments-table tbody th,
-  .slow-segments-table td {
-    display: block;
-  }
-
-  .slow-segments-table tr {
-    padding: 8px 0;
-    border-top: 1px solid #e2e8f0;
-  }
-
-  .slow-segments-table tbody th,
-  .slow-segments-table td {
-    padding: 2px 0;
-    border-top: 0;
-  }
-
-  .slow-segments-table td {
-    display: flex;
-    justify-content: space-between;
-  }
-
-  .slow-segments-table td::before {
-    color: #64748b;
-    content: attr(data-label);
-    font-weight: 400;
+@media (pointer: coarse) {
+  .slow-segments-map-toggle,
+  button.slow-segments-name {
+    min-height: 40px;
   }
 }

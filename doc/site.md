@@ -194,11 +194,13 @@ Onglet « Carte » (`TripMap.tsx`, V4), chargé au premier clic (`next/dynamic`,
 
 ### Où la ligne perd du temps
 
-`SlowSegments`, sous la grille dès qu’une ligne est choisie ; `/api/lines/slow-segments` (requête dans `lib/slowSegmentsQuery.ts`, règles dans `lib/slowSegments.ts`, testées). Calculé à la demande depuis `trip_stop_delays`, rien de plus en base ; gardé une heure en mémoire par ligne.
+`SlowSegments`, sous la grille dès qu’une ligne est choisie ; `/api/lines/slow-segments` (requête dans `lib/slowSegmentsQuery.ts`, règles dans `lib/slowSegments.ts`, testées). Calculé à la demande depuis `trip_stop_delays`, rien de plus en base ; gardé une heure en mémoire par ligne (`lib/lineCache.ts`).
 
 - **Journées** : du lundi au vendredi, hors jours fériés (horaires du dimanche), sur les 28 jours finissant à la dernière journée calculée, à partir du 09/12/2026 (positions GPS incomplètes avant). Indépendant des filtres : 8 jours ne suffisent pas aux lignes peu fréquentes. L’encart donne ses dates et le nombre de journées de vacances scolaires (zone A, liste `SCHOOL_HOLIDAYS` à compléter chaque année).
 - **Temps perdu** : retard à un arrêt − retard à l’arrêt précédent, tous deux datés, borné à ±15 min ; courses `mesure` seulement (`E` est en avance aux premiers arrêts). Premier tronçon daté de chaque course écarté : le départ est daté à la sortie d’un rayon de 250 m.
 - **Tronçons affichés** : plus de 60 s perdues en moyenne (`DRIFT_STEADY_MAX_SEC`, au-delà du bruit de mesure) sur la journée, de 7 h à 9 h ou de 16 h à 19 h (heure prévue à l’arrêt de départ du tronçon), avec au moins 30 passages pour chaque moyenne. Les pires d’abord, 5 au plus par terminus ; un tronçon commun à plusieurs terminus est rangé sous le plus fréquent.
+- **Affichage** : une carte par terminus, côte à côte si la place le permet ; par tronçon, trois moyennes (journée, 7 h–9 h, 16 h–19 h), colorées au-delà d’une minute avec les seuils des dérives (`driftClass`) ; sur mobile, les valeurs passent sous le nom.
+- **Carte** (`SlowSegmentsMap`, au clic sur « Voir sur la carte » ou sur un tronçon de la liste, comme la [carte d’une course](#carte) : rien n’est demandé à OpenFreeMap avant) : tracé officiel de la ligne en gris, tronçons lents par-dessus, colorés par leur pire moyenne et décalés à droite du sens de marche (deux sens lents dans la même rue restent visibles). Un tronçon choisi dans la liste ou sur la carte est entouré, cadré et nommé ; « Ligne entière » rétablit le cadrage. `/api/lines/slow-segments/map` : tronçons de `pattern_shapes` des motifs qui font au moins 5 % des courses mesurées, plus tous les tronçons lents (`lineMapSections`, `lib/slowSegmentsMap.ts`) ; en pointillés hors du tracé officiel.
 - Aucun tronçon retenu : « Aucun point noir marqué » ; aucun tronçon avec assez de passages (métro, lignes sans GPS) : « Pas assez de courses suivies par GPS pour le dire » ; erreur : pas d’encart.
 - La cause n’est pas donnée : circulation, travaux ou horaire trop serré ne se distinguent pas avec certitude.
 
@@ -272,6 +274,7 @@ Onglet « Carte » (`TripMap.tsx`, V4), chargé au premier clic (`next/dynamic`,
 | `GET /api/lines` | Lignes disponibles |
 | `GET /api/lines/summary?line=C13` | Résumé de la ligne sur ses 7 dernières journées (`{ lineId, sentences }`, mêmes phrases que la page serveur, `sentences` vide sans données) ; 400 si `line` est invalide, erreur 500 générique |
 | `GET /api/lines/slow-segments?line=C13` | Tronçons où la ligne perd du temps, par terminus, avec la période couverte ([détail](#où-la-ligne-perd-du-temps)) ; 400 si `line` est invalide, erreur 500 générique |
+| `GET /api/lines/slow-segments/map?line=C13` | Tracé officiel de la ligne, un tronçon par paire d’arrêts, pour la carte de cet encart ; mêmes erreurs |
 | `GET /api/stats?line=T4[&date=…\|&from=…&to=…]` | Statistiques horaires par créneau et terminus, alertes et coupures qui chevauchent les créneaux, offre prévue de la ligne et du réseau ; période comme [ci-dessus](#période-et-comparaison) |
 | `GET /api/trips?line=T4&date=YYYY-MM-DD&hour=8[&direction=…]` | Courses d’un créneau, chargées à l’ouverture du panneau ou de l’heure |
 | `GET /api/trips/stops?line=T1&date=YYYY-MM-DD&trip=<trip_id>` | Arrêts d’une course dans l’ordre (`trip_stop_delays` dépliée par `unnest … WITH ORDINALITY`, noms de `stops`) : rang, horaire prévu, retard (null si inconnu), dérive (retard − retard du dernier arrêt connu, `withDrifts`), `source`, `detours` (écarts au tracé officiel, écart mal formé ignoré) ; `{ "source": null, "stops": [], "detours": [] }` sans retards par arrêt ; erreur 500 générique |
@@ -287,4 +290,5 @@ Onglet « Carte » (`TripMap.tsx`, V4), chargé au premier clic (`next/dynamic`,
 - `lib/delays.ts` : seuils et couleurs des retards, seuils de dérive (seule définition côté frontend, aussi utilisée par `/api/stats`).
 - `lib/journeys.ts` : formatage et état des courses ; `lib/tripStops.ts` : dérives et partie desservie d’une course (testé).
 - `lib/period.ts` : dates et limite de période ; `lib/offer.ts` : offre réduite ; `lib/taskStatus.ts` : bloc « Statut » ; `lib/collectionGaps.ts` : libellés des causes de coupure.
+- `lib/mapBase.ts`, `MapCredits` : fond, réglages et attributions communs aux deux cartes.
 - Composants non cités plus haut : `HourlyBar`, `AlertBadge`, `CollectionGapBadge`.

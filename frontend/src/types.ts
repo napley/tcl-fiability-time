@@ -246,12 +246,12 @@ export interface StatusResponse {
 
 /** Tronçon où la ligne perd du temps : moyennes en secondes, nulles sans assez de passages. */
 export interface SlowSegment {
+  from_stop_id: string;
+  to_stop_id: string;
   from_name: string;
   to_name: string;
   trip_count: number;
   mean_sec: number;
-  /** Part des passages qui perdent plus d'une minute (0 à 1). */
-  slow_share: number;
   morning_sec: number | null;
   evening_sec: number | null;
 }
@@ -272,4 +272,15 @@ export interface SlowSegmentsResponse {
   /** Tronçons avec assez de passages pour une moyenne ; 0 : on ne peut rien conclure. */
   evaluatedSegments: number;
   groups: SlowSegmentGroup[];
+}
+
+/** Tronçon du tracé officiel d'une ligne, d'un arrêt au suivant (`/api/lines/slow-segments/map`). */
+export interface LineMapSection extends TripShapeSegment {
+  from_stop_id: string;
+  to_stop_id: string;
+}
+
+export interface LineMapResponse {
+  lineId: string;
+  sections: LineMapSection[];
 }
