@@ -6,29 +6,41 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import MapCredits from './MapCredits';
 import { directionArrow, FIT_OPTIONS, FRENCH_LOCALE, MAP_STYLE_URL, NO_WEBGL, sizeByZoom, webglAvailable } from '@/lib/mapBase';
 import { formatLostTime, worstMean } from '@/lib/slowSegments';
-import { sectionBounds, sectionKey, slowMapData } from '@/lib/slowSegmentsMap';
-import type { LineMapDirection, LineMapEnd, LineMapResponse, SlowSegmentGroup } from '@/types';
+import { bestLabelCorner, labelBox, sectionBounds, sectionKey, slowMapData, type ScreenBox } from '@/lib/slowSegmentsMap';
+import type { LineMapDirection, LineMapEnd, LineMapResponse, LineMapSection, SlowSegmentGroup } from '@/types';
 
 setWorkerUrl(`/api/map-worker?v=${getVersion()}`);
 
 const PICK_RADIUS_PX = 12;
-// Place des étiquettes de départ et d'arrivée au-dessus et en dessous du tracé.
-const LINE_PADDING = { top: 44, bottom: 44, left: 28, right: 28 };
+// Place des étiquettes de départ et d'arrivée, et des boutons de zoom à droite.
+const LINE_PADDING = { top: 56, bottom: 44, left: 28, right: 62 };
 const ROUTE_COLOR = '#475569';
 
-/**
- * Étiquette d'un bout de la ligne, tournée vers l'intérieur de la carte pour ne pas être coupée :
- * au-dessus du bout le plus au nord, vers la droite du bout le plus à l'ouest.
- */
-function endLabel(kind: 'Départ' | 'Arrivée', end: LineMapEnd, other: LineMapEnd): Marker {
-  const above = end.coordinates[1] > other.coordinates[1]
-    || (end.coordinates[1] === other.coordinates[1] && kind === 'Départ');
-  const west = end.coordinates[0] <= other.coordinates[0];
-  const element = document.createElement('div');
-  element.className = `slow-segments-end${kind === 'Arrivée' ? ' is-arrival' : ''}`;
-  element.textContent = `${kind} : ${end.name}`;
-  return new Marker({ element, anchor: `${above ? 'bottom' : 'top'}-${west ? 'left' : 'right'}`, offset: [0, above ? -7 : 7] })
-    .setLngLat(end.coordinates);
+/** Boutons posés sur la carte : « Ligne entière » à gauche, zoom et plein écran à droite. */
+function buttonBoxes(width: number): ScreenBox[] {
+  return [{ left: 0, top: 0, right: 115, bottom: 48 }, { left: width - 52, top: 0, right: width, bottom: 125 }];
+}
+
+/** Étiquettes de départ et d'arrivée, chacune du côté le plus dégagé pour la ligne entière. */
+function addEndLabels(map: MapLibreMap, start: LineMapEnd, end: LineMapEnd, sections: LineMapSection[]) {
+  const { clientWidth: width, clientHeight: height } = map.getContainer();
+  const route = sections.flatMap((section) => section.coordinates.map((point) => map.project(point)));
+  const reserved = buttonBoxes(width);
+  for (const [kind, { name, coordinates }] of [['Départ', start], ['Arrivée', end]] as const) {
+    const element = document.createElement('div');
+    element.className = `slow-segments-end${kind === 'Arrivée' ? ' is-arrival' : ''}`;
+    element.textContent = `${kind} : ${name}`;
+    const marker = new Marker({ element }).setLngLat(coordinates).addTo(map);
+    // Mesurée une fois dans la page, puis reposée du bon côté.
+    const size = { width: element.offsetWidth, height: element.offsetHeight };
+    marker.remove();
+    const point = map.project(coordinates);
+    const corner = bestLabelCorner(point, size, { width, height }, route, reserved);
+    reserved.push(labelBox(point, size, corner));
+    new Marker({ element, anchor: corner, offset: [0, corner.startsWith('bottom') ? -7 : 7] })
+      .setLngLat(coordinates)
+      .addTo(map);
+  }
 }
 
 interface SlowSegmentsMapProps {
@@ -110,10 +122,7 @@ export default function SlowSegmentsMap({ lineId, group, selected, onSelect }: S
     map.addControl(new FullscreenControl({ container: frameRef.current ?? container }), 'top-right');
 
     const { start, end } = direction ?? { start: null, end: null };
-    if (start && end) {
-      endLabel('Départ', start, end).addTo(map);
-      endLabel('Arrivée', end, start).addTo(map);
-    }
+    if (start && end) addEndLabels(map, start, end, sections ?? []);
 
     map.on('load', () => {
       const round = { 'line-cap': 'round', 'line-join': 'round' } as const;

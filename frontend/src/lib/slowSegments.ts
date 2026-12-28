@@ -116,6 +116,22 @@ export function groupSlowSegments(rows: SegmentRow[]): SlowSegmentGroup[] {
     }));
 }
 
+/**
+ * Pire tronçon de la ligne et son moment, pour l'encart replié : « La Villette → Rouget de Lisle,
+ * +4,2 min de 16 h à 19 h ». Null sans tronçon lent.
+ */
+export function slowSegmentsHeadline(groups: SlowSegmentGroup[]): string | null {
+  const segments = groups.flatMap((group) => group.segments);
+  if (segments.length === 0) return null;
+  const worst = segments.reduce((a, b) => (worstMean(b) > worstMean(a) ? b : a));
+  const seconds = worstMean(worst);
+  const hours = (peak: { from: number; to: number }) => `de ${peak.from} h à ${peak.to} h`;
+  let moment = 'sur la journée';
+  if (seconds === worst.evening_sec) moment = hours(EVENING_PEAK);
+  else if (seconds === worst.morning_sec) moment = hours(MORNING_PEAK);
+  return `${worst.from_name} → ${worst.to_name}, ${formatLostTime(seconds)} ${moment}`;
+}
+
 /** Temps perdu en moyenne : « +1,9 min », « −0,4 min », « — » sans assez de passages. */
 export function formatLostTime(seconds: number | null): string {
   if (seconds === null) return '—';

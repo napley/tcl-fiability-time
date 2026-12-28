@@ -25,6 +25,18 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
   - puis « sans temps réel » : métro, funiculaire et Pleine Lune (horaire `T` seulement), navette fluviale NAVI1 et scolaires JD (près de 600), absentes du flux.
 - Champ de recherche ; sa croix l’efface et rend le focus au champ.
 
+### Où la ligne perd du temps
+
+`SlowSegments`, sous le résumé de la ligne et au-dessus des filtres, dont il ne dépend pas (comme le résumé) ; replié sur une phrase qui donne le pire tronçon et son moment (`slowSegmentsHeadline`) ; `/api/lines/slow-segments` (requête dans `lib/slowSegmentsQuery.ts`, règles dans `lib/slowSegments.ts`, testées). Calculé à la demande depuis `trip_stop_delays`, rien de plus en base ; gardé une heure en mémoire par ligne (`lib/lineCache.ts`).
+
+- **Journées** : du lundi au vendredi, hors jours fériés (horaires du dimanche), sur les 28 jours finissant à la dernière journée calculée, à partir du 09/12/2026 (positions GPS incomplètes avant). Indépendant des filtres : 8 jours ne suffisent pas aux lignes peu fréquentes. L’encart donne ses dates et le nombre de journées de vacances scolaires (zone A, liste `SCHOOL_HOLIDAYS` à compléter chaque année).
+- **Temps perdu** : retard à un arrêt − retard à l’arrêt précédent, tous deux datés, borné à ±15 min ; courses `mesure` seulement (`E` est en avance aux premiers arrêts). Premier tronçon daté de chaque course écarté : le départ est daté à la sortie d’un rayon de 250 m.
+- **Tronçons affichés** : plus de 60 s perdues en moyenne (`DRIFT_STEADY_MAX_SEC`, au-delà du bruit de mesure) sur la journée, de 7 h à 9 h ou de 16 h à 19 h (heure prévue à l’arrêt de départ du tronçon), avec au moins 30 passages pour chaque moyenne. Les pires d’abord, 5 au plus par terminus ; un tronçon commun à plusieurs terminus est rangé sous le plus fréquent.
+- **Affichage** : une carte par terminus, côte à côte si la place le permet ; par tronçon, trois moyennes (journée, 7 h–9 h, 16 h–19 h), colorées au-delà d’une minute avec les seuils des dérives (`driftClass`) ; sur mobile, les valeurs passent sous le nom.
+- **Carte par terminus** (`SlowSegmentsMap`, dans le bloc du terminus, au clic sur « Voir la carte » ou sur un tronçon, comme la [carte d’une course](#carte) : rien n’est demandé à OpenFreeMap avant) : tracé officiel de ce sens en gris, tronçons lents par-dessus, colorés par leur pire moyenne ; flèches dans le sens de circulation, étiquettes « Départ » et « Arrivée » aux bouts du trajet le plus courant (`lineMapEnds`), chacune du côté qui évite les boutons et couvre le moins le tracé (`bestLabelCorner`). Les deux sens peuvent être ouverts côte à côte. Un tronçon choisi dans la liste ou sur la carte est entouré, cadré et nommé ; « Ligne entière » rétablit le cadrage. `/api/lines/slow-segments/map` : tronçons de `pattern_shapes` des motifs qui font au moins 5 % des courses mesurées vers ce terminus, plus tous ses tronçons lents (`lineMapSections`, `lib/slowSegmentsMap.ts`) ; en pointillés hors du tracé officiel.
+- Aucun tronçon retenu : « aucun point noir marqué », rien à déplier ; aucun tronçon avec assez de passages (métro, lignes sans GPS) ou erreur : pas d’encart. Pendant le chargement, une ligne garde la place.
+- La cause n’est pas donnée : circulation, travaux ou horaire trop serré ne se distinguent pas avec certitude.
+
 ### Filtres et légende
 
 - Ligne, terminus, période (du → au) et comparaison sur une ligne ; aides courtes dessous.
@@ -191,18 +203,6 @@ Onglet « Carte » (`TripMap.tsx`, V4), chargé au premier clic (`next/dynamic`,
 - **Ligne retirée** (aucune statistique ce jour-là) : `/api/offer` donne ces journées, chargées après les statistiques sur la période demandée (sinon depuis la première date affichée). Colonne vide « Ligne retirée », sans pastille ni détail (`removedDays`, `HourlyGrid`).
 
 ## Encarts sous la grille
-
-### Où la ligne perd du temps
-
-`SlowSegments`, sous la grille dès qu’une ligne est choisie ; `/api/lines/slow-segments` (requête dans `lib/slowSegmentsQuery.ts`, règles dans `lib/slowSegments.ts`, testées). Calculé à la demande depuis `trip_stop_delays`, rien de plus en base ; gardé une heure en mémoire par ligne (`lib/lineCache.ts`).
-
-- **Journées** : du lundi au vendredi, hors jours fériés (horaires du dimanche), sur les 28 jours finissant à la dernière journée calculée, à partir du 09/12/2026 (positions GPS incomplètes avant). Indépendant des filtres : 8 jours ne suffisent pas aux lignes peu fréquentes. L’encart donne ses dates et le nombre de journées de vacances scolaires (zone A, liste `SCHOOL_HOLIDAYS` à compléter chaque année).
-- **Temps perdu** : retard à un arrêt − retard à l’arrêt précédent, tous deux datés, borné à ±15 min ; courses `mesure` seulement (`E` est en avance aux premiers arrêts). Premier tronçon daté de chaque course écarté : le départ est daté à la sortie d’un rayon de 250 m.
-- **Tronçons affichés** : plus de 60 s perdues en moyenne (`DRIFT_STEADY_MAX_SEC`, au-delà du bruit de mesure) sur la journée, de 7 h à 9 h ou de 16 h à 19 h (heure prévue à l’arrêt de départ du tronçon), avec au moins 30 passages pour chaque moyenne. Les pires d’abord, 5 au plus par terminus ; un tronçon commun à plusieurs terminus est rangé sous le plus fréquent.
-- **Affichage** : une carte par terminus, côte à côte si la place le permet ; par tronçon, trois moyennes (journée, 7 h–9 h, 16 h–19 h), colorées au-delà d’une minute avec les seuils des dérives (`driftClass`) ; sur mobile, les valeurs passent sous le nom.
-- **Carte par terminus** (`SlowSegmentsMap`, dans le bloc du terminus, au clic sur « Voir la carte » ou sur un tronçon, comme la [carte d’une course](#carte) : rien n’est demandé à OpenFreeMap avant) : tracé officiel de ce sens en gris, tronçons lents par-dessus, colorés par leur pire moyenne ; flèches dans le sens de circulation, étiquettes « Départ » et « Arrivée » aux bouts du trajet le plus courant (`lineMapEnds`). Les deux sens peuvent être ouverts côte à côte. Un tronçon choisi dans la liste ou sur la carte est entouré, cadré et nommé ; « Ligne entière » rétablit le cadrage. `/api/lines/slow-segments/map` : tronçons de `pattern_shapes` des motifs qui font au moins 5 % des courses mesurées vers ce terminus, plus tous ses tronçons lents (`lineMapSections`, `lib/slowSegmentsMap.ts`) ; en pointillés hors du tracé officiel.
-- Aucun tronçon retenu : « Aucun point noir marqué » ; aucun tronçon avec assez de passages (métro, lignes sans GPS) : « Pas assez de courses suivies par GPS pour le dire » ; erreur : pas d’encart.
-- La cause n’est pas donnée : circulation, travaux ou horaire trop serré ne se distinguent pas avec certitude.
 
 ### Statut : collecte et calcul
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lineMapEnds, lineMapSections, slowMapData, type LinePatternRow } from './slowSegmentsMap.ts';
+import { bestLabelCorner, labelBox, lineMapEnds, lineMapSections, slowMapData, type LinePatternRow } from './slowSegmentsMap.ts';
 import type { SlowSegment, SlowSegmentGroup } from '@/types';
 
 const segment = (from: number, to: number, onRoute = true) => ({
@@ -40,6 +40,20 @@ test('lineMapEnds : bouts du motif le plus fréquent au tracé valide', () => {
   assert.equal(end?.name, 'A3');
   assert.deepEqual(end?.coordinates, segment(2, 3).coordinates[1]);
   assert.deepEqual(lineMapEnds([]), { start: null, end: null });
+});
+
+test('bestLabelCorner : hors des boutons, dans la carte et à côté du tracé', () => {
+  const size = { width: 140, height: 22 };
+  const canvas = { width: 660, height: 380 };
+  const controls = { left: 610, top: 0, right: 660, bottom: 110 };
+  // Bout en haut à droite, près des boutons : vers la gauche.
+  assert.equal(bestLabelCorner({ x: 600, y: 60 }, size, canvas, [], [controls]), 'bottom-right');
+  // Bout en bas à gauche, tracé qui repart en dessous : au-dessus ; au-dessus : en dessous.
+  const below = [{ x: 60, y: 325 }, { x: 90, y: 330 }];
+  const above = [{ x: 60, y: 290 }, { x: 90, y: 285 }];
+  assert.equal(bestLabelCorner({ x: 30, y: 310 }, size, canvas, below, []), 'bottom-left');
+  assert.equal(bestLabelCorner({ x: 30, y: 310 }, size, canvas, above, []), 'top-left');
+  assert.deepEqual(labelBox({ x: 30, y: 310 }, size, 'top-left'), { left: 30, top: 317, right: 170, bottom: 339 });
 });
 
 test('slowMapData : couleur de la pire moyenne, pire tronçon au-dessus, tronçon sans tracé omis', () => {

@@ -6,6 +6,7 @@ import {
   isPublicHoliday,
   isSchoolHoliday,
   slowSegmentDates,
+  slowSegmentsHeadline,
   type SegmentRow,
 } from './slowSegments.ts';
 
@@ -74,6 +75,15 @@ test('groupSlowSegments : moyenne de pointe masquée sous 30 passages, 5 tronço
     ['Grange Blanche', 5], ['Montessuy Gutenberg', 1],
   ]);
   assert.equal(groups[0].segments[0].mean_sec, 227);
+});
+
+test('slowSegmentsHeadline : pire tronçon de tous les terminus, avec son moment', () => {
+  const headline = (...rows: SegmentRow[]) => slowSegmentsHeadline(groupSlowSegments(rows));
+  const morning = { ...base, direction_id: 'Montessuy Gutenberg', from_name: 'A', to_name: 'B', morning_sec: 300 };
+  assert.equal(headline(base), 'La Villette → Rouget de Lisle, +3,6 min de 16 h à 19 h');
+  assert.equal(headline(base, morning), 'A → B, +5,0 min de 7 h à 9 h');
+  assert.equal(headline({ ...base, evening_count: 0, evening_sec: null }), 'La Villette → Rouget de Lisle, +1,9 min sur la journée');
+  assert.equal(headline(), null);
 });
 
 test('formatLostTime', () => {

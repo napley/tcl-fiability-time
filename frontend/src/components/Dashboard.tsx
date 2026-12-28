@@ -458,6 +458,7 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
           {lineSummary.sentences.map((sentence) => <p key={sentence}>{sentence}</p>)}
         </div>
       )}
+      {filtersInitialized && selectedLine ? <SlowSegments key={selectedLine} lineId={selectedLine} /> : null}
       <div className={`toolbar${moreFiltersOpen ? ' is-more-open' : ''}`}>
         <button
           className="reset-filters-button"
@@ -753,7 +754,6 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
         compareLoading={loadingCompare}
         removedDays={removedDays}
       />}
-      {filtersInitialized && selectedLine ? <SlowSegments key={selectedLine} lineId={selectedLine} /> : null}
       {tripsPanel ? (
         <TripsPanel
           key={`${tripsPanel.lineId}:${tripsPanel.serviceDate}:${tripsPanel.hour}:${tripsPanel.tripId ?? ''}`}

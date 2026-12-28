@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 import { summaryPeriod } from '@/lib/lineSummary';
-import { EVENING_PEAK, formatLostTime, MORNING_PEAK } from '@/lib/slowSegments';
+import { EVENING_PEAK, formatLostTime, MORNING_PEAK, slowSegmentsHeadline } from '@/lib/slowSegments';
 import { sectionKey } from '@/lib/slowSegmentsMap';
 import { driftClass } from '@/lib/tripStops';
 import type { SlowSegmentGroup, SlowSegmentsResponse } from '@/types';
@@ -21,8 +21,7 @@ function periodText(data: SlowSegmentsResponse): string {
   if (!data.firstDate || !data.lastDate) return '';
   const period = summaryPeriod({ firstDate: data.firstDate, lastDate: data.lastDate });
   const holidays = data.schoolHolidayCount > 0 ? `, dont ${data.schoolHolidayCount} de vacances scolaires` : '';
-  return `Du lundi au vendredi, ${period} (${data.dayCount} journée${data.dayCount > 1 ? 's' : ''}${holidays}). `
-    + 'Les filtres ne s’appliquent pas ici.';
+  return `Du lundi au vendredi, ${period} (${data.dayCount} journée${data.dayCount > 1 ? 's' : ''}${holidays}).`;
 }
 
 function LostTime({ label, seconds }: { label: string; seconds: number | null }) {
@@ -100,44 +99,52 @@ function GroupCard({ lineId, group }: { lineId: string; group: SlowSegmentGroup 
   );
 }
 
-/** Encart « Où la ligne perd du temps » (doc/site.md) ; facultatif : rien ne s'affiche en cas d'erreur. */
+const TITLE = 'Où la ligne perd du temps';
+
+/**
+ * Encart « Où la ligne perd du temps » (doc/site.md), sous le résumé de la ligne et comme lui
+ * indépendant des filtres : une phrase, les tronçons à déplier. Facultatif : rien ne s'affiche
+ * en cas d'erreur ou sans assez de courses suivies par GPS.
+ */
 export default function SlowSegments({ lineId }: { lineId: string }) {
   const [data, setData] = useState<SlowSegmentsResponse | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
     fetch(`/api/lines/slow-segments?${new URLSearchParams({ line: lineId })}`, { signal: controller.signal })
       .then(async (response) => {
-        if (response.ok) setData(await response.json() as SlowSegmentsResponse);
+        if (!response.ok) throw new Error();
+        setData(await response.json() as SlowSegmentsResponse);
       })
       .catch(() => {
-        // Encart facultatif : la grille s'affiche sans lui.
+        if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
   }, [lineId]);
 
-  if (!data) return null;
+  if (failed || data?.evaluatedSegments === 0) return null;
+  // Place gardée pendant le chargement : les filtres et la grille ne descendent pas après coup.
+  if (!data) return <p className="slow-segments is-line"><strong>{TITLE}</strong> : calcul en cours…</p>;
+  const headline = slowSegmentsHeadline(data.groups);
+  if (!headline) {
+    return (
+      <p className="slow-segments is-line" title={periodText(data)}>
+        <strong>{TITLE}</strong> : aucun point noir marqué, jamais plus d’une minute en moyenne entre deux arrêts.
+      </p>
+    );
+  }
   return (
-    <section className="slow-segments" aria-labelledby="slow-segments-title">
-      <h2 id="slow-segments-title">Où la ligne {data.lineId} perd du temps</h2>
-      {data.evaluatedSegments === 0 ? (
-        <p>Pas assez de courses suivies par GPS pour le dire.</p>
-      ) : (
-        <>
-          <p className="slow-segments-period">{periodText(data)}</p>
-          {data.groups.length === 0 ? (
-            <p><strong>Aucun point noir marqué</strong> : entre deux arrêts, la ligne ne perd jamais plus d’une minute en moyenne.</p>
-          ) : (
-            <div className="slow-segments-groups">
-              {data.groups.map((group) => <GroupCard key={group.direction_id} lineId={lineId} group={group} />)}
-            </div>
-          )}
-          <p className="slow-segments-note">
-            Temps perdu en moyenne entre deux arrêts par rapport à l’horaire, mesuré par GPS ; en couleur
-            au-delà d’une minute. Cause inconnue : circulation, travaux ou horaire trop serré.
-          </p>
-        </>
-      )}
-    </section>
+    <details className="slow-segments">
+      <summary><strong>{TITLE}</strong> : surtout {headline}</summary>
+      <p className="slow-segments-period">{periodText(data)}</p>
+      <div className="slow-segments-groups">
+        {data.groups.map((group) => <GroupCard key={group.direction_id} lineId={lineId} group={group} />)}
+      </div>
+      <p className="slow-segments-note">
+        Temps perdu en moyenne entre deux arrêts par rapport à l’horaire, mesuré par GPS ; en couleur
+        au-delà d’une minute. Cause inconnue : circulation, travaux ou horaire trop serré.
+      </p>
+    </details>
   );
 }
