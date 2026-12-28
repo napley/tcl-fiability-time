@@ -13,22 +13,20 @@ setWorkerUrl(`/api/map-worker?v=${getVersion()}`);
 
 const PICK_RADIUS_PX = 12;
 const ROUTE_COLOR = '#475569';
-// À droite du sens de marche : deux sens lents dans la même rue restent visibles côte à côte.
-const SLOW_OFFSET = sizeByZoom(2, 4);
 
 interface SlowSegmentsMapProps {
   lineId: string;
-  groups: SlowSegmentGroup[];
+  group: SlowSegmentGroup;
   /** Tronçon choisi dans la liste ou sur la carte (`sectionKey`). */
   selected: string | null;
   onSelect: (key: string | null) => void;
 }
 
 /**
- * Carte de la ligne : tracé officiel en gris, tronçons lents en couleur par-dessus. Chargée au
- * clic (« Voir sur la carte ») : ni MapLibre ni le fond de carte ne sont demandés sans cela.
+ * Carte de la ligne vers un terminus : tracé officiel de ce sens en gris, tronçons lents en couleur par-dessus. Chargée au
+ * clic (« Voir la carte ») : ni MapLibre ni le fond de carte ne sont demandés sans cela.
  */
-export default function SlowSegmentsMap({ lineId, groups, selected, onSelect }: SlowSegmentsMapProps) {
+export default function SlowSegmentsMap({ lineId, group, selected, onSelect }: SlowSegmentsMapProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -46,15 +44,16 @@ export default function SlowSegmentsMap({ lineId, groups, selected, onSelect }: 
     fetch(`/api/lines/slow-segments/map?${new URLSearchParams({ line: lineId })}`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error();
-        setSections((await response.json() as LineMapResponse).sections);
+        const { directions } = await response.json() as LineMapResponse;
+        setSections(directions.find((item) => item.direction_id === group.direction_id)?.sections ?? []);
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailure('Impossible de charger le tracé de la ligne.');
       });
     return () => controller.abort();
-  }, [lineId]);
+  }, [lineId, group.direction_id]);
 
-  const data = useMemo(() => (sections ? slowMapData(sections, groups) : null), [sections, groups]);
+  const data = useMemo(() => (sections ? slowMapData(sections, group) : null), [sections, group]);
 
   /** Cadre le tronçon choisi, ou la ligne entière. */
   const frame = (map: MapLibreMap, key: string | null, duration: number) => {
@@ -110,16 +109,16 @@ export default function SlowSegmentsMap({ lineId, groups, selected, onSelect }: 
       });
       map.addLayer({
         id: 'line-slow-casing', type: 'line', source: 'line-slow', layout: round,
-        paint: { 'line-color': '#ffffff', 'line-width': sizeByZoom(8, 12), 'line-offset': SLOW_OFFSET },
+        paint: { 'line-color': '#ffffff', 'line-width': sizeByZoom(8, 12) },
       });
       map.addLayer({
         id: 'line-slow-selected', type: 'line', source: 'line-slow', layout: round,
         filter: ['==', ['get', 'key'], selectedRef.current ?? ''],
-        paint: { 'line-color': '#0f172a', 'line-width': sizeByZoom(9, 13), 'line-offset': SLOW_OFFSET },
+        paint: { 'line-color': '#0f172a', 'line-width': sizeByZoom(9, 13) },
       });
       map.addLayer({
         id: 'line-slow', type: 'line', source: 'line-slow', layout: round,
-        paint: { 'line-color': ['get', 'color'], 'line-width': sizeByZoom(5, 8), 'line-offset': SLOW_OFFSET },
+        paint: { 'line-color': ['get', 'color'], 'line-width': sizeByZoom(5, 8) },
       });
       map.addLayer({
         id: 'line-ends', type: 'circle', source: 'line-ends',
@@ -168,7 +167,7 @@ export default function SlowSegmentsMap({ lineId, groups, selected, onSelect }: 
   if (failure) return <p className="status-message">{failure}</p>;
   if (!data) return <p className="status-message" role="status">Chargement du tracé…</p>;
   if (!data.bounds) return <p className="status-message">Le tracé de cette ligne n’est pas encore calculé.</p>;
-  const segment = groups.flatMap((group) => group.segments).find((item) => sectionKey(item) === selected);
+  const segment = group.segments.find((item) => sectionKey(item) === selected);
   return (
     <div className="trip-map slow-segments-map">
       <div ref={frameRef} className="trip-map-frame">
@@ -176,7 +175,7 @@ export default function SlowSegmentsMap({ lineId, groups, selected, onSelect }: 
           ref={containerRef}
           className="trip-map-canvas"
           role="region"
-          aria-label="Carte de la ligne : la liste des tronçons donne les mêmes informations"
+          aria-label={`Carte vers ${group.direction_id} : la liste des tronçons donne les mêmes informations`}
         />
         <button
           type="button"

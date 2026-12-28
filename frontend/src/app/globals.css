@@ -3815,8 +3815,8 @@ button.slow-segments-name:hover,
 }
 
 .slow-segments-map-toggle {
-  margin: 10px 0 0;
-  padding: 6px 12px;
+  margin: 4px 0 10px;
+  padding: 5px 12px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   background: #fff;
@@ -3833,11 +3833,11 @@ button.slow-segments-name:focus-visible,
 }
 
 .slow-segments-map {
-  margin-top: 10px;
+  margin-bottom: 10px;
 }
 
 .slow-segments-map .trip-map-canvas {
-  height: 420px;
+  height: 380px;
 }
 
 /* Le tronçon choisi est nommé sur la carte, pas seulement en plein écran. */

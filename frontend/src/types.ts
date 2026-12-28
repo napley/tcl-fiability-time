@@ -282,5 +282,6 @@ export interface LineMapSection extends TripShapeSegment {
 
 export interface LineMapResponse {
   lineId: string;
-  sections: LineMapSection[];
+  /** Un tracé par terminus de l'encart (`SlowSegmentGroup`). */
+  directions: { direction_id: string; sections: LineMapSection[] }[];
 }

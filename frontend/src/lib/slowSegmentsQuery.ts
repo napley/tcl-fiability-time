@@ -104,20 +104,20 @@ async function loadSlowSegments(lineId: string): Promise<SlowSegmentsResponse> {
 export const cachedSlowSegments = cachedByLine(loadSlowSegments);
 
 /**
- * Tracé officiel de la ligne pour la carte : motifs (suites d'arrêts) des courses mesurées sur
+ * Tracé officiel de la ligne vers chaque terminus de l'encart : motifs (suites d'arrêts) des courses mesurées sur
  * la même période, avec leurs tronçons de `pattern_shapes` dans la version la plus récente en
  * vigueur, sinon la plus proche après (comme /api/trips/shape).
  */
 async function loadLineMap(lineId: string): Promise<LineMapResponse> {
   const [{ groups }, { lastDate, dates }] = await Promise.all([cachedSlowSegments(lineId), measuredPeriod()]);
-  const patterns = await pool.query<LinePatternRow>(
+  const patterns = await pool.query<LinePatternRow & { direction_id: string }>(
     `WITH motifs AS (
-       SELECT stop_ids, count(*)::int AS trip_count
+       SELECT direction_id, stop_ids, count(*)::int AS trip_count
        FROM trip_stop_delays
        WHERE line_id = $1 AND service_date = ANY($2::date[]) AND source = 'mesure'
-       GROUP BY stop_ids
+       GROUP BY direction_id, stop_ids
      )
-     SELECT motifs.stop_ids, motifs.trip_count, trace.gid, trace.segments
+     SELECT motifs.direction_id, motifs.stop_ids, motifs.trip_count, trace.gid, trace.segments
      FROM motifs
      CROSS JOIN LATERAL (
        SELECT gid, segments
@@ -129,7 +129,13 @@ async function loadLineMap(lineId: string): Promise<LineMapResponse> {
      ORDER BY motifs.trip_count DESC`,
     [lineId, dates, lastDate],
   );
-  return { lineId, sections: lineMapSections(patterns.rows, groups) };
+  return {
+    lineId,
+    directions: groups.map((group) => ({
+      direction_id: group.direction_id,
+      sections: lineMapSections(patterns.rows.filter((row) => row.direction_id === group.direction_id), group),
+    })),
+  };
 }
 
 export const cachedLineMap = cachedByLine(loadLineMap);

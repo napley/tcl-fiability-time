@@ -1,5 +1,5 @@
 /**
- * Carte des tronçons où une ligne perd du temps : tracé officiel et tronçons lents. Exécuté tel
+ * Carte des tronçons où une ligne perd du temps vers un terminus : tracé officiel et tronçons lents. Exécuté tel
  * quel par `node --test` : imports d'exécution relatifs avec leur extension.
  */
 import { worstMean } from './slowSegments.ts';
@@ -7,7 +7,7 @@ import { DRIFT_COLORS, toTripShape, type PatternShapeRow } from './tripShape.ts'
 import { driftClass } from './tripStops.ts';
 import type { LineMapSection, SlowSegment, SlowSegmentGroup } from '@/types';
 
-/** Motif d'une ligne (suite d'arrêts), nombre de courses et tronçons de `pattern_shapes`. */
+/** Motif vers un terminus (suite d'arrêts), nombre de courses et tronçons de `pattern_shapes`. */
 export interface LinePatternRow extends PatternShapeRow {
   stop_ids: string[];
   trip_count: number;
@@ -27,9 +27,9 @@ export function sectionKey({ from_stop_id, to_stop_id }: Section): string {
  * même d'un motif rare. Un tronçon commun prend le tracé du motif le plus fréquent (`patterns`
  * du plus fréquent au plus rare). Motif au tracé mal formé : ignoré.
  */
-export function lineMapSections(patterns: LinePatternRow[], groups: SlowSegmentGroup[]): LineMapSection[] {
+export function lineMapSections(patterns: LinePatternRow[], group: SlowSegmentGroup): LineMapSection[] {
   const total = patterns.reduce((sum, pattern) => sum + pattern.trip_count, 0);
-  const slow = new Set(groups.flatMap((group) => group.segments.map(sectionKey)));
+  const slow = new Set(group.segments.map(sectionKey));
   const sections = new Map<string, LineMapSection>();
   for (const pattern of patterns) {
     const common = pattern.trip_count >= total * LINE_MAP_MIN_PATTERN_SHARE;
@@ -65,14 +65,14 @@ export function sectionBounds(sections: LineMapSection[]): MapBounds | null {
  * Données de la carte : tous les tronçons (`route`), les tronçons lents colorés par leur pire
  * moyenne (`slow`), le pire dessiné en dernier, et leurs extrémités (`ends`).
  */
-export function slowMapData(sections: LineMapSection[], groups: SlowSegmentGroup[]) {
+export function slowMapData(sections: LineMapSection[], group: SlowSegmentGroup) {
   const byKey = new Map(sections.map((section) => [sectionKey(section), section]));
   const line = <T extends object>(section: LineMapSection, properties: T) => ({
     type: 'Feature' as const,
     geometry: { type: 'LineString' as const, coordinates: section.coordinates },
     properties: { dashed: !section.on_route, ...properties },
   });
-  const slow = groups.flatMap((group) => group.segments)
+  const slow = [...group.segments]
     .sort((a, b) => worstMean(a) - worstMean(b))
     .flatMap((segment) => {
       const section = byKey.get(sectionKey(segment));
