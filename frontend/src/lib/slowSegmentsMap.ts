@@ -2,10 +2,10 @@
  * Carte des tronçons où une ligne perd du temps vers un terminus : tracé officiel et tronçons lents. Exécuté tel
  * quel par `node --test` : imports d'exécution relatifs avec leur extension.
  */
-import { worstMean } from './slowSegments.ts';
+import { sectionTimes, worstMean, type SegmentRow } from './slowSegments.ts';
 import { DRIFT_COLORS, toTripShape, type PatternShapeRow } from './tripShape.ts';
 import { driftClass } from './tripStops.ts';
-import type { LineMapEnd, LineMapSection, SlowSegment, SlowSegmentGroup } from '@/types';
+import type { LineMapEnd, LineMapSection, SectionTimes, SlowSegment, SlowSegmentGroup } from '@/types';
 
 /** Motif vers un terminus (suite d'arrêts), nombre de courses et tronçons de `pattern_shapes`. */
 export interface LinePatternRow extends PatternShapeRow {
@@ -20,18 +20,20 @@ export const LINE_MAP_MIN_PATTERN_SHARE = 0.05;
 
 type Section = Pick<SlowSegment, 'from_stop_id' | 'to_stop_id'>;
 
+export type { Section };
+
 export function sectionKey({ from_stop_id, to_stop_id }: Section): string {
   return `${from_stop_id}|${to_stop_id}`;
 }
 
 /**
- * Tronçons à dessiner, une fois chacun : ceux des motifs courants et tous les tronçons lents,
- * même d'un motif rare. Un tronçon commun prend le tracé du motif le plus fréquent (`patterns`
+ * Tronçons à dessiner, une fois chacun : ceux des motifs courants et tous les tronçons de la liste
+ * (`listed`, clés `sectionKey`), même d'un motif rare. Un tronçon commun prend le tracé du motif le plus fréquent (`patterns`
  * du plus fréquent au plus rare). Motif au tracé mal formé : ignoré.
  */
-export function lineMapSections(patterns: LinePatternRow[], group: SlowSegmentGroup): LineMapSection[] {
+export function lineMapSections(patterns: LinePatternRow[], listed: Set<string>, rows: SegmentRow[] = []): LineMapSection[] {
   const total = patterns.reduce((sum, pattern) => sum + pattern.trip_count, 0);
-  const slow = new Set(group.segments.map(sectionKey));
+  const times = new Map(rows.map((row) => [sectionKey(row), sectionTimes(row)]));
   const sections = new Map<string, LineMapSection>();
   for (const pattern of patterns) {
     const common = pattern.trip_count >= total * LINE_MAP_MIN_PATTERN_SHARE;
@@ -43,7 +45,9 @@ export function lineMapSections(patterns: LinePatternRow[], group: SlowSegmentGr
         on_route: segment.on_route,
       };
       const key = sectionKey(section);
-      if (!sections.has(key) && (common || slow.has(key))) sections.set(key, section);
+      if (!sections.has(key) && (common || listed.has(key))) {
+        sections.set(key, { ...section, times: times.get(key) ?? null });
+      };
     });
   }
   return [...sections.values()];
@@ -94,7 +98,7 @@ export function slowMapData(sections: LineMapSection[], group: SlowSegmentGroup)
       return section ? [{ section, color: DRIFT_COLORS[driftClass(worstMean(segment))] }] : [];
     });
   return {
-    route: { type: 'FeatureCollection' as const, features: sections.map((section) => line(section, {})) },
+    route: { type: 'FeatureCollection' as const, features: sections.map((section) => line(section, { key: sectionKey(section) })) },
     slow: {
       type: 'FeatureCollection' as const,
       features: slow.map(({ section, color }) => line(section, { key: sectionKey(section), color })),
@@ -148,4 +152,55 @@ export function bestLabelCorner(
     return (outside > 0 ? 1e6 + outside : 0) + blocked * 1e5 + covered;
   };
   return CORNERS.reduce((best, corner) => (cost(corner) < cost(best) ? corner : best));
+}
+
+export type SpeedMoment = 'calm' | 'morning' | 'evening';
+export const NO_SPEED_COLOR = '#cbd5e1';
+/** Classes de vitesse réelle, arrêts compris (km/h, borne supérieure exclue). */
+export const SPEED_CLASSES = [
+  { below: 6, color: '#b91c1c', label: '< 6 km/h' },
+  { below: 10, color: '#f97316', label: '6 à 10' },
+  { below: 15, color: '#eab308', label: '10 à 15' },
+  { below: 25, color: '#22c55e', label: '15 à 25' },
+  { below: Infinity, color: '#0284c7', label: '≥ 25' },
+] as const;
+
+/** Longueur d'un tracé en mètres (approximation plane, exacte à cette échelle). */
+export function lineLength(line: Coordinate[]): number {
+  return line.slice(1).reduce((sum, [lon, lat], index) => {
+    const [fromLon, fromLat] = line[index];
+    return sum + 111_195 * Math.hypot(lat - fromLat, (lon - fromLon) * Math.cos((lat * Math.PI) / 180));
+  }, 0);
+}
+
+/** Vitesse réelle d'un tronçon le long du tracé, en km/h ; null sans temps mesuré. */
+export function sectionSpeed(section: LineMapSection, moment: SpeedMoment): number | null {
+  const times: SectionTimes | null = section.times;
+  const seconds = times?.[`${moment}_sec`] ?? null;
+  return seconds === null || seconds <= 0 ? null : (lineLength(section.coordinates) / seconds) * 3.6;
+}
+
+export function speedColor(speed: number | null): string {
+  return speed === null ? NO_SPEED_COLOR : SPEED_CLASSES.find(({ below }) => speed < below)?.color ?? NO_SPEED_COLOR;
+}
+
+/** Données de la carte des vitesses : chaque tronçon porte sa couleur aux trois moments ; `slow` : ceux de la liste. */
+export function speedMapData(sections: LineMapSection[], listed: Set<string>) {
+  const features = sections.map((section) => ({
+    type: 'Feature' as const,
+    geometry: { type: 'LineString' as const, coordinates: section.coordinates },
+    properties: {
+      key: sectionKey(section),
+      dashed: !section.on_route,
+      calm: speedColor(sectionSpeed(section, 'calm')),
+      morning: speedColor(sectionSpeed(section, 'morning')),
+      evening: speedColor(sectionSpeed(section, 'evening')),
+    },
+  }));
+  return {
+    route: { type: 'FeatureCollection' as const, features },
+    slow: { type: 'FeatureCollection' as const, features: features.filter(({ properties }) => listed.has(properties.key)) },
+    bounds: sectionBounds(sections),
+    approximate: sections.some((section) => !section.on_route),
+  };
 }

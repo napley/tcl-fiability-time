@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bestLabelCorner, labelBox, lineMapEnds, lineMapSections, slowMapData, type LinePatternRow } from './slowSegmentsMap.ts';
+import {
+  bestLabelCorner,
+  labelBox,
+  lineLength,
+  lineMapEnds,
+  lineMapSections,
+  sectionKey,
+  sectionSpeed,
+  slowMapData,
+  speedColor,
+  speedMapData,
+  type LinePatternRow,
+} from './slowSegmentsMap.ts';
 import type { SlowSegment, SlowSegmentGroup } from '@/types';
 
 const segment = (from: number, to: number, onRoute = true) => ({
@@ -19,17 +31,18 @@ const slow = (from: number, to: number, evening: number): SlowSegment => ({
   trip_count: 100, mean_sec: 50, morning_sec: null, evening_sec: evening,
 });
 const group: SlowSegmentGroup = { direction_id: 'Cuire', segments: [slow(2, 3, 250), slow(7, 8, 90)] };
+const listed = new Set(group.segments.map(sectionKey));
 const keys = (sections: { from_stop_id: string; to_stop_id: string }[]) => (
   sections.map((section) => `${section.from_stop_id}-${section.to_stop_id}`));
 
 test('lineMapSections : motifs courants, plus les tronçons lents des motifs rares', () => {
-  const sections = lineMapSections([pattern([1, 2, 3], 97), pattern([2, 3, 4], 60), pattern([6, 7, 8, 9], 2)], group);
+  const sections = lineMapSections([pattern([1, 2, 3], 97), pattern([2, 3, 4], 60), pattern([6, 7, 8, 9], 2)], listed);
   assert.deepEqual(keys(sections), ['1-2', '2-3', '3-4', '7-8']);
 });
 
 test('lineMapSections : tracé en nombre différent des arrêts, motif ignoré', () => {
   const broken = { ...pattern([1, 2, 3], 97), segments: [segment(1, 2)] };
-  assert.deepEqual(lineMapSections([broken], group), []);
+  assert.deepEqual(lineMapSections([broken], listed), []);
 });
 
 test('lineMapEnds : bouts du motif le plus fréquent au tracé valide', () => {
@@ -57,7 +70,7 @@ test('bestLabelCorner : hors des boutons, dans la carte et à côté du tracé',
 });
 
 test('slowMapData : couleur de la pire moyenne, pire tronçon au-dessus, tronçon sans tracé omis', () => {
-  const sections = lineMapSections([pattern([1, 2, 3], 97), pattern([7, 8], 50)], group);
+  const sections = lineMapSections([pattern([1, 2, 3], 97), pattern([7, 8], 50)], listed);
   const data = slowMapData(sections, { ...group, segments: [...group.segments, slow(20, 21, 400)] });
   assert.equal(data.route.features.length, 3);
   assert.deepEqual(data.slow.features.map(({ properties }) => [properties.key, properties.color]), [
@@ -67,4 +80,24 @@ test('slowMapData : couleur de la pire moyenne, pire tronçon au-dessus, tronço
   assert.equal(data.approximate, false);
   assert.ok(data.bounds && data.bounds[0][0] < data.bounds[1][0]);
   assert.equal(slowMapData([], group).bounds, null);
+});
+
+test('carte des vitesses : distance du tracé, couleur par moment, gris sans mesure', () => {
+  // 0,01° de latitude : 1 112 m.
+  const line: [number, number][] = [[4.8, 45.7], [4.8, 45.71]];
+  assert.equal(Math.round(lineLength(line)), 1112);
+  const times = { from_name: 'A', to_name: 'B', calm_sec: 200, morning_sec: null, evening_sec: 800 };
+  const sections = [
+    { from_stop_id: '2', to_stop_id: '3', coordinates: line, on_route: true, times },
+    { from_stop_id: '3', to_stop_id: '4', coordinates: line, on_route: false, times: null },
+  ];
+  assert.equal(Math.round(sectionSpeed(sections[0], 'calm') ?? 0), 20);
+  assert.equal(sectionSpeed(sections[0], 'morning'), null);
+  const data = speedMapData(sections, listed);
+  assert.deepEqual(data.route.features[0].properties, {
+    key: '2|3', dashed: false, calm: '#22c55e', morning: '#cbd5e1', evening: '#b91c1c',
+  });
+  assert.deepEqual(data.slow.features.map(({ properties }) => properties.key), ['2|3']);
+  assert.equal(data.approximate, true);
+  assert.deepEqual([5.9, 6, 24.9, 80].map(speedColor), ['#b91c1c', '#f97316', '#22c55e', '#0284c7']);
 });

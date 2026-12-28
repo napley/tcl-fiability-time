@@ -261,6 +261,27 @@ export interface SlowSegmentGroup {
   segments: SlowSegment[];
 }
 
+/** Temps de parcours réels d'un tronçon (médianes, secondes), nuls sans assez de passages. */
+export interface SectionTimes {
+  from_name: string;
+  to_name: string;
+  calm_sec: number | null;
+  morning_sec: number | null;
+  evening_sec: number | null;
+}
+
+/** Tronçon ralenti aux heures de pointe par rapport aux heures calmes. */
+export interface SlowdownSegment extends SectionTimes {
+  from_stop_id: string;
+  to_stop_id: string;
+  calm_sec: number;
+}
+
+export interface SlowdownGroup {
+  direction_id: string;
+  segments: SlowdownSegment[];
+}
+
 /** Réponse de `/api/lines/slow-segments`. */
 export interface SlowSegmentsResponse {
   lineId: string;
@@ -271,13 +292,20 @@ export interface SlowSegmentsResponse {
   schoolHolidayCount: number;
   /** Tronçons avec assez de passages pour une moyenne ; 0 : on ne peut rien conclure. */
   evaluatedSegments: number;
+  /** Retard sur l'horaire : tronçons où la ligne perd plus d'une minute. */
   groups: SlowSegmentGroup[];
+  /** Ralentissements : tronçons nettement plus longs qu'aux heures calmes. */
+  slowdowns: SlowdownGroup[];
+  /** Horaires ronds à la minute (bus) : un petit écart peut venir de l'arrondi. */
+  roundedSchedule: boolean;
 }
 
 /** Tronçon du tracé officiel d'une ligne, d'un arrêt au suivant (`/api/lines/slow-segments/map`). */
 export interface LineMapSection extends TripShapeSegment {
   from_stop_id: string;
   to_stop_id: string;
+  /** Null sans assez de passages mesurés sur ce tronçon. */
+  times: SectionTimes | null;
 }
 
 /** Premier ou dernier arrêt du trajet le plus courant vers un terminus. */

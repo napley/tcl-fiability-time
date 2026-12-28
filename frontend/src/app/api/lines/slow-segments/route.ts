@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { cachedSlowSegments } from '@/lib/slowSegmentsQuery';
+import { loadSlowSegments } from '@/lib/slowSegmentsQuery';
 import { lineParam } from '@/lib/seo';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +12,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Paramètre line invalide.' }, { status: 400 });
   }
   try {
-    return NextResponse.json(await cachedSlowSegments(lineId));
+    return NextResponse.json(await loadSlowSegments(lineId));
   } catch (error) {
     console.error('Failed to load slow segments:', error);
     return NextResponse.json({ error: 'Impossible de charger les tronçons de la ligne.' }, { status: 500 });

@@ -3737,6 +3737,10 @@ h1 {
   font-size: 0.8rem;
 }
 
+.slow-segments .trip-view-tabs {
+  margin: 0 0 6px;
+}
+
 .slow-segments-groups {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
@@ -3786,7 +3790,7 @@ li.slow-segments-row {
 
 .slow-segments-values {
   display: grid;
-  flex: 1 0 234px;
+  flex: 1 0 246px;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   text-align: center;
@@ -3887,6 +3891,7 @@ button.slow-segments-name:focus-visible,
 .slow-segments-legend .is-route { height: 3px; background: #475569; }
 .slow-segments-legend .is-slow { background: #f97316; }
 .slow-segments-legend .is-bad { background: #ef4444; }
+.slow-segments-legend .is-outlined { height: 7px; border: 2px solid #0f172a; }
 
 @media (max-width: 640px) {
   .slow-segments-map .trip-map-canvas {

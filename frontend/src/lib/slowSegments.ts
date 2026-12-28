@@ -5,7 +5,7 @@
  */
 import { DRIFT_STEADY_MAX_SEC } from './delays.ts';
 import { addDays } from './period.ts';
-import type { SlowSegment, SlowSegmentGroup } from '@/types';
+import type { SectionTimes, SlowdownGroup, SlowdownSegment, SlowSegment, SlowSegmentGroup } from '@/types';
 
 /** Quatre semaines entières : un incident isolé pèse peu, un changement d'horaires s'efface en un mois. */
 export const SLOW_SEGMENTS_DAYS = 28;
@@ -19,6 +19,17 @@ export const SLOW_SEGMENTS_MAX_DRIFT_SEC = 900;
 /** Heures de pointe : heure prévue à l'arrêt de départ du tronçon, de `from` inclus à `to` exclu. */
 export const MORNING_PEAK = { from: 7, to: 9 } as const;
 export const EVENING_PEAK = { from: 16, to: 19 } as const;
+/** Heures calmes, référence des ralentissements : avant `before` et à partir de `from`. */
+export const CALM_HOURS = { before: 7, from: 20 } as const;
+/** Les heures calmes ont moins de courses : référence admise avec moins de passages. */
+export const CALM_MIN_TRIPS = 20;
+/** Ralentissement : au moins 45 s et 30 % de plus qu'aux heures calmes (mesure du 28/12/2026). */
+export const SLOWDOWN_MIN_SEC = 45;
+export const SLOWDOWN_MIN_SHARE = 0.3;
+/** Au-delà de 3 minutes de plus : ralentissement fort (rouge), comme un point noir. */
+const SLOWDOWN_BAD_SEC = 180;
+/** Part d'horaires ronds à la minute à partir de laquelle la ligne est dite arrondie. */
+const ROUNDED_MIN_SHARE = 0.9;
 
 /**
  * Vacances scolaires de la zone A (Lyon), du premier au dernier jour sans cours ; à compléter
@@ -78,6 +89,13 @@ export interface SegmentRow {
   morning_sec: number | null;
   evening_count: number;
   evening_sec: number | null;
+  /** Passages dont l'horaire prévu est rond à la minute. */
+  rounded_count: number;
+  /** Temps de parcours réels médians, arrêt compris. */
+  calm_count: number;
+  calm_run_sec: number | null;
+  morning_run_sec: number | null;
+  evening_run_sec: number | null;
 }
 
 /** Pire moyenne du tronçon : journée entière ou une des heures de pointe. */
@@ -106,14 +124,90 @@ export function groupSlowSegments(rows: SegmentRow[]): SlowSegmentGroup[] {
     if (worstMean(segment) <= DRIFT_STEADY_MAX_SEC) continue;
     groups.set(row.direction_id, [...(groups.get(row.direction_id) ?? []), segment]);
   }
+  return worstFirst(groups, worstMean);
+}
+
+/** Groupes par terminus dans l'ordre alphabétique, leurs pires tronçons d'abord. */
+function worstFirst<T>(groups: Map<string, T[]>, score: (segment: T) => number) {
   return [...groups]
     .sort(([a], [b]) => a.localeCompare(b, 'fr', { numeric: true }))
     .map(([direction_id, segments]) => ({
       direction_id,
-      segments: segments
-        .sort((a, b) => worstMean(b) - worstMean(a))
-        .slice(0, SLOW_SEGMENTS_PER_DIRECTION),
+      segments: segments.sort((a, b) => score(b) - score(a)).slice(0, SLOW_SEGMENTS_PER_DIRECTION),
     }));
+}
+
+/** Temps de parcours d'un tronçon, chacun nul sans assez de passages. */
+export function sectionTimes(row: SegmentRow): SectionTimes {
+  return {
+    from_name: row.from_name,
+    to_name: row.to_name,
+    calm_sec: row.calm_count >= CALM_MIN_TRIPS ? row.calm_run_sec : null,
+    morning_sec: row.morning_count >= SLOW_SEGMENTS_MIN_TRIPS ? row.morning_run_sec : null,
+    evening_sec: row.evening_count >= SLOW_SEGMENTS_MIN_TRIPS ? row.evening_run_sec : null,
+  };
+}
+
+export type SlowdownLevel = 'is-steady' | 'is-slow' | 'is-bad' | 'is-unknown';
+
+/** Temps de pointe comparé aux heures calmes : stable, ralenti, fortement ralenti. */
+export function slowdownLevel(calmSec: number, seconds: number | null): SlowdownLevel {
+  if (seconds === null) return 'is-unknown';
+  const extra = seconds - calmSec;
+  if (extra < SLOWDOWN_MIN_SEC || extra < calmSec * SLOWDOWN_MIN_SHARE) return 'is-steady';
+  return extra > SLOWDOWN_BAD_SEC ? 'is-bad' : 'is-slow';
+}
+
+const isSlowdown = (level: SlowdownLevel) => level === 'is-slow' || level === 'is-bad';
+
+/** Temps en plus au pire moment de pointe. */
+function extraTime(segment: SlowdownSegment): number {
+  return Math.max(segment.morning_sec ?? -Infinity, segment.evening_sec ?? -Infinity) - segment.calm_sec;
+}
+
+/** Ralentissements par terminus, les plus longs d'abord. */
+export function groupSlowdowns(rows: SegmentRow[]): SlowdownGroup[] {
+  const groups = new Map<string, SlowdownSegment[]>();
+  for (const row of rows) {
+    const times = sectionTimes(row);
+    const calm = times.calm_sec;
+    if (calm === null || calm <= 0) continue;
+    if (![times.morning_sec, times.evening_sec].some((seconds) => isSlowdown(slowdownLevel(calm, seconds)))) continue;
+    const segment = { ...times, calm_sec: calm, from_stop_id: row.from_stop_id, to_stop_id: row.to_stop_id };
+    groups.set(row.direction_id, [...(groups.get(row.direction_id) ?? []), segment]);
+  }
+  return worstFirst(groups, extraTime);
+}
+
+/** Horaires de la ligne ronds à la minute (bus), et non à la seconde (tram). */
+export function hasRoundedSchedule(rows: SegmentRow[]): boolean {
+  const total = rows.reduce((sum, row) => sum + row.trip_count, 0);
+  return total > 0 && rows.reduce((sum, row) => sum + row.rounded_count, 0) >= total * ROUNDED_MIN_SHARE;
+}
+
+const peakHours = (peak: { from: number; to: number }) => `de ${peak.from} h à ${peak.to} h`;
+
+/** Temps de parcours à 10 s près : « 2 min 20 », « 7 min », « 50 s » ; « — » sans mesure. */
+export function formatRunTime(seconds: number | null): string {
+  if (seconds === null) return '—';
+  const rounded = Math.round(seconds / 10) * 10;
+  if (rounded < 60) return `${rounded} s`;
+  const rest = rounded % 60;
+  return `${Math.floor(rounded / 60)} min${rest ? ` ${rest}` : ''}`;
+}
+
+/**
+ * Pire ralentissement de la ligne : « La Villette → Rouget de Lisle, 7 min 30 de 16 h à 19 h au
+ * lieu de 2 min 20 ». Null sans ralentissement.
+ */
+export function slowdownsHeadline(groups: SlowdownGroup[]): string | null {
+  const segments = groups.flatMap((group) => group.segments);
+  if (segments.length === 0) return null;
+  const worst = segments.reduce((a, b) => (extraTime(b) > extraTime(a) ? b : a));
+  const evening = (worst.evening_sec ?? -Infinity) >= (worst.morning_sec ?? -Infinity);
+  return `${worst.from_name} → ${worst.to_name}, `
+    + `${formatRunTime(evening ? worst.evening_sec : worst.morning_sec)} ${peakHours(evening ? EVENING_PEAK : MORNING_PEAK)} `
+    + `au lieu de ${formatRunTime(worst.calm_sec)}`;
 }
 
 /**
@@ -125,10 +219,9 @@ export function slowSegmentsHeadline(groups: SlowSegmentGroup[]): string | null 
   if (segments.length === 0) return null;
   const worst = segments.reduce((a, b) => (worstMean(b) > worstMean(a) ? b : a));
   const seconds = worstMean(worst);
-  const hours = (peak: { from: number; to: number }) => `de ${peak.from} h à ${peak.to} h`;
   let moment = 'sur la journée';
-  if (seconds === worst.evening_sec) moment = hours(EVENING_PEAK);
-  else if (seconds === worst.morning_sec) moment = hours(MORNING_PEAK);
+  if (seconds === worst.evening_sec) moment = peakHours(EVENING_PEAK);
+  else if (seconds === worst.morning_sec) moment = peakHours(MORNING_PEAK);
   return `${worst.from_name} → ${worst.to_name}, ${formatLostTime(seconds)} ${moment}`;
 }
 

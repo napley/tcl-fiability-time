@@ -2,11 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   formatLostTime,
+  formatRunTime,
+  groupSlowdowns,
   groupSlowSegments,
+  hasRoundedSchedule,
   isPublicHoliday,
   isSchoolHoliday,
   slowSegmentDates,
   slowSegmentsHeadline,
+  slowdownsHeadline,
   type SegmentRow,
 } from './slowSegments.ts';
 
@@ -22,6 +26,11 @@ const base: SegmentRow = {
   morning_sec: 90,
   evening_count: 200,
   evening_sec: 217,
+  rounded_count: 1033,
+  calm_count: 229,
+  calm_run_sec: 138,
+  morning_run_sec: 214,
+  evening_run_sec: 450,
 };
 
 test('slowSegmentDates : du lundi au vendredi, sans Noël ni journée d’avant le 09/12/2026', () => {
@@ -84,6 +93,32 @@ test('slowSegmentsHeadline : pire tronçon de tous les terminus, avec son moment
   assert.equal(headline(base, morning), 'A → B, +5,0 min de 7 h à 9 h');
   assert.equal(headline({ ...base, evening_count: 0, evening_sec: null }), 'La Villette → Rouget de Lisle, +1,9 min sur la journée');
   assert.equal(headline(), null);
+});
+
+test('groupSlowdowns : au moins 45 s et 30 % de plus qu’aux heures calmes', () => {
+  const rows: SegmentRow[] = [
+    { ...base, from_name: 'assez long, trop peu en part', calm_run_sec: 200, morning_run_sec: 200, evening_run_sec: 250 },
+    { ...base, from_name: 'forte part, trop court', calm_run_sec: 58, morning_run_sec: 59, evening_run_sec: 93 },
+    { ...base, from_name: 'Tissot', calm_run_sec: 100, morning_run_sec: 164, evening_run_sec: 156 },
+    { ...base, from_name: 'heures calmes trop rares', calm_count: 19 },
+    { ...base, from_name: 'soir trop rare', evening_count: 29, morning_run_sec: 140 },
+    base,
+  ];
+  const [group] = groupSlowdowns(rows);
+  assert.deepEqual(group.segments.map((segment) => segment.from_name), ['La Villette', 'Tissot']);
+  assert.equal(slowdownsHeadline([group]), 'La Villette → Rouget de Lisle, 7 min 30 de 16 h à 19 h au lieu de 2 min 20');
+  assert.equal(slowdownsHeadline(groupSlowdowns([rows[2]])), 'Tissot → Rouget de Lisle, 2 min 40 de 7 h à 9 h au lieu de 1 min 40');
+  assert.equal(slowdownsHeadline([]), null);
+});
+
+test('hasRoundedSchedule : bus à la minute, tram à la seconde', () => {
+  assert.equal(hasRoundedSchedule([base]), true);
+  assert.equal(hasRoundedSchedule([{ ...base, rounded_count: 31 }]), false);
+  assert.equal(hasRoundedSchedule([]), false);
+});
+
+test('formatRunTime', () => {
+  assert.deepEqual([450, 138, 118, 52, null].map(formatRunTime), ['7 min 30', '2 min 20', '2 min', '50 s', '—']);
 });
 
 test('formatLostTime', () => {
