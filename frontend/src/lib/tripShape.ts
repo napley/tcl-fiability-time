@@ -79,11 +79,69 @@ export function replacesApproximateOnly(detour: TripDetour, shape: TripShapeResp
   return shape.segments.slice(detour.from, detour.to).every((segment) => !segment.on_route);
 }
 
-/** Écarts à montrer (`real`) et traces GPS qui remplacent des lignes droites (`gpsRoute`). */
+/**
+ * Hors du tracé officiel au-delà de cette distance (`SEARCH_RADIUS_M`, scripts/shape_matching.py).
+ * Sert aussi à dire qu'une trace passe par un arrêt : entre deux positions (30 s), le trait
+ * droit coupe les virages et peut passer à 100 m d'un arrêt desservi.
+ */
+const OFF_ROUTE_M = 150;
+
+/** Position du point le plus proche sur une ligne : distance en mètres et rang du segment. */
+function nearestOnLine([lon, lat]: Coordinate, line: Coordinate[]): { distance: number; leg: number } {
+  const metersPerLat = 111_195;
+  const metersPerLon = metersPerLat * Math.cos((lat * Math.PI) / 180);
+  let best = { distance: Infinity, leg: 0 };
+  for (let leg = 0; leg + 1 < line.length; leg += 1) {
+    const ax = (line[leg][0] - lon) * metersPerLon;
+    const ay = (line[leg][1] - lat) * metersPerLat;
+    const dx = (line[leg + 1][0] - line[leg][0]) * metersPerLon;
+    const dy = (line[leg + 1][1] - line[leg][1]) * metersPerLat;
+    const squared = dx * dx + dy * dy;
+    const ratio = squared === 0 ? 0 : Math.min(1, Math.max(0, -(ax * dx + ay * dy) / squared));
+    const distance = Math.hypot(ax + ratio * dx, ay + ratio * dy);
+    if (distance < best.distance) best = { distance, leg };
+  }
+  return best;
+}
+
+/**
+ * Écart sans les tronçons de bout que le véhicule a suivis. Le calcul prolonge l'écart jusqu'à
+ * l'arrêt qui suit le premier relevé revenu sur le tracé : ce relevé peut être juste après un
+ * arrêt desservi, et le tronçon suivant, suivi normalement, passerait pour quitté. Un tronçon
+ * de bout du tracé officiel est retiré si la trace passe par son arrêt côté écart et n'a aucune
+ * position hors du tracé au-delà.
+ */
+export function trimDetour(detour: TripDetour, shape: TripShapeResponse): TripDetour {
+  if (detour.to > shape.segments.length) return detour;
+  const official = shape.segments.filter((segment) => segment.on_route);
+  const off = detour.points.map((point) => (
+    official.every((segment) => nearestOnLine(point, segment.coordinates).distance > OFF_ROUTE_M)));
+  const firstOff = off.indexOf(true);
+  const lastOff = off.lastIndexOf(true);
+  if (firstOff === -1) return detour;
+  let { from, to } = detour;
+  while (to - from > 1 && shape.segments[to - 1].on_route) {
+    const { distance, leg } = nearestOnLine(shape.segments[to - 1].coordinates[0], detour.points);
+    if (distance > OFF_ROUTE_M || leg < lastOff) break;
+    to -= 1;
+  }
+  while (to - from > 1 && shape.segments[from].on_route) {
+    const { distance, leg } = nearestOnLine(shape.segments[from].coordinates.at(-1)!, detour.points);
+    if (distance > OFF_ROUTE_M || leg >= firstOff) break;
+    from += 1;
+  }
+  return { ...detour, from, to };
+}
+
+/**
+ * Écarts à montrer (`real`) et traces GPS qui remplacent des lignes droites (`gpsRoute`),
+ * réduits aux tronçons réellement quittés (`trimDetour`).
+ */
 export function splitDetours(detours: TripDetour[], shape: TripShapeResponse) {
+  const trimmed = detours.map((detour) => trimDetour(detour, shape));
   return {
-    real: detours.filter((detour) => !replacesApproximateOnly(detour, shape)),
-    gpsRoute: detours.filter((detour) => replacesApproximateOnly(detour, shape)),
+    real: trimmed.filter((detour) => !replacesApproximateOnly(detour, shape)),
+    gpsRoute: trimmed.filter((detour) => replacesApproximateOnly(detour, shape)),
   };
 }
 

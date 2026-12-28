@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DETOUR_COLOR, DRIFT_COLORS, splitDetours, straightShape, toTripShape, tripMapData } from './tripShape.ts';
+import { DETOUR_COLOR, DRIFT_COLORS, splitDetours, straightShape, toTripShape, trimDetour, tripMapData } from './tripShape.ts';
 
 // Ligne de `pattern_shapes` au format réel (scripts/pattern_shapes.py) : JSONB décodé par pg.
 const segments = [
@@ -150,4 +150,65 @@ test('écart sur un tronçon suivi et une ligne droite : écart montré', () => 
   assert.deepEqual(splitDetours([detour], shape), { real: [detour], gpsRoute: [] });
   // Rangs au-delà du tracé (tracé absent) : montré tel quel.
   assert.deepEqual(splitDetours([detour], { route: null, segments: [] }), { real: [detour], gpsRoute: [] });
+});
+
+// C25 du 27/12/2026 à Saint-Priest : le tracé officiel ne passe pas par Louis Braille ni par
+// St Priest Ménival ; la première position revenue sur le tracé est 10 m après Centre Sportif.
+const saintPriest = {
+  route: 'wfs' as const,
+  segments: [
+    { coordinates: [[4.94114, 45.694115], [4.946405, 45.694292]] as [number, number][], on_route: true },
+    { coordinates: [[4.946405, 45.694292], [4.949795, 45.695953]] as [number, number][], on_route: false },
+    { coordinates: [[4.949795, 45.695953], [4.953224, 45.695679]] as [number, number][], on_route: false },
+    { coordinates: [[4.953224, 45.695679], [4.957267, 45.694875]] as [number, number][], on_route: false },
+    { coordinates: [[4.957267, 45.694875], [4.957485, 45.693017]] as [number, number][], on_route: true },
+  ],
+};
+const saintPriestDetour = {
+  from: 1,
+  to: 5,
+  points: [[4.947134, 45.69483], [4.949679, 45.69595], [4.950383, 45.6959], [4.952942, 45.69569],
+    [4.953275, 45.69567], [4.957266, 45.69478]] as [number, number][],
+};
+
+test('tronçon suivi après un arrêt desservi : pas un écart (C25)', () => {
+  assert.deepEqual(trimDetour(saintPriestDetour, saintPriest), { ...saintPriestDetour, to: 4 });
+  const { real, gpsRoute } = splitDetours([saintPriestDetour], saintPriest);
+  assert.equal(real.length, 0);
+  assert.equal(gpsRoute.length, 1);
+});
+
+test('virage coupé entre deux positions : arrêt desservi à 100 m du trait (C25)', () => {
+  const official = {
+    route: 'wfs' as const,
+    segments: [
+      { coordinates: [[4.957473, 45.693124], [4.957235, 45.695118]] as [number, number][], on_route: true },
+      { coordinates: [[4.957235, 45.695118], [4.952931, 45.695731]] as [number, number][], on_route: false },
+    ],
+  };
+  const detour = { from: 0, to: 2, points: [[4.957483, 45.6934], [4.955108, 45.69558], [4.952803, 45.69574]] as [number, number][] };
+  assert.equal(splitDetours([detour], official).real.length, 0);
+});
+
+test('même course en sens inverse : premier tronçon suivi retiré', () => {
+  const reversed = {
+    route: 'wfs' as const,
+    segments: saintPriest.segments.map((segment) => ({ ...segment, coordinates: [...segment.coordinates].reverse() })).reverse(),
+  };
+  const detour = { from: 0, to: 4, points: [...saintPriestDetour.points].reverse() };
+  assert.deepEqual(trimDetour(detour, reversed), { ...detour, from: 1 });
+});
+
+test('vrai écart entre deux arrêts desservis : gardé, même revenu après le second', () => {
+  const official = {
+    route: 'wfs' as const,
+    segments: [[4.83, 4.84], [4.84, 4.85], [4.85, 4.86]].map(([from, to]) => (
+      { coordinates: [[from, 45.76], [to, 45.76]] as [number, number][], on_route: true })),
+  };
+  // Quitte le tracé après l'arrêt 0 (300 m au nord), revient à l'arrêt 1, relevé suivant 80 m après.
+  const detour = { from: 0, to: 2, points: [[4.831, 45.76], [4.833, 45.763], [4.8395, 45.763], [4.84, 45.7602], [4.841, 45.76]] as [number, number][] };
+  assert.deepEqual(splitDetours([detour], official).real, [{ ...detour, to: 1 }]);
+  // Arrêt 1 non desservi : les deux tronçons restent quittés.
+  const skipped = { from: 0, to: 2, points: [[4.831, 45.76], [4.833, 45.763], [4.847, 45.763], [4.849, 45.76]] as [number, number][] };
+  assert.deepEqual(splitDetours([skipped], official).real, [skipped]);
 });

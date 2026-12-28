@@ -7,6 +7,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 ### Site
 
 - **Carte des longues lignes** : traits et pastilles plus fins quand la course est vue en entier, terminus et arrêts en retard mis en avant ; carte agrandissable en plein écran, bouton « Course entière », et zoom sur l’arrêt choisi d’un clic dans la courbe ou la liste (doc/site.md, « Carte »).
+- **Écart au tracé officiel** : un tronçon suivi normalement n’est plus rattaché à l’écart voisin ; la C25 à Saint-Priest, où le tracé officiel ne passe pas par deux arrêts pourtant desservis, n’est plus signalée à tort (doc/site.md, « Carte »).
 
 ## 22/12/2026
 
