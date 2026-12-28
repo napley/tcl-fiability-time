@@ -17,7 +17,7 @@ import { sectionKey } from '@/lib/slowSegmentsMap';
 import { driftClass } from '@/lib/tripStops';
 import type { EmptyGroupReason, SlowdownGroup, SlowSegmentGroup, SlowSegmentsResponse } from '@/types';
 
-// Chargée au premier clic, comme la carte d'une course : MapLibre n'alourdit pas la page.
+// Chargée à l'ouverture de l'encart : ni MapLibre ni le fond de carte n'alourdissent la page avant.
 const SlowSegmentsMap = dynamic(() => import('./SlowSegmentsMap'), {
   ssr: false,
   loading: () => <p className="status-message" role="status">Chargement de la carte…</p>,
@@ -88,36 +88,37 @@ interface GroupCardProps {
   view: SlowView;
   group: SlowSegmentGroup | SlowdownGroup;
   rows: CardRow[];
-  mapOpen: boolean;
-  onMapOpen: (open: boolean) => void;
 }
 
-/** Bloc d'un terminus : ses tronçons et, à la demande, la carte de ce sens. */
-function GroupCard({ lineId, view, group, rows, mapOpen, onMapOpen }: GroupCardProps) {
+/** Bloc d'un terminus : la carte de ce sens, puis ses tronçons. */
+function GroupCard({ lineId, view, group, rows }: GroupCardProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const mapRef = useRef<HTMLDivElement>(null);
 
-  // Tronçon choisi dans la liste : la carte s'ouvre dessus, ramenée à l'écran si elle en est sortie.
+  // Tronçon choisi dans la liste : la carte s'y cadre, ramenée à l'écran si elle en est sortie.
   const showOnMap = (key: string) => {
     setSelected(key);
-    onMapOpen(true);
-    requestAnimationFrame(() => mapRef.current?.scrollIntoView({ block: 'nearest' }));
+    mapRef.current?.scrollIntoView({ block: 'nearest' });
   };
 
   return (
     <div className="slow-segments-group">
-      <div className="slow-segments-row is-head">
-        <h3>Vers {group.direction_id}</h3>
-        {rows.length > 0 ? (
-          <div className="slow-segments-values" aria-hidden="true">
+      <h3>Vers {group.direction_id}</h3>
+      <div ref={mapRef}>
+        <SlowSegmentsMap lineId={lineId} view={view} group={group} selected={selected} onSelect={setSelected} />
+      </div>
+      {rows.length > 0 ? (
+        <div className="slow-segments-row is-head" aria-hidden="true">
+          <span className="slow-segments-name">Tronçon</span>
+          <div className="slow-segments-values">
             {HEADINGS[view].map((label) => <span key={label}>{label}</span>)}
           </div>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
       {rows.length === 0 ? <p className="slow-segments-empty">{emptyText(view, group.empty)}</p> : null}
       <ul>
         {rows.map((row) => (
-          <li key={row.key} className={`slow-segments-row${mapOpen && selected === row.key ? ' is-selected' : ''}`}>
+          <li key={row.key} className={`slow-segments-row${selected === row.key ? ' is-selected' : ''}`}>
             <button
               type="button"
               className="slow-segments-name"
@@ -137,23 +138,6 @@ function GroupCard({ lineId, view, group, rows, mapOpen, onMapOpen }: GroupCardP
           </li>
         ))}
       </ul>
-      <button
-        type="button"
-        className="slow-segments-map-toggle"
-        aria-expanded={mapOpen}
-        aria-label={`${mapOpen ? 'Masquer' : 'Voir'} la carte vers ${group.direction_id}`}
-        onClick={() => {
-          onMapOpen(!mapOpen);
-          setSelected(null);
-        }}
-      >
-        {mapOpen ? 'Masquer la carte' : view === 'slowdown' ? 'Voir la carte des vitesses' : 'Voir la carte'}
-      </button>
-      <div ref={mapRef}>
-        {mapOpen ? (
-          <SlowSegmentsMap lineId={lineId} view={view} group={group} selected={selected} onSelect={setSelected} />
-        ) : null}
-      </div>
     </div>
   );
 }
@@ -169,8 +153,7 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
   const [data, setData] = useState<SlowSegmentsResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [chosenView, setChosenView] = useState<SlowView>('slowdown');
-  // Cartes ouvertes, par terminus : elles le restent d'un onglet à l'autre.
-  const [openMaps, setOpenMaps] = useState<string[]>([]);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -198,7 +181,7 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
     ? data.slowdowns.map((group) => ({ group, rows: slowdownRows(group) }))
     : data.groups.map((group) => ({ group, rows: scheduleRows(group) }));
   return (
-    <details className="slow-segments">
+    <details className="slow-segments" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary><strong>{TITLE}</strong> : {headline ? `surtout ${headline}` : 'aucun point noir marqué'}</summary>
       {views.length > 1 ? (
         <div className="trip-view-tabs" role="group" aria-label="Mesure affichée">
@@ -222,19 +205,16 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
         {periodText(data)}
       </p>
       <div className="slow-segments-groups">
-        {cards.map(({ group, rows }) => (
+        {/* Montées seulement encart ouvert : les cartes se chargent alors, et sont libérées au repli. */}
+        {open ? cards.map(({ group, rows }) => (
           <GroupCard
             key={`${view}:${group.direction_id}`}
             lineId={lineId}
             view={view}
             group={group}
             rows={rows}
-            mapOpen={openMaps.includes(group.direction_id)}
-            onMapOpen={(open) => setOpenMaps((current) => [
-              ...current.filter((item) => item !== group.direction_id), ...(open ? [group.direction_id] : []),
-            ])}
           />
-        ))}
+        )) : null}
       </div>
       <p className="slow-segments-note">
         {view === 'slowdown'

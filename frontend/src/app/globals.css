@@ -3800,14 +3800,14 @@ li.slow-segments-row {
   border-top: 1px solid #eef2f7;
 }
 
-.slow-segments-row h3,
 .slow-segments-name {
   flex: 100 1 190px;
   min-width: 0;
   margin: 0;
 }
 
-.slow-segments-row h3 {
+.slow-segments-group h3 {
+  margin: 8px 0;
   color: #172033;
   font-size: 0.9rem;
 }
@@ -3820,7 +3820,7 @@ li.slow-segments-row {
   text-align: center;
 }
 
-.slow-segments-row.is-head .slow-segments-values {
+.slow-segments-row.is-head {
   color: #64748b;
   font-size: 0.75rem;
 }
@@ -3866,20 +3866,7 @@ button.slow-segments-name:hover,
   color: #64748b;
 }
 
-.slow-segments-map-toggle {
-  margin: 4px 0 10px;
-  padding: 5px 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  background: #fff;
-  color: #1d4ed8;
-  cursor: pointer;
-  font: inherit;
-  font-weight: 600;
-}
-
-button.slow-segments-name:focus-visible,
-.slow-segments-map-toggle:focus-visible {
+button.slow-segments-name:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
@@ -3933,7 +3920,6 @@ button.slow-segments-name:focus-visible,
     padding: 11px 0;
   }
 
-  .slow-segments-map-toggle,
   button.slow-segments-name {
     min-height: 40px;
   }

@@ -101,7 +101,7 @@ interface SlowSegmentsMapProps {
 /**
  * Carte de la ligne vers un terminus, sur le tracé officiel de ce sens : chaque tronçon coloré par
  * sa vitesse réelle, ceux de la liste cerclés de noir ; ou tracé gris et tronçons en retard en
- * couleur. Chargée au clic (« Voir la carte ») : ni MapLibre ni le fond de carte ne sont demandés sans cela.
+ * couleur. Chargée à l'ouverture de l'encart : ni MapLibre ni le fond de carte ne sont demandés avant.
  */
 export default function SlowSegmentsMap({ lineId, view, group, selected, onSelect }: SlowSegmentsMapProps) {
   const frameRef = useRef<HTMLDivElement>(null);
