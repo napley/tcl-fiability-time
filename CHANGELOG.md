@@ -6,10 +6,11 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Site
 
+- **Lyon et TCL** : le bandeau, le titre des pages et leur description précisent qu’il s’agit des transports en commun lyonnais.
 - **Carte des longues lignes** : traits et pastilles plus fins quand la course est vue en entier, terminus et arrêts en retard mis en avant ; carte agrandissable en plein écran, bouton « Course entière », et zoom sur l’arrêt choisi d’un clic dans la courbe ou la liste (doc/site.md, « Carte »).
 - **Écart au tracé officiel** : un tronçon suivi normalement n’est plus rattaché à l’écart voisin ; la C25 à Saint-Priest, où le tracé officiel ne passe pas par deux arrêts pourtant desservis, n’est plus signalée à tort (doc/site.md, « Carte »).
 - **Carte d’une course** : plus de trou entre un arrêt et le début de la trace GPS qui remplace le tracé officiel (C25 à Saint-Priest) ; un pointillé les relie quand il manque des positions (doc/site.md, « Carte »).
-- **Toutes les lignes** : liste de liens en bas de page, et titre propre à chaque ligne (« Ligne C25 : est-elle à l’heure ? »).
+- **Toutes les lignes** : liste de liens en bas de page, et titre propre à chaque ligne (« Ligne C25 à Lyon : est-elle à l’heure ? »).
 - **Vue d’une course** : retour à la liste sur la même ligne que « Fermer » ; sur mobile, le titre et le billet défilent avec la page, pour laisser plus de place aux arrêts et à la carte (doc/site.md, « Vue d’une course »).
 
 ### Calculs

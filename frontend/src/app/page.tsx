@@ -68,7 +68,8 @@ export default async function HomePage({ searchParams }: PageProps) {
           <div>
             <PageHeading initialLine={lineId} />
             <p className="page-intro">
-              La fiabilité des lignes TCL, heure par heure, d’après les annonces temps réel.
+              La ponctualité des <strong>transports en commun lyonnais (TCL)</strong>, bus et trams, heure
+              par heure, d’après les annonces temps réel et la position GPS des véhicules.
             </p>
           </div>
         </div>

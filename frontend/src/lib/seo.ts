@@ -2,9 +2,9 @@
 // L'adresse vient de SITE_URL (.env du serveur), jamais écrite dans le dépôt : sans elle,
 // ni URL canonique, ni sitemap (les URL absolues sont impossibles).
 
-export const SITE_NAME = 'Fiabilité des lignes TCL';
+export const SITE_NAME = 'Fiabilité des lignes TCL à Lyon';
 export const SITE_DESCRIPTION =
-  'La ponctualité des bus et trams TCL à Lyon, heure par heure, d’après les annonces temps réel et la position GPS des véhicules.';
+  'La ponctualité des transports en commun lyonnais (TCL), bus et trams, heure par heure, d’après les annonces temps réel et la position GPS des véhicules.';
 
 // Identifiant de ligne tel qu'il figure dans les statistiques (T1, C13, JD808, NAVI1…).
 const LINE_ID_PATTERN = /^[A-Za-z0-9]{1,12}$/;
@@ -39,12 +39,12 @@ export function lineTitle(lineId: string): string {
 }
 
 export function lineDescription(lineId: string): string {
-  return `Ligne ${lineId} des TCL à Lyon : retards au départ et à l’arrivée, courses suivies, alertes trafic, heure par heure et jour par jour, d’après le temps réel.`;
+  return `Ligne ${lineId} des transports en commun lyonnais (TCL) : retards au départ et à l’arrivée, courses suivies, alertes trafic, heure par heure et jour par jour, d’après le temps réel.`;
 }
 
 /** Titre principal de la page (`h1`) : propre à chaque ligne. */
 export function pageHeading(lineId: string | null): string {
-  return lineId ? `Ligne ${lineId} : est-elle à l’heure ?` : 'Votre ligne est-elle à l’heure ?';
+  return lineId ? `Ligne ${lineId} à Lyon : est-elle à l’heure ?` : 'À Lyon, votre ligne est-elle à l’heure ?';
 }
 
 /** Ligne choisie sans rechargement (`detail` : identifiant, vide sans ligne) : `Dashboard` → `PageHeading`. */

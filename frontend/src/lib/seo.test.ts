@@ -41,12 +41,12 @@ test('linePath : chemin canonique', () => {
 
 test('titre et description portent la ligne', () => {
   assert.match(lineTitle('C13'), /^Ligne C13 : /);
-  assert.match(lineDescription('T1'), /^Ligne T1 des TCL/);
+  assert.match(lineDescription('T1'), /^Ligne T1 des transports en commun lyonnais \(TCL\)/);
 });
 
 test('pageHeading : titre principal propre à chaque ligne', () => {
-  assert.equal(pageHeading('C25'), 'Ligne C25 : est-elle à l’heure ?');
-  assert.equal(pageHeading(null), 'Votre ligne est-elle à l’heure ?');
+  assert.equal(pageHeading('C25'), 'Ligne C25 à Lyon : est-elle à l’heure ?');
+  assert.equal(pageHeading(null), 'À Lyon, votre ligne est-elle à l’heure ?');
 });
 
 test('groupLines : trams, lignes C, autres, en ordre numérique', () => {

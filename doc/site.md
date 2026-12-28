@@ -17,7 +17,7 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 
 ### Accueil et choix de la ligne
 
-- Bandeau d’accueil : « Votre ligne est-elle à l’heure ? » et trois étapes.
+- Bandeau d’accueil : « À Lyon, votre ligne est-elle à l’heure ? », une phrase qui présente les transports en commun lyonnais (TCL : le sigle seul ne dit rien à qui ne connaît pas le réseau) et trois étapes.
 - « Comment lire ces chiffres », replié : GPS (◉) ou estimé, courses suivies, couleurs et hachures (seuils lus dans `lib/delays.ts`), coupures, alertes, annonces incohérentes.
 - Sans `line` valide : invitation à choisir une ligne au lieu de la grille, filtre « Ligne » mis en évidence (la réinitialisation y ramène).
 - `LineSelector` (`getLineGroupId`) range les lignes par famille, tri numérique dans chaque famille :
@@ -244,13 +244,13 @@ Onglet « Carte » (`TripMap.tsx`, V4), chargé au premier clic (`next/dynamic`,
 
 `lib/seo.ts`, testé par `make frontend-test` ; tout est lu à chaque requête.
 
-- `generateMetadata` (`app/page.tsx`) pose côté serveur, d’après `line`, titre (« Ligne C13 : ponctualité heure par heure · Fiabilité des lignes TCL »), description et Open Graph. Ligne inconnue (absente de `hourly_line_stats`) ou base injoignable : ceux de l’accueil.
+- `generateMetadata` (`app/page.tsx`) pose côté serveur, d’après `line`, titre (« Ligne C13 : ponctualité heure par heure · Fiabilité des lignes TCL à Lyon »), description et Open Graph. Ligne inconnue (absente de `hourly_line_stats`) ou base injoignable : ceux de l’accueil.
 - URL canonique : `/?line=C13`, sans date, terminus ni comparaison.
 - `/robots.txt` (`app/robots.ts`) : tout sauf `/api/` et `/audience`.
 - `/sitemap.xml` (`app/sitemap.ts`) : l’accueil et les lignes **avec temps réel** (une arrivée mesurée ou estimée sur les 30 dernières journées, `listRealtimeLineIds`, `lib/lines.ts`) ; les autres (métro, JD…) restent accessibles, hors sitemap.
 - **Résumé de la ligne** rendu côté serveur en tête de la grille (`loadLineSummary`, `lib/lines.ts` ; phrases dans `lib/lineSummary.ts`) : sur 7 journées, courses prévues, arrivées connues, part à ±5 min (dès 20 arrivées), retard médian, part GPS, terminus ; annonces incohérentes exclues, toutes heures comprises (contrairement à la pastille du jour). La part à l’heure s’ajoute à la meta description.
 - Changement de ligne sans rechargement : `Dashboard` met à jour le titre de l’onglet (`lineTitle`) et recharge le résumé par `/api/lines/summary` (l’ancien disparaît aussitôt).
-- **Titre principal** (`PageHeading`, `pageHeading`) : « Ligne C13 : est-elle à l’heure ? » dès le rendu serveur, mis à jour au changement de ligne (événement `LINE_CHANGE_EVENT` envoyé par `Dashboard`).
+- **Titre principal** (`PageHeading`, `pageHeading`) : « Ligne C13 à Lyon : est-elle à l’heure ? » dès le rendu serveur, mis à jour au changement de ligne (événement `LINE_CHANGE_EVENT` envoyé par `Dashboard`).
 - **Liens vers toutes les lignes** (`LineLinks`), repliés en bas de page : les lignes du sitemap, en trams, lignes C et autres (`groupLines`) ; sans eux, les moteurs ne trouveraient ces pages que par le sitemap. Liste gardée une heure en mémoire (`cachedRealtimeLineIds`) ; base injoignable : pas de liens.
 - Icône : `app/icon.svg` (horloge blanche sur fond bleu, aiguille des minutes verte), et `app/apple-icon.tsx` qui en génère une version PNG 180 px pour l’écran d’accueil iOS ; Next.js ajoute les balises.
 - Adresse publique : `SITE_URL` ([Configuration](../README.md#configuration)), jamais dans le dépôt. Sans elle : ni canonique, ni lien vers le sitemap, sitemap vide.
