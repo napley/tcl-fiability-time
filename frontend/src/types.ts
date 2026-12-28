@@ -256,9 +256,16 @@ export interface SlowSegment {
   evening_sec: number | null;
 }
 
+/**
+ * Pourquoi un terminus principal n'a aucun tronçon : rien de marqué, tronçons communs rangés sous
+ * un autre terminus (`shared`), ou trop peu de passages pour conclure.
+ */
+export type EmptyGroupReason = { kind: 'none' | 'insufficient' } | { kind: 'shared'; direction_id: string };
+
 export interface SlowSegmentGroup {
   direction_id: string;
   segments: SlowSegment[];
+  empty?: EmptyGroupReason;
 }
 
 /** Temps de parcours réels d'un tronçon (médianes, secondes), nuls sans assez de passages. */
@@ -280,6 +287,7 @@ export interface SlowdownSegment extends SectionTimes {
 export interface SlowdownGroup {
   direction_id: string;
   segments: SlowdownSegment[];
+  empty?: EmptyGroupReason;
 }
 
 /** Réponse de `/api/lines/slow-segments`. */
@@ -292,9 +300,9 @@ export interface SlowSegmentsResponse {
   schoolHolidayCount: number;
   /** Tronçons avec assez de passages pour une moyenne ; 0 : on ne peut rien conclure. */
   evaluatedSegments: number;
-  /** Retard sur l'horaire : tronçons où la ligne perd plus d'une minute. */
+  /** Retard sur l'horaire : tronçons où la ligne perd plus d'une minute ; tous les terminus principaux. */
   groups: SlowSegmentGroup[];
-  /** Ralentissements : tronçons nettement plus longs qu'aux heures calmes. */
+  /** Ralentissements : tronçons nettement plus longs qu'aux heures calmes ; vide si rien n'est comparable. */
   slowdowns: SlowdownGroup[];
   /** Horaires ronds à la minute (bus) : un petit écart peut venir de l'arrondi. */
   roundedSchedule: boolean;

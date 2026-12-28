@@ -15,7 +15,7 @@ import {
 } from '@/lib/slowSegments';
 import { sectionKey } from '@/lib/slowSegmentsMap';
 import { driftClass } from '@/lib/tripStops';
-import type { SlowdownGroup, SlowSegmentGroup, SlowSegmentsResponse } from '@/types';
+import type { EmptyGroupReason, SlowdownGroup, SlowSegmentGroup, SlowSegmentsResponse } from '@/types';
 
 // Chargée au premier clic, comme la carte d'une course : MapLibre n'alourdit pas la page.
 const SlowSegmentsMap = dynamic(() => import('./SlowSegmentsMap'), {
@@ -71,6 +71,18 @@ function scheduleRows(group: SlowSegmentGroup): CardRow[] {
   }));
 }
 
+const HEADINGS: Record<SlowView, string[]> = {
+  slowdown: [CALM_LABEL, MORNING_LABEL, EVENING_LABEL],
+  schedule: ['Journée', MORNING_LABEL, EVENING_LABEL],
+};
+
+/** Bloc d'un terminus sans tronçon retenu : pourquoi. */
+function emptyText(view: SlowView, reason: EmptyGroupReason | undefined): string {
+  if (reason?.kind === 'shared') return `Tronçons communs avec le sens vers ${reason.direction_id} : voir son bloc.`;
+  if (reason?.kind === 'insufficient') return 'Pas assez de passages mesurés pour le dire.';
+  return view === 'slowdown' ? 'Aucun ralentissement marqué dans ce sens.' : 'Aucun retard marqué dans ce sens.';
+}
+
 interface GroupCardProps {
   lineId: string;
   view: SlowView;
@@ -96,10 +108,13 @@ function GroupCard({ lineId, view, group, rows, mapOpen, onMapOpen }: GroupCardP
     <div className="slow-segments-group">
       <div className="slow-segments-row is-head">
         <h3>Vers {group.direction_id}</h3>
-        <div className="slow-segments-values" aria-hidden="true">
-          {rows[0].values.map(({ label }) => <span key={label}>{label}</span>)}
-        </div>
+        {rows.length > 0 ? (
+          <div className="slow-segments-values" aria-hidden="true">
+            {HEADINGS[view].map((label) => <span key={label}>{label}</span>)}
+          </div>
+        ) : null}
       </div>
+      {rows.length === 0 ? <p className="slow-segments-empty">{emptyText(view, group.empty)}</p> : null}
       <ul>
         {rows.map((row) => (
           <li key={row.key} className={`slow-segments-row${mapOpen && selected === row.key ? ' is-selected' : ''}`}>
@@ -174,24 +189,17 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
   // Place gardée pendant le chargement : les filtres et la grille ne descendent pas après coup.
   if (!data) return <p className="slow-segments is-line"><strong>{TITLE}</strong> : calcul en cours…</p>;
   const headline = slowdownsHeadline(data.slowdowns) ?? slowSegmentsHeadline(data.groups);
-  if (!headline) {
-    return (
-      <p className="slow-segments is-line" title={periodText(data)}>
-        <strong>{TITLE}</strong> : aucun point noir marqué.
-      </p>
-    );
-  }
-  // Une vue sans résultat n'a pas d'onglet : une ligne sans assez de courses aux heures calmes
-  // garde le seul retard sur l'horaire.
+  // Sans assez de courses aux heures calmes, pas de comparaison possible : seul le retard sur l'horaire.
   const views = (['slowdown', 'schedule'] as const)
     .filter((item) => (item === 'slowdown' ? data.slowdowns : data.groups).length > 0);
+  if (views.length === 0) return null;
   const view = views.includes(chosenView) ? chosenView : views[0];
   const cards = view === 'slowdown'
     ? data.slowdowns.map((group) => ({ group, rows: slowdownRows(group) }))
     : data.groups.map((group) => ({ group, rows: scheduleRows(group) }));
   return (
     <details className="slow-segments">
-      <summary><strong>{TITLE}</strong> : surtout {headline}</summary>
+      <summary><strong>{TITLE}</strong> : {headline ? `surtout ${headline}` : 'aucun point noir marqué'}</summary>
       {views.length > 1 ? (
         <div className="trip-view-tabs" role="group" aria-label="Mesure affichée">
           {views.map((item) => (

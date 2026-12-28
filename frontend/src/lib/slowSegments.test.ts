@@ -6,16 +6,20 @@ import {
   groupSlowdowns,
   groupSlowSegments,
   hasRoundedSchedule,
+  isComparable,
   isPublicHoliday,
   isSchoolHoliday,
+  mainDirections,
   slowSegmentDates,
   slowSegmentsHeadline,
   slowdownsHeadline,
+  withMainDirections,
   type SegmentRow,
 } from './slowSegments.ts';
 
 const base: SegmentRow = {
   direction_id: 'Grange Blanche',
+  direction_ids: ['Grange Blanche'],
   from_stop_id: '1',
   to_stop_id: '2',
   from_name: 'La Villette',
@@ -109,6 +113,33 @@ test('groupSlowdowns : au moins 45 s et 30 % de plus qu’aux heures calmes', ()
   assert.equal(slowdownsHeadline([group]), 'La Villette → Rouget de Lisle, 7 min 30 de 16 h à 19 h au lieu de 2 min 20');
   assert.equal(slowdownsHeadline(groupSlowdowns([rows[2]])), 'Tissot → Rouget de Lisle, 2 min 40 de 7 h à 9 h au lieu de 1 min 40');
   assert.equal(slowdownsHeadline([]), null);
+});
+
+test('mainDirections : au moins 10 % des courses mesurées', () => {
+  assert.deepEqual(mainDirections([
+    { direction_id: 'Grange Blanche', trip_count: 1000 },
+    { direction_id: 'Montessuy Gutenberg', trip_count: 980 },
+    { direction_id: 'Croix-Rousse', trip_count: 60 },
+  ]), ['Grange Blanche', 'Montessuy Gutenberg']);
+  assert.deepEqual(mainDirections([]), []);
+});
+
+test('withMainDirections : terminus sans tronçon retenu, avec la raison', () => {
+  const common = { ...base, direction_ids: ['Grange Blanche', 'Part-Dieu'] };
+  const steady = {
+    ...base, direction_id: 'Montessuy', direction_ids: ['Montessuy'], from_stop_id: '8', to_stop_id: '9', evening_run_sec: 140, morning_run_sec: 140,
+  };
+  const rare = { ...steady, direction_id: 'Cuire', direction_ids: ['Cuire'], from_stop_id: '10', calm_count: 3 };
+  const rows = [common, steady, rare];
+  const groups = withMainDirections(
+    groupSlowdowns(rows), ['Grange Blanche', 'Montessuy', 'Part-Dieu', 'Cuire'], rows, isComparable,
+  );
+  assert.deepEqual(groups.map((group) => [group.direction_id, group.segments.length, group.empty]), [
+    ['Cuire', 0, { kind: 'insufficient' }],
+    ['Grange Blanche', 1, undefined],
+    ['Montessuy', 0, { kind: 'none' }],
+    ['Part-Dieu', 0, { kind: 'shared', direction_id: 'Grange Blanche' }],
+  ]);
 });
 
 test('hasRoundedSchedule : bus à la minute, tram à la seconde', () => {

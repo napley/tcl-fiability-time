@@ -439,18 +439,36 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
   const visibleStats = selectedDirection
     ? lineStats.filter((stat) => stat.direction_id === selectedDirection)
     : lineStats;
-  const showLineInvite = !loadingLines && !error && lines.length > 0 && !selectedLine;
+  // Avant la lecture de l'URL par le navigateur : la ligne rendue par le serveur.
+  const shownLine = filtersInitialized ? selectedLine : initialSummary?.lineId ?? '';
   const visibleCompareStats = comparing && compareStats
     ? compareStats.filter((stat) => !selectedDirection || stat.direction_id === selectedDirection)
     : null;
   const hasActiveFilters = compareOffset !== 0
-    || selectedLine !== ''
     || selectedDirection !== ''
     || dateFrom !== ''
     || dateTo !== '';
 
   return (
     <section className="dashboard-card" aria-label="Statistiques horaires">
+      <LineSelector
+        lines={lines}
+        value={shownLine}
+        onOpenChange={setLineSelectorOpen}
+        onChange={(lineId) => {
+          setSelectedLine(lineId);
+          setSelectedDirection('');
+        }}
+        disabled={loadingLines}
+        invite={!loadingLines && lines.length > 0 && !shownLine}
+      />
+
+      {loadingLines ? <p className="status-message" role="status">Chargement des lignes…</p> : null}
+      {error ? <p className="status-message status-error" role="alert">{error}</p> : null}
+      {!loadingLines && lines.length === 0 && !error ? (
+        <p className="status-message">Aucune ligne disponible. Importez d’abord des statistiques dans PostgreSQL.</p>
+      ) : null}
+
       {lineSummary && lineSummary.sentences.length > 0
         && (!filtersInitialized || selectedLine === lineSummary.lineId) && (
         <div className="line-summary">
@@ -459,301 +477,285 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
         </div>
       )}
       {filtersInitialized && selectedLine ? <SlowSegments key={selectedLine} lineId={selectedLine} /> : null}
-      <div className={`toolbar${moreFiltersOpen ? ' is-more-open' : ''}`}>
-        <button
-          className="reset-filters-button"
-          type="button"
-          aria-label="Réinitialiser les filtres"
-          title="Réinitialiser les filtres"
-          onClick={() => {
-            setSelectedLine('');
-            setSelectedDirection('');
-            setCompareOffset(0);
-            setCompareCustom(false);
-            setDateFrom('');
-            setDateTo('');
-          }}
-          disabled={loadingLines || !hasActiveFilters}
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M3 12a9 9 0 1 0 2.64-6.36L3 8" />
-            <path d="M3 3v5h5" />
-          </svg>
-        </button>
-        <LineSelector
-          lines={lines}
-          value={selectedLine}
-          onOpenChange={setLineSelectorOpen}
-          onChange={(lineId) => {
-            setSelectedLine(lineId);
-            setSelectedDirection('');
-          }}
-          disabled={loadingLines}
-          invite={showLineInvite}
-        />
-        <label className="field">
-          Terminus
-          <select
-            value={selectedDirection}
-            onFocus={() => setNativeFilterOpen(true)}
-            onBlur={() => setNativeFilterOpen(false)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') setNativeFilterOpen(false);
+      {/* Sans ligne, ni filtres, ni légende, ni grille : il n'y a encore rien à filtrer. */}
+      {shownLine ? (
+        <>
+        <h2 className="detail-title">Détail heure par heure</h2>
+        <div className={`toolbar${moreFiltersOpen ? ' is-more-open' : ''}`}>
+          <button
+            className="reset-filters-button"
+            type="button"
+            aria-label="Réinitialiser les filtres"
+            title="Réinitialiser les filtres"
+            onClick={() => {
+              setSelectedDirection('');
+              setCompareOffset(0);
+              setCompareCustom(false);
+              setDateFrom('');
+              setDateTo('');
             }}
-            onChange={(event) => {
-              setSelectedDirection(event.target.value);
-              setNativeFilterOpen(false);
-            }}
-            disabled={loadingStats || (directions.length === 0 && !selectedDirection)}
+            disabled={loadingLines || !hasActiveFilters}
           >
-            <option value="">Tous les terminus</option>
-            {directions.map((direction) => (
-              <option key={direction} value={direction}>
-                {direction}{availableDirections.includes(direction) ? '' : ' (aucune donnée)'}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          className="more-filters-toggle"
-          aria-expanded={moreFiltersOpen}
-          aria-controls="period-filter compare-filter"
-          onClick={() => setMoreFiltersOpen((open) => !open)}
-        >
-          Plus de filtres
-          {(() => {
-            const active = (dateFrom || dateTo ? 1 : 0) + (compareOffset !== 0 ? 1 : 0);
-            return active ? <span className="more-filters-count"> · {active} actif{active > 1 ? 's' : ''}</span> : null;
-          })()}
-          <span className="more-filters-hint">période, comparaison</span>
-        </button>
-        <div id="period-filter" className="filter period-filter" role="group" aria-labelledby="period-label" aria-describedby="period-help">
-          <span id="period-label" className="filter-label">Période de service</span>
-          <div className="filter-controls">
-            <input
-              type="date"
-              value={dateFrom}
-              min={dateTo ? minPeriodStart(dateTo) : undefined}
-              max={dateTo || undefined}
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 12a9 9 0 1 0 2.64-6.36L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+          </button>
+          <label className="field">
+            Terminus
+            <select
+              value={selectedDirection}
               onFocus={() => setNativeFilterOpen(true)}
               onBlur={() => setNativeFilterOpen(false)}
               onKeyDown={(event) => {
                 if (event.key === 'Escape') setNativeFilterOpen(false);
               }}
               onChange={(event) => {
-                const startDate = event.target.value;
-                setDateFrom(startDate);
-                // Période limitée à MAX_PERIOD_DAYS jours : la fin suit le début si besoin.
-                if (startDate && dateTo && dateTo > maxPeriodEnd(startDate)) {
-                  setDateTo(maxPeriodEnd(startDate));
-                }
+                setSelectedDirection(event.target.value);
                 setNativeFilterOpen(false);
-                // Calendrier maison seulement : le sélecteur natif ne s'ouvre pas sans geste.
-                setEndDatePickerOpen(Boolean(startDate) && !coarsePointer);
               }}
-              aria-label="Date de début de la période"
-              title="Date de début"
-              disabled={loadingLines}
-            />
-            <span className="filter-separator" aria-hidden="true">→</span>
-            {coarsePointer ? (
+              disabled={loadingStats || (directions.length === 0 && !selectedDirection)}
+            >
+              <option value="">Tous les terminus</option>
+              {directions.map((direction) => (
+                <option key={direction} value={direction}>
+                  {direction}{availableDirections.includes(direction) ? '' : ' (aucune donnée)'}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="more-filters-toggle"
+            aria-expanded={moreFiltersOpen}
+            aria-controls="period-filter compare-filter"
+            onClick={() => setMoreFiltersOpen((open) => !open)}
+          >
+            Plus de filtres
+            {(() => {
+              const active = (dateFrom || dateTo ? 1 : 0) + (compareOffset !== 0 ? 1 : 0);
+              return active ? <span className="more-filters-count"> · {active} actif{active > 1 ? 's' : ''}</span> : null;
+            })()}
+            <span className="more-filters-hint">période, comparaison</span>
+          </button>
+          <div id="period-filter" className="filter period-filter" role="group" aria-labelledby="period-label" aria-describedby="period-help">
+            <span id="period-label" className="filter-label">Période de service</span>
+            <div className="filter-controls">
               <input
                 type="date"
-                value={dateTo}
-                min={dateFrom || undefined}
-                max={dateFrom ? maxPeriodEnd(dateFrom) : undefined}
+                value={dateFrom}
+                min={dateTo ? minPeriodStart(dateTo) : undefined}
+                max={dateTo || undefined}
                 onFocus={() => setNativeFilterOpen(true)}
                 onBlur={() => setNativeFilterOpen(false)}
-                onChange={(event) => {
-                  setDateTo(clampEndDate(event.target.value, dateFrom));
-                  setNativeFilterOpen(false);
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') setNativeFilterOpen(false);
                 }}
-                aria-label="Date de fin de la période"
-                title="Date de fin"
+                onChange={(event) => {
+                  const startDate = event.target.value;
+                  setDateFrom(startDate);
+                  // Période limitée à MAX_PERIOD_DAYS jours : la fin suit le début si besoin.
+                  if (startDate && dateTo && dateTo > maxPeriodEnd(startDate)) {
+                    setDateTo(maxPeriodEnd(startDate));
+                  }
+                  setNativeFilterOpen(false);
+                  // Calendrier maison seulement : le sélecteur natif ne s'ouvre pas sans geste.
+                  setEndDatePickerOpen(Boolean(startDate) && !coarsePointer);
+                }}
+                aria-label="Date de début de la période"
+                title="Date de début"
                 disabled={loadingLines}
               />
-            ) : (
-            <EndDatePicker
-              key={dateFrom}
-              value={dateTo}
-              minDate={dateFrom}
-              maxDate={dateFrom ? maxPeriodEnd(dateFrom) : ''}
-              open={endDatePickerOpen}
-              disabled={loadingLines}
-              onChange={setDateTo}
-              onOpenChange={setEndDatePickerOpen}
-            />
-            )}
+              <span className="filter-separator" aria-hidden="true">→</span>
+              {coarsePointer ? (
+                <input
+                  type="date"
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  max={dateFrom ? maxPeriodEnd(dateFrom) : undefined}
+                  onFocus={() => setNativeFilterOpen(true)}
+                  onBlur={() => setNativeFilterOpen(false)}
+                  onChange={(event) => {
+                    setDateTo(clampEndDate(event.target.value, dateFrom));
+                    setNativeFilterOpen(false);
+                  }}
+                  aria-label="Date de fin de la période"
+                  title="Date de fin"
+                  disabled={loadingLines}
+                />
+              ) : (
+              <EndDatePicker
+                key={dateFrom}
+                value={dateTo}
+                minDate={dateFrom}
+                maxDate={dateFrom ? maxPeriodEnd(dateFrom) : ''}
+                open={endDatePickerOpen}
+                disabled={loadingLines}
+                onChange={setDateTo}
+                onOpenChange={setEndDatePickerOpen}
+              />
+              )}
+            </div>
           </div>
-        </div>
-        <div id="compare-filter" className="filter compare-filter" role="group" aria-labelledby="compare-label" aria-describedby="compare-help">
-          <span id="compare-label" className="filter-label">Comparer avec</span>
-          <div className="filter-controls">
-            <select
-              aria-labelledby="compare-label"
-              value={compareCustom ? 'custom' : String(compareOffset)}
-              onFocus={() => setNativeFilterOpen(true)}
-              onBlur={() => setNativeFilterOpen(false)}
-              onChange={(event) => {
-                const { value } = event.target;
-                setNativeFilterOpen(false);
-                if (value === 'custom') {
-                  setCompareCustom(true);
-                  setCompareOffset((offset) => offset || -7);
-                  return;
-                }
-                setCompareCustom(false);
-                setCompareOffset(Number(value));
-              }}
-              disabled={loadingLines || !selectedLine}
-            >
-              <option value="0">Aucune comparaison</option>
-              {COMPARE_PRESETS.map((preset) => (
-                <option key={preset.offset} value={preset.offset}>{preset.label}</option>
-              ))}
-              <option value="custom">Autre date…</option>
-            </select>
-            {compareCustom && displayedFrom ? (
-              <input
-                type="date"
-                value={addDays(displayedFrom, compareOffset)}
-                max={addDays(displayedFrom, -1)}
+          <div id="compare-filter" className="filter compare-filter" role="group" aria-labelledby="compare-label" aria-describedby="compare-help">
+            <span id="compare-label" className="filter-label">Comparer avec</span>
+            <div className="filter-controls">
+              <select
+                aria-labelledby="compare-label"
+                value={compareCustom ? 'custom' : String(compareOffset)}
                 onFocus={() => setNativeFilterOpen(true)}
                 onBlur={() => setNativeFilterOpen(false)}
                 onChange={(event) => {
-                  const offset = event.target.value ? daysBetween(displayedFrom, event.target.value) : 0;
-                  if (offset < 0) setCompareOffset(offset);
+                  const { value } = event.target;
+                  setNativeFilterOpen(false);
+                  if (value === 'custom') {
+                    setCompareCustom(true);
+                    setCompareOffset((offset) => offset || -7);
+                    return;
+                  }
+                  setCompareCustom(false);
+                  setCompareOffset(Number(value));
                 }}
-                aria-label="Date de début de la période de comparaison"
-                title="Début de la comparaison"
-              />
-            ) : null}
+                disabled={loadingLines || !selectedLine}
+              >
+                <option value="0">Aucune comparaison</option>
+                {COMPARE_PRESETS.map((preset) => (
+                  <option key={preset.offset} value={preset.offset}>{preset.label}</option>
+                ))}
+                <option value="custom">Autre date…</option>
+              </select>
+              {compareCustom && displayedFrom ? (
+                <input
+                  type="date"
+                  value={addDays(displayedFrom, compareOffset)}
+                  max={addDays(displayedFrom, -1)}
+                  onFocus={() => setNativeFilterOpen(true)}
+                  onBlur={() => setNativeFilterOpen(false)}
+                  onChange={(event) => {
+                    const offset = event.target.value ? daysBetween(displayedFrom, event.target.value) : 0;
+                    if (offset < 0) setCompareOffset(offset);
+                  }}
+                  aria-label="Date de début de la période de comparaison"
+                  title="Début de la comparaison"
+                />
+              ) : null}
+            </div>
+          </div>
+          <div className="filter-hints">
+            <span id="period-help">
+              Période : {MAX_PERIOD_DAYS} jours au plus ; sans date, les {MAX_PERIOD_DAYS} dernières.
+            </span>
+            <span id="compare-help">
+              {comparing
+                ? `Comparaison : barre pâle, même heure du ${formatShortDate(compareFrom)}`
+                  + `${compareFrom !== compareTo ? ` au ${formatShortDate(compareTo)}` : ''}.`
+                  + (compareOffset % 7 !== 0
+                    ? ` Décalage de ${-compareOffset} jours : les jours de la semaine ne correspondent pas.`
+                    : '')
+                : 'Comparaison : chaque jour face au même jour d’une autre période.'}
+            </span>
           </div>
         </div>
-        <div className="filter-hints">
-          <span id="period-help">
-            Période : {MAX_PERIOD_DAYS} jours au plus ; sans date, les {MAX_PERIOD_DAYS} dernières.
-          </span>
-          <span id="compare-help">
-            {comparing
-              ? `Comparaison : barre pâle, même heure du ${formatShortDate(compareFrom)}`
-                + `${compareFrom !== compareTo ? ` au ${formatShortDate(compareTo)}` : ''}.`
-                + (compareOffset % 7 !== 0
-                  ? ` Décalage de ${-compareOffset} jours : les jours de la semaine ne correspondent pas.`
-                  : '')
-              : 'Comparaison : chaque jour face au même jour d’une autre période.'}
-          </span>
-        </div>
-      </div>
 
-      {loadingLines ? <p className="status-message" role="status">Chargement des lignes…</p> : null}
-      {error ? <p className="status-message status-error" role="alert">{error}</p> : null}
-      {comparing && compareError ? (
-        <p className="status-message status-error" role="alert">Comparaison : {compareError}</p>
-      ) : null}
-      {!loadingLines && lines.length === 0 && !error ? (
-        <p className="status-message">Aucune ligne disponible. Importez d’abord des statistiques dans PostgreSQL.</p>
-      ) : null}
-      {showLineInvite ? (
-        <div className="line-invite" role="status">
-          Choisissez une ligne ci-dessus pour afficher sa fiabilité heure par heure.
-        </div>
-      ) : null}
+        {comparing && compareError ? (
+          <p className="status-message status-error" role="alert">Comparaison : {compareError}</p>
+        ) : null}
 
-      {/* Sur mobile, légende repliée derrière ce bouton (CSS) ; toujours visible au-delà. */}
-      <button
-        type="button"
-        className="legend-toggle"
-        aria-expanded={legendOpen}
-        aria-controls="dashboard-legend"
-        onClick={() => setLegendOpen((open) => !open)}
-      >
-        Légende
-      </button>
-      <section id="dashboard-legend" className={`legend${legendOpen ? ' is-open' : ''}`} aria-label="Légende">
-        <div className="legend-group">
-          <h2 className="legend-title">Créneaux · retard médian à l’arrivée</h2>
-          <ul className="legend-items">
-            {LEGEND_ORDER.map((status) => (
-              <li className="legend-item" key={status} title={STATUS_LABELS[status]}>
-                <span className="legend-swatch" style={{ backgroundColor: STATUS_COLORS[status] }} />
-                {LEGEND_SHORT_LABELS[status]}
+        {/* Sur mobile, légende repliée derrière ce bouton (CSS) ; toujours visible au-delà. */}
+        <button
+          type="button"
+          className="legend-toggle"
+          aria-expanded={legendOpen}
+          aria-controls="dashboard-legend"
+          onClick={() => setLegendOpen((open) => !open)}
+        >
+          Légende
+        </button>
+        <section id="dashboard-legend" className={`legend${legendOpen ? ' is-open' : ''}`} aria-label="Légende">
+          <div className="legend-group">
+            <h2 className="legend-title">Créneaux · retard médian à l’arrivée</h2>
+            <ul className="legend-items">
+              {LEGEND_ORDER.map((status) => (
+                <li className="legend-item" key={status} title={STATUS_LABELS[status]}>
+                  <span className="legend-swatch" style={{ backgroundColor: STATUS_COLORS[status] }} />
+                  {LEGEND_SHORT_LABELS[status]}
+                </li>
+              ))}
+              <li
+                className="legend-item"
+                title="Moins de la moitié des courses prévues ont une arrivée estimée : couleur peu fiable"
+              >
+                <span className="legend-swatch is-partial" style={{ backgroundColor: STATUS_COLORS.vert }} />
+                Peu de données
               </li>
-            ))}
-            <li
-              className="legend-item"
-              title="Moins de la moitié des courses prévues ont une arrivée estimée : couleur peu fiable"
-            >
-              <span className="legend-swatch is-partial" style={{ backgroundColor: STATUS_COLORS.vert }} />
-              Peu de données
-            </li>
-          </ul>
-        </div>
-        <div className="legend-group">
-          <h2 className="legend-title">Journée · courses arrivées à l’heure</h2>
-          <ul className="legend-items">
-            <li className="legend-item">
-              <span className="legend-dot" style={{ backgroundColor: STATUS_COLORS.vert }} />
-              ≥ {GREEN_PERCENT} %
-            </li>
-            <li className="legend-item">
-              <span className="legend-dot" style={{ backgroundColor: STATUS_COLORS.orange }} />
-              {ORANGE_PERCENT}–{GREEN_PERCENT} %
-            </li>
-            <li className="legend-item">
-              <span className="legend-dot" style={{ backgroundColor: STATUS_COLORS.rouge }} />
-              &lt; {ORANGE_PERCENT} %
-            </li>
-            <li
-              className="legend-item"
-              title="Moins de la moitié des courses prévues ont une arrivée estimée : pourcentage peu fiable"
-            >
-              <span className="legend-dot is-partial" style={{ backgroundColor: STATUS_COLORS.vert }} />
-              Peu de données
-            </li>
-          </ul>
-        </div>
-        <div className="legend-group">
-          <h2 className="legend-title">Repères</h2>
-          <ul className="legend-items">
-            <li className="legend-item">
-              <span className="legend-icon" aria-hidden="true">{'\u23F8\uFE0F'}</span>
-              Collecte interrompue ou flux vide
-            </li>
-            <li className="legend-item">
-              <span className="legend-icon" aria-hidden="true">{'\u26A0\uFE0F'}</span>
-              Alerte trafic
-            </li>
-            {comparing ? (
-              <li className="legend-item" title="Même heure de la période de comparaison, sous la barre de la date affichée">
-                <span className="legend-swatch is-compared" style={{ backgroundColor: STATUS_COLORS.vert }} aria-hidden="true" />
-                Barre pâle : comparaison (−{-compareOffset} j)
+            </ul>
+          </div>
+          <div className="legend-group">
+            <h2 className="legend-title">Journée · courses arrivées à l’heure</h2>
+            <ul className="legend-items">
+              <li className="legend-item">
+                <span className="legend-dot" style={{ backgroundColor: STATUS_COLORS.vert }} />
+                ≥ {GREEN_PERCENT} %
               </li>
-            ) : null}
-            <li
-              className="legend-item"
-              title="Courses prévues, ou vues dans le flux si elles sont plus nombreuses"
-            >
-              <span className="legend-width" aria-hidden="true"><span /></span>
-              Largeur = nombre de courses
-            </li>
-          </ul>
-        </div>
-      </section>
+              <li className="legend-item">
+                <span className="legend-dot" style={{ backgroundColor: STATUS_COLORS.orange }} />
+                {ORANGE_PERCENT}–{GREEN_PERCENT} %
+              </li>
+              <li className="legend-item">
+                <span className="legend-dot" style={{ backgroundColor: STATUS_COLORS.rouge }} />
+                &lt; {ORANGE_PERCENT} %
+              </li>
+              <li
+                className="legend-item"
+                title="Moins de la moitié des courses prévues ont une arrivée estimée : pourcentage peu fiable"
+              >
+                <span className="legend-dot is-partial" style={{ backgroundColor: STATUS_COLORS.vert }} />
+                Peu de données
+              </li>
+            </ul>
+          </div>
+          <div className="legend-group">
+            <h2 className="legend-title">Repères</h2>
+            <ul className="legend-items">
+              <li className="legend-item">
+                <span className="legend-icon" aria-hidden="true">{'\u23F8\uFE0F'}</span>
+                Collecte interrompue ou flux vide
+              </li>
+              <li className="legend-item">
+                <span className="legend-icon" aria-hidden="true">{'\u26A0\uFE0F'}</span>
+                Alerte trafic
+              </li>
+              {comparing ? (
+                <li className="legend-item" title="Même heure de la période de comparaison, sous la barre de la date affichée">
+                  <span className="legend-swatch is-compared" style={{ backgroundColor: STATUS_COLORS.vert }} aria-hidden="true" />
+                  Barre pâle : comparaison (−{-compareOffset} j)
+                </li>
+              ) : null}
+              <li
+                className="legend-item"
+                title="Courses prévues, ou vues dans le flux si elles sont plus nombreuses"
+              >
+                <span className="legend-width" aria-hidden="true"><span /></span>
+                Largeur = nombre de courses
+              </li>
+            </ul>
+          </div>
+        </section>
 
-      {showLineInvite ? null : <HourlyGrid
-        stats={visibleStats}
-        loading={loadingStats}
-        tooltipsEnabled={!lineSelectorOpen && !nativeFilterOpen && !endDatePickerOpen
-          && tripsPanel === null && dayPanel === null}
-        onOpenTrips={setTripsPanel}
-        onOpenDay={setDayPanel}
-        compareStats={visibleCompareStats}
-        compareOffsetDays={comparing ? compareOffset : 0}
-        compareLoading={loadingCompare}
-        removedDays={removedDays}
-      />}
+        <HourlyGrid
+          stats={visibleStats}
+          loading={loadingStats}
+          tooltipsEnabled={!lineSelectorOpen && !nativeFilterOpen && !endDatePickerOpen
+            && tripsPanel === null && dayPanel === null}
+          onOpenTrips={setTripsPanel}
+          onOpenDay={setDayPanel}
+          compareStats={visibleCompareStats}
+          compareOffsetDays={comparing ? compareOffset : 0}
+          compareLoading={loadingCompare}
+          removedDays={removedDays}
+        />
+        </>
+      ) : null}
       {tripsPanel ? (
         <TripsPanel
           key={`${tripsPanel.lineId}:${tripsPanel.serviceDate}:${tripsPanel.hour}:${tripsPanel.tripId ?? ''}`}

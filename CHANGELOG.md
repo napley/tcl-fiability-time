@@ -6,6 +6,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Site
 
+- **Choix de la ligne** : grand champ en haut de la page, avant le résumé ; les filtres (terminus, période, comparaison) sont regroupés au-dessus de la grille, et leur réinitialisation garde la ligne.
 - **Où la ligne perd du temps** : sous le résumé de la ligne, les tronçons où elle roule nettement moins vite qu’aux heures calmes et ceux où elle prend du retard sur l’horaire, du lundi au vendredi sur quatre semaines, avec une carte de la vitesse réelle par terminus (doc/site.md, « Où la ligne perd du temps »).
 - **Lyon et TCL** : le bandeau, le titre des pages et leur description précisent qu’il s’agit des transports en commun lyonnais.
 - **Carte des longues lignes** : traits et pastilles plus fins quand la course est vue en entier, terminus et arrêts en retard mis en avant ; carte agrandissable en plein écran, bouton « Course entière », et zoom sur l’arrêt choisi d’un clic dans la courbe ou la liste (doc/site.md, « Carte »).

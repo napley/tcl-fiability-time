@@ -286,7 +286,6 @@ h1 {
 }
 
 /* Largeurs relatives des filtres ; ils passent à la ligne quand la place manque. */
-.toolbar > .line-selector,
 .toolbar > label.field {
   flex: 1 1 190px;
 }
@@ -321,7 +320,6 @@ h1 {
 .toolbar > label.field > select,
 .filter-controls > select,
 .filter-controls > input,
-.toolbar .line-selector-trigger,
 .toolbar .end-date-trigger {
   box-sizing: border-box;
   width: 100%;
@@ -518,24 +516,62 @@ h1 {
   outline-offset: 2px;
 }
 
+/* Choix de la ligne : grand champ en tête de page, tout le reste en dépend. */
 .line-selector {
   position: relative;
+  max-width: 560px;
+  margin-bottom: 18px;
 }
 
 .line-selector-trigger {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   width: 100%;
-  min-height: 42px;
-  padding: 8px 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
+  min-height: 56px;
+  padding: 8px 16px;
+  border: 2px solid #93c5fd;
+  border-radius: 12px;
   background: #fff;
   color: #172033;
+  font: inherit;
+  font-size: 1.2rem;
+  font-weight: 700;
   text-align: left;
   cursor: pointer;
+}
+
+.line-selector-trigger:hover:not(:disabled) {
+  border-color: #2563eb;
+}
+
+.line-selector-trigger:focus-visible {
+  outline: 3px solid rgb(59 130 246 / 28%);
+  outline-offset: 2px;
+}
+
+.line-selector-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  color: #2563eb;
+}
+
+.line-selector-value {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.line-selector-change {
+  color: #1d4ed8;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.detail-title {
+  margin: 0 0 10px;
+  color: #172033;
+  font-size: 1.05rem;
 }
 
 .line-selector-trigger:disabled {
@@ -1504,17 +1540,6 @@ h1 {
   color: #b91c1c;
 }
 
-/* Invitation à choisir une ligne : une ligne, le bandeau d'accueil donne déjà les étapes. */
-.line-invite {
-  margin: 12px 0;
-  padding: 10px 14px;
-  border: 1px dashed #93c5fd;
-  border-radius: 10px;
-  background: #eff6ff;
-  color: #1e3a8a;
-  font-size: 0.85rem;
-}
-
 .empty-cell {
   display: flex;
   align-items: center;
@@ -1598,14 +1623,13 @@ h1 {
 }
 
 @media (max-width: 640px) {
-  /* Un filtre par ligne ; la ligne reste à côté du bouton de réinitialisation. */
-  .toolbar > label.field,
+  /* Un filtre par ligne ; le terminus reste à côté du bouton de réinitialisation. */
   .toolbar > .period-filter,
   .toolbar > .compare-filter {
     flex-basis: 100%;
   }
 
-  .toolbar > .line-selector {
+  .toolbar > label.field {
     flex-basis: calc(100% - 54px);
   }
 
@@ -3835,6 +3859,11 @@ button.slow-segments-name:hover,
 .slow-segments-row.is-selected .slow-segments-name {
   color: #1d4ed8;
   text-decoration: underline;
+}
+
+.slow-segments .slow-segments-empty {
+  margin: 0 0 8px;
+  color: #64748b;
 }
 
 .slow-segments-map-toggle {

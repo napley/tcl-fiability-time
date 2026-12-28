@@ -7,11 +7,14 @@ import {
   groupSlowdowns,
   groupSlowSegments,
   hasRoundedSchedule,
+  isComparable,
   isSchoolHoliday,
+  mainDirections,
   MORNING_PEAK,
   SLOW_SEGMENTS_MAX_DRIFT_SEC,
   SLOW_SEGMENTS_MIN_TRIPS,
   slowSegmentDates,
+  withMainDirections,
   type SegmentRow,
 } from '@/lib/slowSegments';
 import type { LineMapResponse, SlowSegmentsResponse } from '@/types';
@@ -51,6 +54,7 @@ const SEGMENTS_SQL = `
     WHERE delay_sec IS NOT NULL AND next_delay_sec IS NOT NULL AND rang > premier
   ), moyennes AS (
     SELECT mode() WITHIN GROUP (ORDER BY direction_id) AS direction_id,
+           array_agg(DISTINCT direction_id) AS direction_ids,
            stop_id, next_stop_id,
            count(*)::int AS trip_count,
            avg(perte)::float8 AS mean_sec,
@@ -70,6 +74,7 @@ const SEGMENTS_SQL = `
     HAVING count(*) >= $8::int
   )
   SELECT moyennes.direction_id,
+         moyennes.direction_ids,
          moyennes.stop_id AS from_stop_id,
          moyennes.next_stop_id AS to_stop_id,
          COALESCE(depart.stop_name, moyennes.stop_id) AS from_name,
@@ -92,12 +97,19 @@ async function measuredPeriod(): Promise<{ lastDate: string | null; dates: strin
 /** Mesures communes à l'encart et à sa carte. */
 const cachedMeasures = cachedByLine(async (lineId: string) => {
   const { lastDate, dates } = await measuredPeriod();
-  const [days, segments] = await Promise.all([
+  const [days, directions, segments] = await Promise.all([
     pool.query<{ service_date: string }>(
       `SELECT DISTINCT to_char(service_date, 'YYYY-MM-DD') AS service_date
        FROM trip_stop_delays
        WHERE line_id = $1 AND service_date = ANY($2::date[]) AND source = 'mesure'
        ORDER BY 1`,
+      [lineId, dates],
+    ),
+    pool.query<{ direction_id: string; trip_count: number }>(
+      `SELECT direction_id, count(*)::int AS trip_count
+       FROM trip_stop_delays
+       WHERE line_id = $1 AND service_date = ANY($2::date[]) AND source = 'mesure'
+       GROUP BY direction_id`,
       [lineId, dates],
     ),
     pool.query<SegmentRow>(SEGMENTS_SQL, [
@@ -106,13 +118,16 @@ const cachedMeasures = cachedByLine(async (lineId: string) => {
       CALM_HOURS.before, CALM_HOURS.from,
     ]),
   ]);
+  const { rows } = segments;
+  const main = mainDirections(directions.rows);
   return {
     lastDate,
     dates,
     measuredDates: days.rows.map((row) => row.service_date),
-    rows: segments.rows,
-    groups: groupSlowSegments(segments.rows),
-    slowdowns: groupSlowdowns(segments.rows),
+    rows,
+    groups: withMainDirections(groupSlowSegments(rows), main, rows, () => true),
+    // Aucun tronçon comparable (heures calmes trop rares) : pas d'onglet « Ralentissements ».
+    slowdowns: rows.some(isComparable) ? withMainDirections(groupSlowdowns(rows), main, rows, isComparable) : [],
   };
 });
 

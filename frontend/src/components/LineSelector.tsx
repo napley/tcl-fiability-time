@@ -58,6 +58,14 @@ function getLineGroupId(lineId: string): LineGroupId {
   return 'other';
 }
 
+/** Ligne à prendre pour la recherche : celle qui a exactement ce nom, sinon la seule trouvée. */
+function lineToSelect(found: LineOption[], search: string): string | null {
+  const wanted = search.trim().toUpperCase();
+  const exact = found.find(({ line_id }) => line_id.toUpperCase() === wanted);
+  return exact?.line_id ?? (found.length === 1 ? found[0].line_id : null);
+}
+
+/** Choix de la ligne, en tête de page : tout le reste en dépend. */
 export default function LineSelector({
   lines, value, onChange, onOpenChange, disabled = false, invite = false,
 }: LineSelectorProps) {
@@ -69,7 +77,6 @@ export default function LineSelector({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const hasInitializedGroups = useRef(false);
   const menuId = useId();
-  const selectedLine = lines.find(({ line_id }) => line_id === value)?.line_id ?? 'Choisir une ligne';
   const groupedLines = LINE_GROUPS.map((group) => ({
     ...group,
     lines: lines
@@ -87,6 +94,13 @@ export default function LineSelector({
     setIsOpen(isOpen);
     onOpenChange?.(isOpen);
   }, [onOpenChange]);
+
+  const selectLine = (lineId: string) => {
+    onChange(lineId);
+    setSearchTerm('');
+    updateOpenState(false);
+    triggerRef.current?.focus();
+  };
 
   useEffect(() => {
     if (!hasInitializedGroups.current && groupedLines.length > 0) {
@@ -126,7 +140,7 @@ export default function LineSelector({
 
   return (
     <div
-      className="field line-selector"
+      className="line-selector"
       ref={selectorRef}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -134,18 +148,22 @@ export default function LineSelector({
         }
       }}
     >
-      <span>Ligne</span>
       <button
         ref={triggerRef}
         type="button"
         className={`line-selector-trigger${invite && !isOpen ? ' is-inviting' : ''}`}
-        aria-label={`Ligne : ${selectedLine}`}
+        aria-label={value ? `Ligne ${value}, changer de ligne` : 'Choisir une ligne'}
         aria-expanded={isOpen}
         aria-controls={menuId}
         disabled={disabled || lines.length === 0}
         onClick={() => updateOpenState(!isOpen)}
       >
-        <span>{selectedLine}</span>
+        <svg className="line-selector-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-4-4" />
+        </svg>
+        <span className="line-selector-value">{value ? `Ligne ${value}` : 'Choisir une ligne'}</span>
+        {value ? <span className="line-selector-change">Changer</span> : null}
         <span className={`line-selector-chevron${isOpen ? ' is-open' : ''}`} aria-hidden="true">⌄</span>
       </button>
       <div id={menuId} className="line-selector-menu" hidden={!isOpen}>
@@ -157,6 +175,13 @@ export default function LineSelector({
             placeholder="Rechercher une ligne…"
             value={searchTerm}
             onChange={(event) => setSearchTerm(event.target.value)}
+            onKeyDown={(event) => {
+              // Entrée : la ligne tapée, ou la seule qui reste.
+              if (event.key !== 'Enter' || !searchTerm.trim()) return;
+              event.preventDefault();
+              const match = lineToSelect(filteredGroups.flatMap((group) => group.lines), searchTerm);
+              if (match) selectLine(match);
+            }}
           />
           {searchTerm ? (
             <button
@@ -208,11 +233,7 @@ export default function LineSelector({
                   className={`line-selector-option${line_id === value ? ' is-selected' : ''}`}
                   aria-current={line_id === value ? 'true' : undefined}
                   key={line_id}
-                  onClick={() => {
-                    onChange(line_id);
-                    updateOpenState(false);
-                    triggerRef.current?.focus();
-                  }}
+                  onClick={() => selectLine(line_id)}
                 >
                   <span>{line_id}</span>
                   {line_id === value ? <span aria-hidden="true">✓</span> : null}

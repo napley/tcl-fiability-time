@@ -5,7 +5,7 @@
  */
 import { DRIFT_STEADY_MAX_SEC } from './delays.ts';
 import { addDays } from './period.ts';
-import type { SectionTimes, SlowdownGroup, SlowdownSegment, SlowSegment, SlowSegmentGroup } from '@/types';
+import type { EmptyGroupReason, SectionTimes, SlowdownGroup, SlowdownSegment, SlowSegment, SlowSegmentGroup } from '@/types';
 
 /** Quatre semaines entières : un incident isolé pèse peu, un changement d'horaires s'efface en un mois. */
 export const SLOW_SEGMENTS_DAYS = 28;
@@ -78,7 +78,10 @@ export function slowSegmentDates(lastDate: string): string[] {
 
 /** Tronçon tel que lu en base : moyennes en secondes, nulles sans aucun passage. */
 export interface SegmentRow {
+  /** Terminus le plus fréquent, sous lequel le tronçon est rangé. */
   direction_id: string;
+  /** Tous les terminus dont les courses passent par ce tronçon. */
+  direction_ids: string[];
   from_stop_id: string;
   to_stop_id: string;
   from_name: string;
@@ -177,6 +180,42 @@ export function groupSlowdowns(rows: SegmentRow[]): SlowdownGroup[] {
     groups.set(row.direction_id, [...(groups.get(row.direction_id) ?? []), segment]);
   }
   return worstFirst(groups, extraTime);
+}
+
+/** Terminus principal : au moins cette part des courses mesurées ; les services partiels rares sont omis. */
+export const MAIN_DIRECTION_MIN_SHARE = 0.1;
+
+export function mainDirections(counts: { direction_id: string; trip_count: number }[]): string[] {
+  const total = counts.reduce((sum, item) => sum + item.trip_count, 0);
+  return counts.filter((item) => item.trip_count >= total * MAIN_DIRECTION_MIN_SHARE).map((item) => item.direction_id);
+}
+
+/** Vrai si le tronçon peut être comparé aux heures calmes. */
+export function isComparable(row: SegmentRow): boolean {
+  const { calm_sec, morning_sec, evening_sec } = sectionTimes(row);
+  return calm_sec !== null && (morning_sec !== null || evening_sec !== null);
+}
+
+/**
+ * Ajoute les terminus principaux sans tronçon retenu, avec la raison : sans eux, le lecteur
+ * croirait à un oubli et n'aurait pas la carte de ce sens. `usable` : tronçon assez mesuré.
+ */
+export function withMainDirections<S extends { from_stop_id: string; to_stop_id: string }>(
+  groups: { direction_id: string; segments: S[] }[],
+  directions: string[],
+  rows: SegmentRow[],
+  usable: (row: SegmentRow) => boolean,
+): { direction_id: string; segments: S[]; empty?: EmptyGroupReason }[] {
+  const reason = (directionId: string): EmptyGroupReason => {
+    const served = rows.filter((row) => row.direction_ids.includes(directionId));
+    const shared = groups.find((group) => group.segments.some((segment) => served.some((row) => (
+      row.from_stop_id === segment.from_stop_id && row.to_stop_id === segment.to_stop_id))));
+    if (shared) return { kind: 'shared', direction_id: shared.direction_id };
+    return { kind: served.some(usable) ? 'none' : 'insufficient' };
+  };
+  const missing = directions.filter((directionId) => !groups.some((group) => group.direction_id === directionId));
+  return [...groups, ...missing.map((directionId) => ({ direction_id: directionId, segments: [], empty: reason(directionId) }))]
+    .sort((a, b) => a.direction_id.localeCompare(b.direction_id, 'fr', { numeric: true }));
 }
 
 /** Horaires de la ligne ronds à la minute (bus), et non à la seconde (tram). */

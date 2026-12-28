@@ -19,11 +19,12 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 
 - Bandeau d’accueil : « À Lyon, votre ligne est-elle à l’heure ? », une phrase qui présente les transports en commun lyonnais (TCL : le sigle seul ne dit rien à qui ne connaît pas le réseau) et trois étapes.
 - « Comment lire ces chiffres », replié : GPS (◉) ou estimé, courses suivies, couleurs et hachures (seuils lus dans `lib/delays.ts`), coupures, alertes, annonces incohérentes.
-- Sans `line` valide : invitation à choisir une ligne au lieu de la grille, filtre « Ligne » mis en évidence (la réinitialisation y ramène).
-- `LineSelector` (`getLineGroupId`) range les lignes par famille, tri numérique dans chaque famille :
+- **Choix de la ligne** (`LineSelector`) : grand champ en tête de page, au-dessus de tout ce qui en dépend. La page se lit ensuite du général au détail : résumé de la ligne, « Où la ligne perd du temps », puis « Détail heure par heure » (filtres, légende, grille).
+- Sans `line` valide : le champ seul, mis en évidence ; ni filtres, ni légende, ni grille.
+- `getLineGroupId` range les lignes par famille, tri numérique dans chaque famille :
   - avec estimations temps réel : tramway, Rhônexpress, C, trolleybus TB, bus, navettes, bus relais, cars (codes à 4 chiffres, temps réel partiel), autres ;
   - puis « sans temps réel » : métro, funiculaire et Pleine Lune (horaire `T` seulement), navette fluviale NAVI1 et scolaires JD (près de 600), absentes du flux.
-- Champ de recherche ; sa croix l’efface et rend le focus au champ.
+- Champ de recherche ; Entrée choisit la ligne tapée, ou la seule trouvée ; sa croix l’efface et rend le focus au champ.
 
 ### Où la ligne perd du temps
 
@@ -33,7 +34,8 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 - **Tronçon** : deux arrêts consécutifs datés, courses `mesure` seulement (`E` est en avance aux premiers arrêts). Premier tronçon daté de chaque course écarté : le départ est daté à la sortie d’un rayon de 250 m. Au moins 30 passages pour chaque valeur, 20 aux heures calmes ; pointes de 7 h à 9 h et de 16 h à 19 h (heure prévue au premier arrêt du tronçon).
 - **Onglet « Ralentissements »** (`groupSlowdowns`, ouvert par défaut) : temps réel d’une arrivée à la suivante, médian, aux heures calmes (avant 7 h et après 20 h), le matin et le soir. Retenu si une pointe prend au moins 45 s **et** 30 % de plus que les heures calmes ; rouge au-delà de 3 min de plus. Ne dépend pas de l’horaire prévu, qui compte déjà une partie des ralentissements.
 - **Onglet « Retard sur l’horaire »** (`groupSlowSegments`) : retard à un arrêt − retard au précédent, borné à ±15 min, en moyenne sur la journée, le matin et le soir. Retenu au-delà de 60 s (`DRIFT_STEADY_MAX_SEC`). Horaires de bus ronds à la minute : un écart d’une minute environ peut venir de l’arrondi, ce que l’encart signale (`hasRoundedSchedule`).
-- Dans chaque onglet, les pires d’abord, 5 au plus par terminus ; un tronçon commun à plusieurs terminus est rangé sous le plus fréquent. Un onglet sans résultat n’est pas affiché.
+- Dans chaque onglet, les pires d’abord, 5 au plus par terminus ; un tronçon commun à plusieurs terminus est rangé sous le plus fréquent.
+- **Terminus sans tronçon retenu** (`withMainDirections`) : affiché s’il fait au moins 10 % des courses mesurées, avec sa carte et la raison (rien de marqué, tronçons communs rangés sous un autre terminus, ou trop peu de passages). « Ralentissements » n’est pas proposé si aucun tronçon ne se compare aux heures calmes.
 - **Affichage** : une carte par terminus, côte à côte si la place le permet ; trois valeurs par tronçon, qui passent sous le nom sur mobile.
 - **Plan par terminus** (`SlowSegmentsMap`, dans le bloc du terminus, au clic, comme la [carte d’une course](#carte) : rien n’est demandé à OpenFreeMap avant), sur le tracé officiel de ce sens ; il reste ouvert d’un onglet à l’autre.
   - Ralentissements : toute la ligne colorée par sa **vitesse réelle** (longueur du tracé / temps médian, arrêts compris ; `SPEED_CLASSES`), aux heures calmes, le matin ou le soir ; tronçons de la liste cerclés de noir, gris sans assez de passages. Tout tronçon cliqué donne sa vitesse et son temps.
@@ -41,11 +43,11 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
   - Flèches dans le sens de circulation, étiquettes « Départ » et « Arrivée » aux bouts du trajet le plus courant (`lineMapEnds`), chacune du côté qui évite les boutons et couvre le moins le tracé (`bestLabelCorner`). Un tronçon choisi est cerclé, cadré et nommé ; « Ligne entière » rétablit le cadrage.
   - `/api/lines/slow-segments/map` : tronçons de `pattern_shapes` des motifs qui font au moins 5 % des courses mesurées vers ce terminus, plus tous ceux des listes (`lineMapSections`, `lib/slowSegmentsMap.ts`) ; en pointillés hors du tracé officiel.
 - **Pas de vitesse prévue** par tronçon : les horaires de bus sont ronds à la minute, elle montrerait surtout l’arrondi.
-- Aucun tronçon retenu : « aucun point noir marqué », rien à déplier ; aucun tronçon avec assez de passages (métro, lignes sans GPS) ou erreur : pas d’encart. Pendant le chargement, une ligne garde la place.
+- Aucun tronçon retenu : « aucun point noir marqué », à déplier pour les cartes ; aucun tronçon avec assez de passages (métro, lignes sans GPS) ou erreur : pas d’encart. Pendant le chargement, une ligne garde la place.
 
 ### Filtres et légende
 
-- Ligne, terminus, période (du → au) et comparaison sur une ligne ; aides courtes dessous.
+- Terminus, période (du → au) et comparaison sur une ligne ; aides courtes dessous. Le bouton de réinitialisation efface ces filtres, pas la ligne.
 - Mobile (sous 640 px) : un filtre par ligne ; période, comparaison et leurs aides repliées derrière « Plus de filtres » (`more-filters-toggle`, « · N actif(s) » quand une période ou une comparaison est choisie) ; légende repliée derrière un bouton « Légende ».
 - Date de fin : sélecteur natif sur écran tactile (`pointer: coarse`), valeur ramenée dans la période autorisée (iOS n’applique pas toujours `min`/`max`) ; à la souris, `EndDatePicker`, ouvert dès qu’un début est choisi, limité aux 8 jours à partir du début.
 - Écran tactile : les bandeaux repliables (légende, aide, alertes, coupures) font au moins 44 px de haut.
