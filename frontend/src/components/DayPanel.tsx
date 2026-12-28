@@ -105,6 +105,7 @@ export default function DayPanel({ lineId, serviceDate, stats, summary, onClose 
       )}
       onClose={close}
       onBack={opened ? back : undefined}
+      backLabel={dayBackLabel(serviceDate)}
       panelRef={panelRef}
     >
       <div className="trips-panel-list" hidden={opened !== null}>
@@ -209,8 +210,6 @@ export default function DayPanel({ lineId, serviceDate, stats, summary, onClose 
           lineId={lineId}
           serviceDate={serviceDate}
           journey={opened.journey}
-          backLabel={dayBackLabel(serviceDate)}
-          onBack={back}
         />
       ) : null}
     </SidePanel>

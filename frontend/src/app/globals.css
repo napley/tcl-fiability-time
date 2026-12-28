@@ -2116,6 +2116,33 @@ h1 {
   font-size: 1.2rem;
 }
 
+/* Vue d'une course : date et ligne sur une seule ligne, sous la navigation. */
+.trips-panel-header.is-trip > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+
+.trips-panel-header.is-trip h2 {
+  order: -1;
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.trips-panel-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.trips-panel-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .trips-panel-summary {
   color: #475569;
   font-size: 0.8rem;
@@ -2295,7 +2322,7 @@ h1 {
 /* Le panneau ne défile plus : en-tête, récapitulatif et courbe restent visibles, seule la
    liste des arrêts défile (sous la courbe). Écran trop bas : tout défile, comme avant. */
 .trips-panel:has(> .trip-view) {
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   overflow: hidden;
 }
 
@@ -2335,27 +2362,6 @@ h1 {
   .trip-view-scroll {
     overflow: visible;
   }
-}
-
-/* Retour à la liste : un lien, sans cadre (la zone de toucher de 44 px, sur écran tactile,
-   ne dessine plus une grosse pastille). */
-.trip-view-back {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  padding: 2px 0;
-  border: 0;
-  background: none;
-  color: #1d4ed8;
-  font: inherit;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.trip-view-back:hover,
-.trip-view-back:focus-visible {
-  text-decoration: underline;
 }
 
 .trip-view-heading {
@@ -2490,6 +2496,11 @@ h1 {
   color: #64748b;
   font-size: 0.7rem;
   line-height: 1.35;
+}
+
+.trip-view-sticky {
+  display: grid;
+  gap: 8px;
 }
 
 .trip-view-curve {
@@ -2967,8 +2978,68 @@ h1 {
 }
 
 @media (pointer: coarse) {
-  .trip-view-back {
-    min-height: 44px;
+  .trips-panel-nav .trips-panel-close {
+    min-height: 40px;
+  }
+}
+
+/* Petit écran : tout le panneau défile, sauf la navigation, la courbe et les onglets ; le
+   titre et le billet laissent leur place à la liste des arrêts ou à la carte. `block` et
+   `contents` : un élément collant ne sort pas de la case de grille ni du bloc qui le contient. */
+@media (max-width: 640px) {
+  .trips-panel:has(> .trip-view) {
+    display: block;
+    overflow-y: auto;
+    padding-top: 0;
+  }
+
+  .trips-panel-nav {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    box-sizing: border-box;
+    height: 52px;
+    background: #fff;
+  }
+
+  .trips-panel-header.is-trip {
+    margin-bottom: 8px;
+  }
+
+  .trip-view {
+    display: block;
+  }
+
+  .trip-view-top {
+    display: contents;
+  }
+
+  .trip-summary {
+    margin-top: 8px;
+  }
+
+  .trip-view-sticky {
+    position: sticky;
+    top: 52px;
+    z-index: 3;
+    margin-top: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #e2e8f0;
+    background: #fff;
+  }
+
+  .trip-view-scroll {
+    overflow: visible;
+    scrollbar-gutter: auto;
+    padding-right: 0;
+  }
+
+  .trip-stops-head {
+    position: static;
+  }
+
+  .trip-stop {
+    scroll-margin-top: 250px; /* sous la navigation, la courbe et les onglets */
   }
 }
 

@@ -678,9 +678,6 @@ interface TripViewProps {
   lineId: string;
   serviceDate: string;
   journey: TripJourney;
-  /** « Courses de 08 h », « Journée du 4 décembre » (sans la flèche). */
-  backLabel: string;
-  onBack: () => void;
 }
 
 /**
@@ -688,7 +685,7 @@ interface TripViewProps {
  * le long de la ligne, puis les arrêts avec leur retard et la dérive de chaque tronçon
  * (valeurs de `trip_stop_delays`). Clé : l'identifiant de la course (état remis à zéro).
  */
-export default function TripView({ lineId, serviceDate, journey, backLabel, onBack }: TripViewProps) {
+export default function TripView({ lineId, serviceDate, journey }: TripViewProps) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const [data, setData] = useState<TripStopsResponse | null>(null);
@@ -763,9 +760,6 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
   return (
     <section className="trip-view" aria-labelledby="trip-view-title">
       <div className="trip-view-top">
-        <button type="button" className="trip-view-back" onClick={onBack}>
-          <span aria-hidden="true">← </span>{backLabel}
-        </button>
         <div className="trip-view-heading">
           <h3
             id="trip-view-title"
@@ -777,7 +771,9 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
           </h3>
         </div>
         <TripSummary journey={journey} hasStops={hasStops} />
+        {/* Petit écran : seul ce bloc reste en haut quand le panneau défile. */}
         {hasStops ? (
+          <div className="trip-view-sticky">
           <div className="trip-view-curve">
             <p className="trip-view-curve-title" aria-hidden="true">Retard au fil des arrêts</p>
             {source === 'estimation' ? <p className="trip-view-source">{ESTIMATED_STOPS_NOTE}</p> : null}
@@ -798,9 +794,7 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
             />
             <StopCaption stops={stops} drifts={drifts} range={range} highlighted={highlighted} />
           </div>
-        ) : null}
-        {/* Hors de la zone qui défile : le choix Arrêts / Carte reste visible. */}
-        {hasStops ? (
+          {/* Hors de la zone qui défile : le choix Arrêts / Carte reste visible. */}
           <div className="trip-view-tabs" role="tablist" aria-label="Affichage de la course">
             {([['stops', 'Arrêts'], ['map', 'Carte']] as const).map(([value, label]) => (
               <button
@@ -816,6 +810,7 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
                 {label}
               </button>
             ))}
+          </div>
           </div>
         ) : null}
       </div>

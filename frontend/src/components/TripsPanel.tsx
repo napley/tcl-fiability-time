@@ -53,6 +53,7 @@ export default function TripsPanel({ lineId, serviceDate, hour, stats, tripId, o
       summary={`${fullyEstimated} / ${planned} courses suivies (départ et arrivée connus)`}
       onClose={close}
       onBack={opened ? back : undefined}
+      backLabel={`Courses de ${hourLabel} h`}
       panelRef={panelRef}
     >
       <div className="trips-panel-list" hidden={opened !== null}>
@@ -78,8 +79,6 @@ export default function TripsPanel({ lineId, serviceDate, hour, stats, tripId, o
           lineId={lineId}
           serviceDate={serviceDate}
           journey={opened.journey}
-          backLabel={`Courses de ${hourLabel} h`}
-          onBack={back}
         />
       ) : null}
     </SidePanel>

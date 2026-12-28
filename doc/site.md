@@ -111,15 +111,16 @@ Courses groupées par terminus, séparés par un trait, sous `DirectionSummary` 
 ### Navigation
 
 - Un clic sur une course **remplace le contenu du panneau**. La liste reste montée, cachée : retour à la même position de défilement, focus sur la ligne de la course, par :
-  - « ← Courses de 08 h » (« ← Journée du 4 décembre » depuis une journée) ;
+  - « ← Courses de 08 h » (« ← Journée du 4 décembre » depuis une journée), sur la même ligne que « Fermer » (`SidePanel`) ;
   - Échap (premier appui : la liste ; second : fermeture) ;
   - le « précédent » du navigateur ou du téléphone (`pushState` à l’ouverture, `popstate`) ; un second « précédent » ferme le panneau.
 - URL `…&date=2026-12-04&hour=8&trip=<trip_id>` : ouvre le créneau sur la course (`/api/stats?date=…`, même hors période) ; course introuvable : liste du créneau, paramètres retirés.
 
 ### Mise en page
 
-- Partie fixe en haut : retour, « Course de 08:04 → terminus » (état et identifiant GTFS au survol), billet, courbe, ligne de détail, onglets **Arrêts** et **Carte** ; un trait fin sépare le titre, le billet, la courbe et la liste.
+- Partie fixe en haut : navigation (retour, « Fermer »), ligne et date, « Course de 08:04 → terminus » (état et identifiant GTFS au survol), billet, courbe, ligne de détail, onglets **Arrêts** et **Carte** ; un trait fin sépare le titre, le billet, la courbe et la liste.
 - Seule la partie basse défile : la liste sous l’en-tête Arrêt, Prévu, Écart, ou la carte ; « Lire cette vue » en fin de liste.
+- Écran de moins de 640 px de large : tout le panneau défile, seuls restent en haut la navigation, la courbe, sa ligne de détail et les onglets (`.trip-view-sticky`).
 - Écran de moins de 620 px de haut : tout défile.
 
 ### Billet

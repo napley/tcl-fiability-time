@@ -15,6 +15,8 @@ interface SidePanelProps {
    * appui), le panneau ne se ferme qu'au second.
    */
   onBack?: () => void;
+  /** Libellé du retour à la liste (« Courses de 08 h »), affiché avec `onBack`. */
+  backLabel?: string;
   /** Élément qui défile (position de la liste gardée pendant la vue d'une course). */
   panelRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
@@ -27,7 +29,7 @@ interface SidePanelProps {
  * du navigateur ou du téléphone le ferme (après la vue d'une course, s'il y en a une), et
  * une fermeture par le panneau retire ses entrées pour ne pas laisser de « précédent » vide.
  */
-export default function SidePanel({ kicker, title, summary, onClose, onBack, panelRef, children }: SidePanelProps) {
+export default function SidePanel({ kicker, title, summary, onClose, onBack, backLabel, panelRef, children }: SidePanelProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
   const closedRef = useRef(false);
@@ -88,6 +90,11 @@ export default function SidePanel({ kicker, title, summary, onClose, onBack, pan
   }, [requestClose, onBack]);
 
   if (typeof document === 'undefined') return null;
+  const closeButton = (
+    <button ref={closeButtonRef} type="button" className="trips-panel-close" onClick={requestClose}>
+      Fermer
+    </button>
+  );
   return createPortal(
     <div className="trips-panel-backdrop" onClick={requestClose}>
       <aside
@@ -98,15 +105,23 @@ export default function SidePanel({ kicker, title, summary, onClose, onBack, pan
         aria-label={`${title}, ${kicker}`}
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="trips-panel-header">
+        {/* Vue d'une course : retour et fermeture sur une même ligne, au-dessus du titre. */}
+        {onBack ? (
+          <nav className="trips-panel-nav" aria-label="Panneau">
+            <button type="button" className="trips-panel-close trips-panel-back" onClick={onBack}>
+              <span aria-hidden="true">←</span>
+              {backLabel}
+            </button>
+            {closeButton}
+          </nav>
+        ) : null}
+        <header className={`trips-panel-header${onBack ? ' is-trip' : ''}`}>
           <div>
             <span className="hour-tooltip-kicker">{kicker}</span>
             <h2>{title}</h2>
-            {summary ? <span className="trips-panel-summary">{summary}</span> : null}
+            {summary && !onBack ? <span className="trips-panel-summary">{summary}</span> : null}
           </div>
-          <button ref={closeButtonRef} type="button" className="trips-panel-close" onClick={requestClose}>
-            Fermer
-          </button>
+          {onBack ? null : closeButton}
         </header>
         {children}
       </aside>
