@@ -540,6 +540,8 @@ DETOUR_BACKTRACK_M = 50
 # Comme `shape_matching._ORDER_TOLERANCE_M` : parmi les positions presque aussi proches, la
 # première le long du tracé.
 DETOUR_ORDER_TOLERANCE_M = 15
+# Relevés sur le tracé gardés entre l'arrêt et l'écart : pas ceux d'un véhicule arrêté.
+DETOUR_MIN_STEP_M = 15
 
 
 def _lonlat(point: Point) -> list[float]:
@@ -567,8 +569,9 @@ def detect_detours(
 
     Renvoie `[{"from": rang, "to": rang, "points": [[lon, lat], ...]}]` dans l'ordre du parcours :
     de l'arrêt `from` (dernier avant le relevé situé avant) à l'arrêt `to` (premier après le
-    relevé situé après), rangs dans `stop_ids` ; points du relevé situé avant au relevé situé
-    après. Déviations dont les tronçons se touchent : fusionnées.
+    relevé situé après), rangs dans `stop_ids` ; points relevés entre ces deux arrêts, y compris
+    ceux encore sur le tracé : la carte remplace ces tronçons entiers par la trace. Déviations
+    dont les tronçons se touchent : fusionnées.
     """
     shape = projection.shape
     served = [(rank, position) for rank in range(first, last + 1)
@@ -587,8 +590,11 @@ def detect_detours(
     def along(position: float) -> float:
         return shape.length - position if projection.reversed else position
 
-    detours: list[dict] = []
-    before: tuple[Point, float] | None = None  # dernier relevé situé : position GPS, position le long du tracé
+    # Relevés retenus : position GPS, position le long du tracé (None : hors parcours).
+    kept: list[tuple[Point, float | None]] = []
+    # Écarts : rangs des arrêts `from` et `to`, indices dans `kept` des relevés situés avant et après.
+    found: list[list[int]] = []
+    before: float | None = None  # position le long du tracé du dernier relevé situé
     run: list[Point] = []
     reached = -math.inf
     for _, point in track:
@@ -605,22 +611,45 @@ def detect_detours(
         nearest = min(distance for distance, _ in ahead)
         position = min(position for distance, position in ahead if distance <= nearest + DETOUR_ORDER_TOLERANCE_M)
         if len(run) >= DETOUR_MIN_POINTS and before is not None \
-                and before[1] < served[-1][1] and position > served[0][1]:
-            start_rank = max((rank for rank, stop in served if stop <= before[1]), default=served[0][0])
+                and before < served[-1][1] and position > served[0][1]:
+            start_rank = max((rank for rank, stop in served if stop <= before), default=served[0][0])
             end_rank = min((rank for rank, stop in served if stop >= position and rank > start_rank),
                            default=served[-1][0])
-            detour = {"from": start_rank, "to": end_rank,
-                      "points": [_lonlat(before[0]), *map(_lonlat, run), _lonlat(point)]}
-            if detours and detours[-1]["to"] >= detour["from"]:
-                previous = detours[-1]
-                previous["to"] = max(previous["to"], detour["to"])
-                previous["points"].extend(detour["points"][1:])
+            start = len(kept) - 1
+            kept.extend((off_route, None) for off_route in run)
+            if found and found[-1][1] >= start_rank:
+                found[-1][1] = max(found[-1][1], end_rank)
+                found[-1][3] = len(kept)
             else:
-                detours.append(detour)
+                found.append([start_rank, end_rank, start, len(kept)])
         run = []
-        before = (point, position)
+        kept.append((point, position))
+        before = position
         reached = max(reached, position)
-    return detours
+
+    stop_positions = dict(served)
+    return [{"from": start_rank, "to": end_rank,
+             "points": _detour_points(kept, start, end, stop_positions[start_rank], stop_positions[end_rank])}
+            for start_rank, end_rank, start, end in found]
+
+
+def _detour_points(
+    kept: list[tuple[Point, float | None]], start: int, end: int, first_stop: float, last_stop: float,
+) -> list[list[float]]:
+    """Trace d'un écart (`kept[start:end + 1]`), prolongée des relevés sur le tracé jusqu'aux
+    arrêts qui l'encadrent (positions `first_stop` et `last_stop` le long du tracé)."""
+    points = [point for point, _ in kept[start:end + 1]]
+    for point, position in reversed(kept[:start]):
+        if position is None or position < first_stop:
+            break
+        if distance_m(point, points[0]) >= DETOUR_MIN_STEP_M:
+            points.insert(0, point)
+    for point, position in kept[end + 1:]:
+        if position is None or position > last_stop:
+            break
+        if distance_m(point, points[-1]) >= DETOUR_MIN_STEP_M:
+            points.append(point)
+    return [_lonlat(point) for point in points]
 
 
 def trip_projection(

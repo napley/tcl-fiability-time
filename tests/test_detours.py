@@ -57,6 +57,18 @@ class DetectDetoursTests(unittest.TestCase):
             "points": [lonlat(500), lonlat(750, 300), lonlat(1000, 300), lonlat(1250, 300), lonlat(1500)],
         }])
 
+    def test_trace_starts_and_ends_at_the_stops_around_the_detour(self):
+        # Quitte le tracé 300 m après b, le rejoint 200 m avant d : la carte remplace b-c et c-d
+        # par la trace, qui garde donc les relevés sur le tracé entre b et l'écart, puis jusqu'à d.
+        # Véhicule arrêté à 650 m (deux relevés à 5 m) : un seul point.
+        records = [(0, 0), (400, 0), (550, 0), (650, 0), (655, 0), (800, 0), (900, 300), (1200, 300),
+                   (1300, 0), (1450, 0), (1600, 0), (2000, 0)]
+        self.assertEqual(self.detours(records), [{
+            "from": 1, "to": 3,
+            "points": [lonlat(550), lonlat(655), lonlat(800), lonlat(900, 300), lonlat(1200, 300),
+                       lonlat(1300), lonlat(1450)],
+        }])
+
     def test_curve_between_two_stops_is_not_a_detour(self):
         # Le véhicule suit le crochet du tracé, à 400 m de la droite b-c : pas une déviation
         # (avec des segments droits entre arrêts, les trams T3 et T7 étaient « déviés »).

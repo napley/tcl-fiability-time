@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DETOUR_COLOR, DRIFT_COLORS, splitDetours, straightShape, toTripShape, trimDetour, tripMapData } from './tripShape.ts';
+import { DETOUR_COLOR, DRIFT_COLORS, splitDetours, straightShape, toTripShape, traceConnectors, trimDetour, tripMapData } from './tripShape.ts';
 
 // Ligne de `pattern_shapes` au format réel (scripts/pattern_shapes.py) : JSONB décodé par pg.
 const segments = [
@@ -211,4 +211,31 @@ test('vrai écart entre deux arrêts desservis : gardé, même revenu après le 
   // Arrêt 1 non desservi : les deux tronçons restent quittés.
   const skipped = { from: 0, to: 2, points: [[4.831, 45.76], [4.833, 45.763], [4.847, 45.763], [4.849, 45.76]] as [number, number][] };
   assert.deepEqual(splitDetours([skipped], official).real, [skipped]);
+});
+
+test('trace commencée après l’arrêt : raccord en pointillés, pas de trou (C25)', () => {
+  // Course de 21 h 04 du 27/12/2026 : première position 256 m après Saint-Priest Jules Ferry,
+  // la dernière à 24 m de Centre Sportif.
+  const detour = {
+    from: 1,
+    to: 4,
+    points: [[4.948834, 45.69602], [4.950958, 45.69583], [4.953876, 45.69562], [4.957242, 45.69509]] as [number, number][],
+  };
+  assert.deepEqual(traceConnectors(detour, saintPriest), [[[4.946405, 45.694292], [4.948834, 45.69602]]]);
+  const stops = [0, 1, 2, 3, 4, 5].map((index) => stop(index, 4.94 + index * 0.003, 60));
+  const data = tripMapData(stops, saintPriest, stops.map(() => 'is-steady' as const), { first: 0, last: 5 }, [detour]);
+  assert.deepEqual(data.lines.features.filter((line) => line.properties.dashed).map((line) => line.geometry.coordinates),
+    [[[4.946405, 45.694292], [4.948834, 45.69602]]]);
+  assert.equal(data.approximate, true);
+  assert.equal(data.gpsRouted, true);
+});
+
+test('trace qui dépasse ses arrêts : aucun raccord', () => {
+  const points = [[4.9455, 45.69426], [4.9475, 45.6957], [4.9533, 45.69567], [4.9572, 45.6952], [4.9573, 45.6944]] as [number, number][];
+  assert.deepEqual(traceConnectors({ from: 1, to: 4, points }, saintPriest), []);
+});
+
+test('tronçon suivi retiré : la trace s’arrête à la position qui suit l’arrêt', () => {
+  const points = [...saintPriestDetour.points, [4.95735, 45.6941], [4.95745, 45.6931]] as [number, number][];
+  assert.deepEqual(trimDetour({ ...saintPriestDetour, points }, saintPriest), { from: 1, to: 4, points: points.slice(0, 6) });
 });

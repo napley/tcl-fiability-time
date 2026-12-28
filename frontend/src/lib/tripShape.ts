@@ -86,11 +86,11 @@ export function replacesApproximateOnly(detour: TripDetour, shape: TripShapeResp
  */
 const OFF_ROUTE_M = 150;
 
-/** Position du point le plus proche sur une ligne : distance en mètres et rang du segment. */
-function nearestOnLine([lon, lat]: Coordinate, line: Coordinate[]): { distance: number; leg: number } {
+/** Point le plus proche sur une ligne : distance en mètres, rang du segment et position sur lui (0 à 1). */
+function nearestOnLine([lon, lat]: Coordinate, line: Coordinate[]): { distance: number; leg: number; ratio: number } {
   const metersPerLat = 111_195;
   const metersPerLon = metersPerLat * Math.cos((lat * Math.PI) / 180);
-  let best = { distance: Infinity, leg: 0 };
+  let best = { distance: Infinity, leg: 0, ratio: 0 };
   for (let leg = 0; leg + 1 < line.length; leg += 1) {
     const ax = (line[leg][0] - lon) * metersPerLon;
     const ay = (line[leg][1] - lat) * metersPerLat;
@@ -99,7 +99,7 @@ function nearestOnLine([lon, lat]: Coordinate, line: Coordinate[]): { distance: 
     const squared = dx * dx + dy * dy;
     const ratio = squared === 0 ? 0 : Math.min(1, Math.max(0, -(ax * dx + ay * dy) / squared));
     const distance = Math.hypot(ax + ratio * dx, ay + ratio * dy);
-    if (distance < best.distance) best = { distance, leg };
+    if (distance < best.distance) best = { distance, leg, ratio };
   }
   return best;
 }
@@ -109,7 +109,7 @@ function nearestOnLine([lon, lat]: Coordinate, line: Coordinate[]): { distance: 
  * l'arrêt qui suit le premier relevé revenu sur le tracé : ce relevé peut être juste après un
  * arrêt desservi, et le tronçon suivant, suivi normalement, passerait pour quitté. Un tronçon
  * de bout du tracé officiel est retiré si la trace passe par son arrêt côté écart et n'a aucune
- * position hors du tracé au-delà.
+ * position hors du tracé au-delà ; la trace s'arrête alors à la position qui suit cet arrêt.
  */
 export function trimDetour(detour: TripDetour, shape: TripShapeResponse): TripDetour {
   if (detour.to > shape.segments.length) return detour;
@@ -120,17 +120,41 @@ export function trimDetour(detour: TripDetour, shape: TripShapeResponse): TripDe
   const lastOff = off.lastIndexOf(true);
   if (firstOff === -1) return detour;
   let { from, to } = detour;
+  let firstPoint = 0;
+  let lastPoint = detour.points.length - 1;
   while (to - from > 1 && shape.segments[to - 1].on_route) {
     const { distance, leg } = nearestOnLine(shape.segments[to - 1].coordinates[0], detour.points);
     if (distance > OFF_ROUTE_M || leg < lastOff) break;
     to -= 1;
+    lastPoint = Math.min(lastPoint, leg + 1);
   }
   while (to - from > 1 && shape.segments[from].on_route) {
     const { distance, leg } = nearestOnLine(shape.segments[from].coordinates.at(-1)!, detour.points);
     if (distance > OFF_ROUTE_M || leg >= firstOff) break;
     from += 1;
+    firstPoint = leg;
   }
-  return { ...detour, from, to };
+  return { from, to, points: detour.points.slice(firstPoint, lastPoint + 1) };
+}
+
+/** En dessous, la trace GPS touche l'arrêt : pas de raccord à dessiner. */
+const JOINED_M = 30;
+
+/**
+ * Raccords en ligne droite entre une trace GPS qui remplace des tronçons et les arrêts qui les
+ * bornent, quand elle commence après le premier ou finit avant le second (positions manquantes) :
+ * sans eux, la carte aurait un trou. Une trace qui dépasse l'arrêt n'en a pas besoin.
+ */
+export function traceConnectors(detour: TripDetour, shape: TripShapeResponse): Coordinate[][] {
+  const { points } = detour;
+  const start = shape.segments[detour.from].coordinates[0];
+  const end = shape.segments[detour.to - 1].coordinates.at(-1)!;
+  const connectors: Coordinate[][] = [];
+  const atStart = nearestOnLine(start, points);
+  if (atStart.distance > JOINED_M && atStart.leg === 0 && atStart.ratio === 0) connectors.push([start, points[0]]);
+  const atEnd = nearestOnLine(end, points);
+  if (atEnd.distance > JOINED_M && atEnd.leg === points.length - 2 && atEnd.ratio === 1) connectors.push([points.at(-1)!, end]);
+  return connectors;
 }
 
 /**
@@ -224,7 +248,7 @@ export function tripMapData(
       properties: { index, color: DRIFT_COLORS[driftClass], dashed: driftClass === 'is-unserved' || !segment.on_route },
     });
   });
-  const approximate = lines.some((line) => !shape.segments[line.properties.index].on_route);
+  let approximate = lines.some((line) => !shape.segments[line.properties.index].on_route);
   // Chaque position relevée en point : seuls les points sont mesurés, le trait les relie en droite.
   const gpsPoints: TripMapGpsPoint[] = [];
   const addGpsPoints = (points: Coordinate[], color: string) => {
@@ -241,6 +265,14 @@ export function tripMapData(
       geometry: { type: 'LineString', coordinates: detour.points },
       properties: { index: detour.from, color: DRIFT_COLORS[driftClass], dashed: driftClass === 'is-unserved' },
     });
+    for (const coordinates of traceConnectors(detour, shape)) {
+      approximate = true;
+      lines.push({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates },
+        properties: { index: detour.from, color: DRIFT_COLORS[driftClass], dashed: true },
+      });
+    }
   }
   const detourLines: TripMapDetour[] = real.map((detour) => ({
     type: 'Feature',

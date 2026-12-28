@@ -344,7 +344,7 @@ export default function TripMap({
       {data.approximate ? (
         <p className="trip-map-note">
           {shape?.route === 'wfs' || data.gpsRouted
-            ? 'Tracé approximatif par endroits : pointillés en ligne droite entre deux arrêts.'
+            ? 'Tracé approximatif par endroits : pointillés en ligne droite.'
             : 'Tracé approximatif : arrêts reliés en ligne droite.'}
         </p>
       ) : null}
