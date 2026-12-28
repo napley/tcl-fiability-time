@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lineMapSections, slowMapData, type LinePatternRow } from './slowSegmentsMap.ts';
+import { lineMapEnds, lineMapSections, slowMapData, type LinePatternRow } from './slowSegmentsMap.ts';
 import type { SlowSegment, SlowSegmentGroup } from '@/types';
 
 const segment = (from: number, to: number, onRoute = true) => ({
@@ -8,6 +8,8 @@ const segment = (from: number, to: number, onRoute = true) => ({
 });
 const pattern = (stops: number[], tripCount: number): LinePatternRow => ({
   stop_ids: stops.map(String),
+  start_name: `A${stops[0]}`,
+  end_name: `A${stops.at(-1)}`,
   trip_count: tripCount,
   gid: '1',
   segments: stops.slice(1).map((stop, index) => segment(stops[index], stop)),
@@ -28,6 +30,16 @@ test('lineMapSections : motifs courants, plus les tronçons lents des motifs rar
 test('lineMapSections : tracé en nombre différent des arrêts, motif ignoré', () => {
   const broken = { ...pattern([1, 2, 3], 97), segments: [segment(1, 2)] };
   assert.deepEqual(lineMapSections([broken], group), []);
+});
+
+test('lineMapEnds : bouts du motif le plus fréquent au tracé valide', () => {
+  const broken = { ...pattern([5, 6], 200), segments: [] };
+  const { start, end } = lineMapEnds([broken, pattern([1, 2, 3], 97), pattern([2, 3, 4], 60)]);
+  assert.equal(start?.name, 'A1');
+  assert.deepEqual(start?.coordinates, segment(1, 2).coordinates[0]);
+  assert.equal(end?.name, 'A3');
+  assert.deepEqual(end?.coordinates, segment(2, 3).coordinates[1]);
+  assert.deepEqual(lineMapEnds([]), { start: null, end: null });
 });
 
 test('slowMapData : couleur de la pire moyenne, pire tronçon au-dessus, tronçon sans tracé omis', () => {

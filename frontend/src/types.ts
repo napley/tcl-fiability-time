@@ -280,8 +280,21 @@ export interface LineMapSection extends TripShapeSegment {
   to_stop_id: string;
 }
 
+/** Premier ou dernier arrêt du trajet le plus courant vers un terminus. */
+export interface LineMapEnd {
+  name: string;
+  coordinates: [number, number];
+}
+
+export interface LineMapDirection {
+  direction_id: string;
+  sections: LineMapSection[];
+  start: LineMapEnd | null;
+  end: LineMapEnd | null;
+}
+
 export interface LineMapResponse {
   lineId: string;
   /** Un tracé par terminus de l'encart (`SlowSegmentGroup`). */
-  directions: { direction_id: string; sections: LineMapSection[] }[];
+  directions: LineMapDirection[];
 }

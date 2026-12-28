@@ -41,3 +41,26 @@ export const FRENCH_LOCALE = {
   'NavigationControl.ZoomOut': 'Dézoomer',
   'NavigationControl.ResetBearing': 'Remettre le nord en haut',
 };
+
+const ARROW_PX = 32;
+
+/** Flèche de sens de circulation, pointe à droite (sens de la ligne) : noire, bordée de blanc. */
+export function directionArrow(): ImageData {
+  const canvas = document.createElement('canvas');
+  canvas.width = ARROW_PX;
+  canvas.height = ARROW_PX;
+  const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+  context.beginPath();
+  context.moveTo(7, 5);
+  context.lineTo(28, 16);
+  context.lineTo(7, 27);
+  context.lineTo(12, 16);
+  context.closePath();
+  context.lineJoin = 'round';
+  context.lineWidth = 5;
+  context.strokeStyle = '#ffffff';
+  context.stroke();
+  context.fillStyle = '#0f172a';
+  context.fill();
+  return context.getImageData(0, 0, ARROW_PX, ARROW_PX);
+}

@@ -1,6 +1,6 @@
 import { pool } from '@/lib/db';
 import { cachedByLine } from '@/lib/lineCache';
-import { lineMapSections, type LinePatternRow } from '@/lib/slowSegmentsMap';
+import { lineMapEnds, lineMapSections, type LinePatternRow } from '@/lib/slowSegmentsMap';
 import {
   EVENING_PEAK,
   groupSlowSegments,
@@ -117,7 +117,9 @@ async function loadLineMap(lineId: string): Promise<LineMapResponse> {
        WHERE line_id = $1 AND service_date = ANY($2::date[]) AND source = 'mesure'
        GROUP BY direction_id, stop_ids
      )
-     SELECT motifs.direction_id, motifs.stop_ids, motifs.trip_count, trace.gid, trace.segments
+     SELECT motifs.direction_id, motifs.stop_ids, motifs.trip_count, trace.gid, trace.segments,
+            COALESCE(depart.stop_name, motifs.stop_ids[1]) AS start_name,
+            COALESCE(arrivee.stop_name, motifs.stop_ids[cardinality(motifs.stop_ids)]) AS end_name
      FROM motifs
      CROSS JOIN LATERAL (
        SELECT gid, segments
@@ -126,15 +128,17 @@ async function loadLineMap(lineId: string): Promise<LineMapResponse> {
        ORDER BY (valid_from <= $3::date) DESC, abs(valid_from - $3::date)
        LIMIT 1
      ) AS trace
+     LEFT JOIN stops AS depart ON depart.stop_id = motifs.stop_ids[1]
+     LEFT JOIN stops AS arrivee ON arrivee.stop_id = motifs.stop_ids[cardinality(motifs.stop_ids)]
      ORDER BY motifs.trip_count DESC`,
     [lineId, dates, lastDate],
   );
   return {
     lineId,
-    directions: groups.map((group) => ({
-      direction_id: group.direction_id,
-      sections: lineMapSections(patterns.rows.filter((row) => row.direction_id === group.direction_id), group),
-    })),
+    directions: groups.map((group) => {
+      const rows = patterns.rows.filter((row) => row.direction_id === group.direction_id);
+      return { direction_id: group.direction_id, sections: lineMapSections(rows, group), ...lineMapEnds(rows) };
+    }),
   };
 }
 

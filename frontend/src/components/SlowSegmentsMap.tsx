@@ -1,18 +1,35 @@
 'use client';
 
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { FullscreenControl, getVersion, Map as MapLibreMap, NavigationControl, setWorkerUrl } from 'maplibre-gl';
+import { FullscreenControl, getVersion, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from 'maplibre-gl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import MapCredits from './MapCredits';
-import { FIT_OPTIONS, FRENCH_LOCALE, MAP_STYLE_URL, NO_WEBGL, sizeByZoom, webglAvailable } from '@/lib/mapBase';
+import { directionArrow, FIT_OPTIONS, FRENCH_LOCALE, MAP_STYLE_URL, NO_WEBGL, sizeByZoom, webglAvailable } from '@/lib/mapBase';
 import { formatLostTime, worstMean } from '@/lib/slowSegments';
 import { sectionBounds, sectionKey, slowMapData } from '@/lib/slowSegmentsMap';
-import type { LineMapResponse, LineMapSection, SlowSegmentGroup } from '@/types';
+import type { LineMapDirection, LineMapEnd, LineMapResponse, SlowSegmentGroup } from '@/types';
 
 setWorkerUrl(`/api/map-worker?v=${getVersion()}`);
 
 const PICK_RADIUS_PX = 12;
+// Place des étiquettes de départ et d'arrivée au-dessus et en dessous du tracé.
+const LINE_PADDING = { top: 44, bottom: 44, left: 28, right: 28 };
 const ROUTE_COLOR = '#475569';
+
+/**
+ * Étiquette d'un bout de la ligne, tournée vers l'intérieur de la carte pour ne pas être coupée :
+ * au-dessus du bout le plus au nord, vers la droite du bout le plus à l'ouest.
+ */
+function endLabel(kind: 'Départ' | 'Arrivée', end: LineMapEnd, other: LineMapEnd): Marker {
+  const above = end.coordinates[1] > other.coordinates[1]
+    || (end.coordinates[1] === other.coordinates[1] && kind === 'Départ');
+  const west = end.coordinates[0] <= other.coordinates[0];
+  const element = document.createElement('div');
+  element.className = `slow-segments-end${kind === 'Arrivée' ? ' is-arrival' : ''}`;
+  element.textContent = `${kind} : ${end.name}`;
+  return new Marker({ element, anchor: `${above ? 'bottom' : 'top'}-${west ? 'left' : 'right'}`, offset: [0, above ? -7 : 7] })
+    .setLngLat(end.coordinates);
+}
 
 interface SlowSegmentsMapProps {
   lineId: string;
@@ -31,7 +48,8 @@ export default function SlowSegmentsMap({ lineId, group, selected, onSelect }: S
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [failure, setFailure] = useState(() => (webglAvailable() ? '' : NO_WEBGL));
-  const [sections, setSections] = useState<LineMapSection[] | null>(null);
+  const [direction, setDirection] = useState<Omit<LineMapDirection, 'direction_id'> | null>(null);
+  const sections = direction?.sections ?? null;
   const onSelectRef = useRef(onSelect);
   const selectedRef = useRef(selected);
   useEffect(() => {
@@ -45,7 +63,8 @@ export default function SlowSegmentsMap({ lineId, group, selected, onSelect }: S
       .then(async (response) => {
         if (!response.ok) throw new Error();
         const { directions } = await response.json() as LineMapResponse;
-        setSections(directions.find((item) => item.direction_id === group.direction_id)?.sections ?? []);
+        setDirection(directions.find((item) => item.direction_id === group.direction_id)
+          ?? { sections: [], start: null, end: null });
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailure('Impossible de charger le tracé de la ligne.');
@@ -59,7 +78,7 @@ export default function SlowSegmentsMap({ lineId, group, selected, onSelect }: S
   const frame = (map: MapLibreMap, key: string | null, duration: number) => {
     const section = key === null ? undefined : sections?.find((item) => sectionKey(item) === key);
     const bounds = section ? sectionBounds([section]) : data?.bounds;
-    if (bounds) map.fitBounds(bounds, { padding: section ? 70 : FIT_OPTIONS.padding, maxZoom: 15, duration });
+    if (bounds) map.fitBounds(bounds, { padding: section ? 70 : LINE_PADDING, maxZoom: 15, duration });
   };
 
   useEffect(() => {
@@ -71,7 +90,7 @@ export default function SlowSegmentsMap({ lineId, group, selected, onSelect }: S
         container,
         style: MAP_STYLE_URL,
         bounds: data.bounds,
-        fitBoundsOptions: FIT_OPTIONS,
+        fitBoundsOptions: { padding: LINE_PADDING, maxZoom: FIT_OPTIONS.maxZoom },
         attributionControl: false,
         cooperativeGestures: true,
         dragRotate: false,
@@ -89,6 +108,12 @@ export default function SlowSegmentsMap({ lineId, group, selected, onSelect }: S
     map.keyboard.disableRotation();
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new FullscreenControl({ container: frameRef.current ?? container }), 'top-right');
+
+    const { start, end } = direction ?? { start: null, end: null };
+    if (start && end) {
+      endLabel('Départ', start, end).addTo(map);
+      endLabel('Arrivée', end, start).addTo(map);
+    }
 
     map.on('load', () => {
       const round = { 'line-cap': 'round', 'line-join': 'round' } as const;
@@ -127,6 +152,18 @@ export default function SlowSegmentsMap({ lineId, group, selected, onSelect }: S
           'circle-color': '#ffffff',
           'circle-stroke-width': sizeByZoom(1, 2.5),
           'circle-stroke-color': ['get', 'color'],
+        },
+      });
+      // Une flèche au milieu de chaque tronçon, dans le sens de circulation ; dézoomée, la carte
+      // n'en garde que ce qui tient sans se chevaucher.
+      map.addImage('direction-arrow', directionArrow(), { pixelRatio: 2 });
+      map.addLayer({
+        id: 'line-arrows', type: 'symbol', source: 'line-route',
+        layout: {
+          'symbol-placement': 'line-center',
+          'icon-image': 'direction-arrow',
+          'icon-rotation-alignment': 'map',
+          'icon-padding': 12,
         },
       });
       if (selectedRef.current) frame(map, selectedRef.current, 0);
@@ -195,6 +232,7 @@ export default function SlowSegmentsMap({ lineId, group, selected, onSelect }: S
       </div>
       <p className="trip-map-note slow-segments-legend">
         <span><i className="is-route" />Tracé officiel</span>
+        <span><b aria-hidden="true">➤</b> Sens de circulation</span>
         <span><i className="is-slow" />1 à 3 min perdues</span>
         <span><i className="is-bad" />Plus de 3 min</span>
         <span>Couleur du pire moment (journée, matin ou soir).</span>

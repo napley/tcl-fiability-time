@@ -5,11 +5,13 @@
 import { worstMean } from './slowSegments.ts';
 import { DRIFT_COLORS, toTripShape, type PatternShapeRow } from './tripShape.ts';
 import { driftClass } from './tripStops.ts';
-import type { LineMapSection, SlowSegment, SlowSegmentGroup } from '@/types';
+import type { LineMapEnd, LineMapSection, SlowSegment, SlowSegmentGroup } from '@/types';
 
 /** Motif vers un terminus (suite d'arrêts), nombre de courses et tronçons de `pattern_shapes`. */
 export interface LinePatternRow extends PatternShapeRow {
   stop_ids: string[];
+  start_name: string;
+  end_name: string;
   trip_count: number;
 }
 
@@ -45,6 +47,19 @@ export function lineMapSections(patterns: LinePatternRow[], group: SlowSegmentGr
     });
   }
   return [...sections.values()];
+}
+
+/** Départ et arrivée du motif le plus fréquent au tracé valide, pour situer le sens de circulation. */
+export function lineMapEnds(patterns: LinePatternRow[]): { start: LineMapEnd | null; end: LineMapEnd | null } {
+  for (const pattern of patterns) {
+    const { segments } = toTripShape(pattern, pattern.stop_ids.length);
+    if (segments.length === 0) continue;
+    return {
+      start: { name: pattern.start_name, coordinates: segments[0].coordinates[0] },
+      end: { name: pattern.end_name, coordinates: segments[segments.length - 1].coordinates.at(-1) as Coordinate },
+    };
+  }
+  return { start: null, end: null };
 }
 
 type Coordinate = [number, number];
