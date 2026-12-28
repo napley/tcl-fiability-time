@@ -2,6 +2,7 @@
 
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
+  FullscreenControl,
   getVersion,
   Map as MapLibreMap,
   NavigationControl,
@@ -10,6 +11,7 @@ import {
   type MapMouseEvent,
 } from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
+import { formatCompactDelta } from '@/lib/journeys';
 import type { DriftClass } from '@/lib/tripStops';
 import { DETOUR_COLOR, tripMapData } from '@/lib/tripShape';
 import type { TripDetour, TripShapeResponse, TripStop } from '@/types';
@@ -20,6 +22,26 @@ import type { TripDetour, TripShapeResponse, TripStop } from '@/types';
 const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 // Rayon de sélection d'un arrêt autour du clic ou du toucher, en pixels.
 const PICK_RADIUS_PX = 14;
+// Traits et pastilles grossissent entre ces deux zooms : sur une longue ligne vue en entier
+// (environ 50 m par pixel à 10), des pastilles de taille fixe se toucheraient et cacheraient
+// la dérive des tronçons.
+const OVERVIEW_ZOOM = 10;
+const FULL_SIZE_ZOOM = 12.5;
+// Arrêt figé depuis la courbe ou la liste : la carte s'en approche si elle est plus loin que cela.
+const STOP_ZOOM = 13.5;
+const FIT_OPTIONS = { padding: 32, maxZoom: 16 };
+
+type SizeValue = number | ExpressionSpecification;
+
+/** Taille selon le zoom : `far` sur la course entière d'une longue ligne, `near` de près. */
+function sizeByZoom(far: SizeValue, near: SizeValue): ExpressionSpecification {
+  return ['interpolate', ['linear'], ['zoom'], OVERVIEW_ZOOM, far, FULL_SIZE_ZOOM, near] as ExpressionSpecification;
+}
+
+/** Valeur selon l'importance de l'arrêt (`TripMapStopRank`). */
+function byRank(terminus: number, late: number, minor: number): ExpressionSpecification {
+  return ['match', ['get', 'rank'], 'terminus', terminus, 'late', late, minor];
+}
 
 setWorkerUrl(`/api/map-worker?v=${getVersion()}`);
 
@@ -46,6 +68,8 @@ const FRENCH_LOCALE = {
   'CooperativeGesturesHandler.WindowsHelpText': 'Ctrl + molette pour zoomer',
   'CooperativeGesturesHandler.MacHelpText': '⌘ + molette pour zoomer',
   'CooperativeGesturesHandler.MobileHelpText': 'Deux doigts pour déplacer la carte',
+  'FullscreenControl.Enter': 'Agrandir la carte',
+  'FullscreenControl.Exit': 'Réduire la carte',
   'Map.Title': 'Carte de la course',
   'NavigationControl.ZoomIn': 'Zoomer',
   'NavigationControl.ZoomOut': 'Dézoomer',
@@ -62,6 +86,8 @@ interface TripMapProps {
   /** Écarts au tracé officiel relevés par GPS (`/api/trips/stops`). */
   detours: TripDetour[];
   highlighted: number | null;
+  /** Arrêt figé par un clic (courbe, liste ou carte). */
+  pinned: boolean;
   /** Survol d'un arrêt à la souris (sans clic). */
   onHover: (index: number) => void;
   /** Clic ou toucher d'un arrêt (`touch` : sélection sans figer, comme dans la liste). */
@@ -76,8 +102,9 @@ interface TripMapProps {
  * Chargée à la demande (onglet « Carte ») : MapLibre n'alourdit pas le reste du site.
  */
 export default function TripMap({
-  shape, stops, segments, range, detours, highlighted, onHover, onPick,
+  shape, stops, segments, range, detours, highlighted, pinned, onHover, onPick,
 }: TripMapProps) {
+  const frameRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   // Composant chargé côté navigateur seulement (`ssr: false`) : document disponible.
@@ -85,23 +112,47 @@ export default function TripMap({
   // Derniers rappels et arrêt sélectionné, lus par les écouteurs de la carte (posés une fois).
   const callbacksRef = useRef({ onHover, onPick });
   const highlightedRef = useRef(highlighted);
+  const pinnedRef = useRef(pinned);
+  // Course entière à l'écran : gardée au changement de taille (plein écran), jusqu'au premier geste.
+  const wholeTripRef = useRef(true);
+  // Arrêt choisi sur la carte elle-même : elle ne bouge pas sous le pointeur.
+  const pickedOnMapRef = useRef<number | null>(null);
   useEffect(() => {
     callbacksRef.current = { onHover, onPick };
     highlightedRef.current = highlighted;
+    pinnedRef.current = pinned;
   });
 
   const data = shape ? tripMapData(stops, shape, segments, range, detours) : null;
 
+  /** Approche l'arrêt si la carte est trop éloignée pour le distinguer, ou s'il est hors cadre. */
+  const showStop = (map: MapLibreMap, index: number, approach: boolean) => {
+    const stop = stops[index];
+    if (!stop || stop.stop_lat === null || stop.stop_lon === null) return;
+    const center: [number, number] = [stop.stop_lon, stop.stop_lat];
+    const tooFar = approach && map.getZoom() < STOP_ZOOM;
+    if (!tooFar && map.getBounds().contains(center)) return;
+    wholeTripRef.current = false;
+    map.easeTo({ center, duration: 300, ...(tooFar ? { zoom: STOP_ZOOM } : {}) });
+  };
+
+  const showWholeTrip = () => {
+    if (!mapRef.current || !data?.bounds) return;
+    wholeTripRef.current = true;
+    mapRef.current.fitBounds(data.bounds, { ...FIT_OPTIONS, duration: 300 });
+  };
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container || !data || !data.bounds || mapRef.current || failure) return;
+    const { bounds } = data;
     let map: MapLibreMap;
     try {
       map = new MapLibreMap({
         container,
         style: MAP_STYLE_URL,
-        bounds: data.bounds,
-        fitBoundsOptions: { padding: 32, maxZoom: 16 },
+        bounds,
+        fitBoundsOptions: FIT_OPTIONS,
         attributionControl: false,
         cooperativeGestures: true,
         dragRotate: false,
@@ -116,9 +167,18 @@ export default function TripMap({
       return;
     }
     mapRef.current = map;
+    wholeTripRef.current = true;
     map.touchZoomRotate.disableRotation();
     map.keyboard.disableRotation();
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
+    map.addControl(new FullscreenControl({ container: frameRef.current ?? container }), 'top-right');
+    // Geste du lecteur (déplacement, zoom, boutons ±) : son cadrage n'est plus modifié.
+    map.on('movestart', (event) => {
+      if (event.originalEvent) wholeTripRef.current = false;
+    });
+    map.on('resize', () => {
+      if (wholeTripRef.current) map.fitBounds(bounds, { ...FIT_OPTIONS, duration: 0 });
+    });
 
     let touch = false;
     const rememberPointer = (event: PointerEvent) => {
@@ -151,7 +211,7 @@ export default function TripMap({
         type: 'line',
         source: 'trip-lines',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#ffffff', 'line-width': 9 },
+        paint: { 'line-color': '#ffffff', 'line-width': sizeByZoom(6, 9) },
       });
       map.addLayer({
         id: 'trip-lines',
@@ -159,14 +219,14 @@ export default function TripMap({
         source: 'trip-lines',
         filter: ['!', ['get', 'dashed']],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': ['get', 'color'], 'line-width': 5 },
+        paint: { 'line-color': ['get', 'color'], 'line-width': sizeByZoom(4, 5) },
       });
       map.addLayer({
         id: 'trip-lines-dashed',
         type: 'line',
         source: 'trip-lines',
         filter: ['get', 'dashed'],
-        paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-dasharray': [1.5, 1.2] },
+        paint: { 'line-color': ['get', 'color'], 'line-width': sizeByZoom(3, 4), 'line-dasharray': [1.5, 1.2] },
       });
       // Trajet relevé par GPS hors du tracé officiel : au-dessus des tronçons, sous les arrêts.
       map.addSource('trip-detours', { type: 'geojson', data: data.detours });
@@ -175,7 +235,7 @@ export default function TripMap({
         type: 'line',
         source: 'trip-detours',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#ffffff', 'line-width': 8 },
+        paint: { 'line-color': '#ffffff', 'line-width': sizeByZoom(6, 8) },
       });
       map.addLayer({
         id: 'trip-detours',
@@ -191,9 +251,9 @@ export default function TripMap({
         type: 'circle',
         source: 'trip-gps-points',
         paint: {
-          'circle-radius': 3,
+          'circle-radius': sizeByZoom(1, 3),
           'circle-color': ['get', 'color'],
-          'circle-stroke-width': 1.5,
+          'circle-stroke-width': sizeByZoom(0, 1.5),
           'circle-stroke-color': '#ffffff',
         },
       });
@@ -202,10 +262,11 @@ export default function TripMap({
         id: 'trip-stops',
         type: 'circle',
         source: 'trip-stops',
+        layout: { 'circle-sort-key': byRank(2, 1, 0) },
         paint: {
-          'circle-radius': 5,
+          'circle-radius': sizeByZoom(byRank(4, 2.5, 1.25), 5),
           'circle-color': ['case', ['==', ['get', 'state'], 'unserved'], '#e2e8f0', ['get', 'color']],
-          'circle-stroke-width': 2,
+          'circle-stroke-width': sizeByZoom(byRank(1.5, 0.75, 0.5), 2),
           'circle-stroke-color': ['case', known, '#ffffff', '#94a3b8'],
         },
       });
@@ -221,6 +282,8 @@ export default function TripMap({
           'circle-stroke-color': '#0f172a',
         },
       });
+      // Arrêt figé dans la liste ou la courbe avant l'ouverture de la carte.
+      if (pinnedRef.current && highlightedRef.current !== null) showStop(map, highlightedRef.current, true);
     });
 
     map.on('mousemove', (event) => {
@@ -230,7 +293,9 @@ export default function TripMap({
     });
     map.on('click', (event) => {
       const index = stopAt(event);
-      if (index !== null) callbacksRef.current.onPick(index, touch);
+      if (index === null) return;
+      pickedOnMapRef.current = index;
+      callbacksRef.current.onPick(index, touch);
     });
 
     return () => {
@@ -242,29 +307,40 @@ export default function TripMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data !== null]);
 
-  // Arrêt sélectionné (courbe, liste ou carte) : entouré, et ramené dans le cadre s'il en sort.
+  // Arrêt sélectionné (courbe, liste ou carte) : entouré, et ramené dans le cadre s'il en sort ;
+  // figé ailleurs que sur la carte, elle s'en approche.
   useEffect(() => {
+    if (!pinned) pickedOnMapRef.current = null;
     const map = mapRef.current;
     if (!map || !map.getLayer('trip-stop-highlight')) return;
     map.setFilter('trip-stop-highlight', ['==', ['get', 'index'], highlighted ?? -1]);
-    const stop = highlighted === null ? undefined : stops[highlighted];
-    if (stop && stop.stop_lat !== null && stop.stop_lon !== null
-      && !map.getBounds().contains([stop.stop_lon, stop.stop_lat])) {
-      map.easeTo({ center: [stop.stop_lon, stop.stop_lat], duration: 300 });
-    }
-  }, [highlighted, stops]);
+    if (highlighted !== null) showStop(map, highlighted, pinned && pickedOnMapRef.current !== highlighted);
+    // `showStop` ne dépend que des arrêts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [highlighted, pinned, stops]);
 
   if (failure) return <p className="status-message">{failure}</p>;
   if (!data) return <p className="status-message" role="status">Chargement du tracé…</p>;
   if (!data.bounds) return <p className="trip-view-empty">Aucun arrêt localisé : carte impossible.</p>;
+  const selected = highlighted === null ? undefined : stops[highlighted];
   return (
     <div className="trip-map">
-      <div
-        ref={containerRef}
-        className="trip-map-canvas"
-        role="region"
-        aria-label="Carte de la course : la liste des arrêts donne les mêmes informations"
-      />
+      <div ref={frameRef} className="trip-map-frame">
+        <div
+          ref={containerRef}
+          className="trip-map-canvas"
+          role="region"
+          aria-label="Carte de la course : la liste des arrêts donne les mêmes informations"
+        />
+        <button type="button" className="trip-map-whole" onClick={showWholeTrip}>Course entière</button>
+        {/* Plein écran seulement : la ligne de détail sous la courbe n'y est plus visible. */}
+        {selected ? (
+          <p className="trip-map-selected">
+            {selected.stop_name}
+            {selected.delay_sec === null ? '' : ` : ${formatCompactDelta(selected.delay_sec)} min`}
+          </p>
+        ) : null}
+      </div>
       {data.approximate ? (
         <p className="trip-map-note">
           {shape?.route === 'wfs' || data.gpsRouted

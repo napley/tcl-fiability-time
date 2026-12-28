@@ -2,6 +2,12 @@
 
 Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres), **site** (affichage), **collecte** (données relevées) et **données** (constats sur le réseau ou les sources). Une ligne par changement ; le fonctionnement détaillé est dans le [README](README.md) et ses documents (`doc/calculs.md`, `doc/site.md`). Le serveur et le déploiement n’y figurent pas.
 
+## 28/12/2026
+
+### Site
+
+- **Carte des longues lignes** : traits et pastilles plus fins quand la course est vue en entier, terminus et arrêts en retard mis en avant ; carte agrandissable en plein écran, bouton « Course entière », et zoom sur l’arrêt choisi d’un clic dans la courbe ou la liste (doc/site.md, « Carte »).
+
 ## 22/12/2026
 
 ### Site

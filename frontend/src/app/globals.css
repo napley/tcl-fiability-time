@@ -2505,6 +2505,53 @@ h1 {
   border-radius: 8px;
 }
 
+.trip-map-frame {
+  position: relative;
+}
+
+/* Agrandie : plein écran du navigateur, ou repli de MapLibre (iPhone) par sa classe. */
+.trip-map-frame:fullscreen .trip-map-canvas,
+.trip-map-frame.maplibregl-pseudo-fullscreen .trip-map-canvas {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.trip-map-whole,
+.trip-map-selected {
+  position: absolute;
+  left: 10px;
+  z-index: 2;
+  margin: 0;
+  padding: 5px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #172033;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.trip-map-whole {
+  top: 10px;
+  cursor: pointer;
+}
+
+.trip-map-whole:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.trip-map-selected {
+  bottom: 24px;
+  display: none;
+}
+
+.trip-map-frame:fullscreen .trip-map-selected,
+.trip-map-frame.maplibregl-pseudo-fullscreen .trip-map-selected {
+  display: block;
+}
+
 .trip-map-note {
   margin: 0;
   color: #64748b;
@@ -2527,6 +2574,10 @@ h1 {
 }
 
 @media (pointer: coarse) {
+  .trip-map-whole {
+    min-height: 40px;
+  }
+
   .trip-view-tab {
     min-height: 40px;
   }

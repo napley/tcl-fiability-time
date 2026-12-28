@@ -102,10 +102,16 @@ export interface TripMapLine {
 /** État d'un arrêt, comme sa pastille dans la liste : retard connu, non daté, non desservi. */
 export type TripMapStopState = 'known' | 'undated' | 'unserved';
 
+/**
+ * Importance d'un arrêt sur la carte dézoomée (longue ligne) : terminus et arrêts en retard
+ * restent visibles, les autres s'effacent pour laisser voir la dérive des tronçons.
+ */
+export type TripMapStopRank = 'terminus' | 'late' | 'minor';
+
 export interface TripMapPoint {
   type: 'Feature';
   geometry: { type: 'Point'; coordinates: Coordinate };
-  properties: { index: number; name: string; color: string; state: TripMapStopState };
+  properties: { index: number; name: string; color: string; state: TripMapStopState; rank: TripMapStopRank };
 }
 
 export interface TripMapGpsPoint {
@@ -187,6 +193,9 @@ export function tripMapData(
   stops.forEach((stop, index) => {
     if (stop.stop_lat === null || stop.stop_lon === null) return;
     const state: TripMapStopState = !served(index) ? 'unserved' : stop.delay_sec === null ? 'undated' : 'known';
+    const status = delayStatus(stop.delay_sec);
+    const late = state === 'known' && (status === 'orange' || status === 'rouge');
+    const rank: TripMapStopRank = index === 0 || index === stops.length - 1 ? 'terminus' : late ? 'late' : 'minor';
     points.push({
       type: 'Feature',
       geometry: { type: 'Point', coordinates: [stop.stop_lon, stop.stop_lat] },
@@ -194,7 +203,8 @@ export function tripMapData(
         index,
         name: stop.stop_name,
         state,
-        color: state === 'known' ? STATUS_COLORS[delayStatus(stop.delay_sec)] : '#ffffff',
+        rank,
+        color: state === 'known' ? STATUS_COLORS[status] : '#ffffff',
       },
     });
   });

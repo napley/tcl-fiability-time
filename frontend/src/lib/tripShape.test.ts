@@ -67,6 +67,14 @@ test('tronçons colorés comme la liste, pointillés hors du tracé ou non desse
   assert.deepEqual(data.bounds, [[4.83, 45.76], [4.845, 45.76]]);
 });
 
+test('carte dézoomée : terminus et arrêts en retard mis en avant', () => {
+  // Plus de 5 min : en retard (delayStatus) ; un arrêt non desservi ne l'est jamais.
+  const stops = [stop(0, 4.83, 400), stop(1, 4.835, 301), stop(2, 4.84, 300), stop(3, 4.845, null), stop(4, 4.85, 400), stop(5, 4.855, 60)];
+  const data = tripMapData(stops, straightShape(stops), stops.map(() => null), { first: 0, last: 3 });
+  assert.deepEqual(data.points.features.map((feature) => feature.properties.rank),
+    ['terminus', 'late', 'minor', 'minor', 'minor', 'terminus']);
+});
+
 test('arrêt sans coordonnées : pas de pastille, tracé gardé', () => {
   const stops = [stop(0, 4.83, 60), stop(1, null, 120), stop(2, 4.84, 90), stop(3, 4.845, 100)];
   const data = tripMapData(stops, shape, [null, 'is-steady', 'is-steady', 'is-steady'], { first: 0, last: 3 });

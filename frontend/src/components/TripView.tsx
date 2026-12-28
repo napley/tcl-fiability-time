@@ -839,6 +839,7 @@ export default function TripView({ lineId, serviceDate, journey, backLabel, onBa
                   range={range}
                   detours={detours}
                   highlighted={highlighted}
+                  pinned={pinned}
                   onHover={(index) => {
                     if (!pinned) setHighlighted(index);
                   }}
