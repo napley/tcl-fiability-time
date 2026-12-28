@@ -4,6 +4,49 @@ Règles de calcul du projet : journée de service, rapprochement avec le GTFS, r
 
 ## Calculs
 
+### Classement d’une course
+
+Tous les cas possibles, de la course prévue à sa couleur. Pour suivre un exemple pas à pas : [D’une annonce TCL à une couleur sur le site](schemas.md). Les noms suivis de `()` sont les fonctions du code ; `tests/test_doc_diagrams.py` vérifie qu’elles existent.
+
+```mermaid
+flowchart TD
+    C["Course prévue au GTFS"] --> VU{{"Vue dans le flux ou mesurée par GPS ?"}}
+    VU -->|non| ABS["Planifiée, absente du flux"]
+    VU -->|"oui : départ et arrivée,<br/>chacun de son côté"| GPS{{"Mesuré par GPS ?<br/>measured_endpoints(), relayed_arrival()"}}
+
+    GPS -->|"oui : mesure ◉"| BILAN{{"Que sait-on de la course ?"}}
+    GPS -->|non| EST{{"Estimation E de TCL ?<br/>_endpoint_delays()"}}
+    EST -->|oui| SUS{{"En avance de plus de 20 min ?"}}
+    EST -->|"non, arrivée seulement"| REP{{"Dernière position GPS exploitable ?<br/>gps_fallback_arrival()"}}
+    EST -->|"non, départ : inconnu"| BILAN
+    SUS -->|oui| SUSV["⚠ Annonce incohérente<br/>hors statistiques"]
+    SUS -->|"non : estimation"| BILAN
+    REP -->|"oui : repli GPS<br/>non : inconnue"| BILAN
+
+    BILAN -->|"ni départ ni arrivée"| PLAN["Planifiée<br/>horaire théorique seul"]
+    BILAN -->|"départ seul"| DEP["Départ connu seulement<br/>pas de couleur d’arrivée"]
+    BILAN -->|"arrivée connue"| COUL{{"Retard à l’arrivée<br/>delayStatus()"}}
+
+    COUL -->|"avance > 5 min"| BLEU["Bleu"]
+    COUL -->|"± 5 min"| VERT["Vert"]
+    COUL -->|"+5 à +15 min"| ORANGE["Orange"]
+    COUL -->|"> +15 min"| ROUGE["Rouge"]
+
+    classDef gris fill:#94a3b8,stroke:#64748b,color:#0f172a
+    classDef bleu fill:#3b82f6,stroke:#1d4ed8,color:#ffffff
+    classDef vert fill:#22c55e,stroke:#15803d,color:#0f172a
+    classDef orange fill:#f97316,stroke:#c2410c,color:#0f172a
+    classDef rouge fill:#ef4444,stroke:#b91c1c,color:#0f172a
+    class ABS,PLAN,DEP,SUSV gris
+    class BLEU bleu
+    class VERT vert
+    class ORANGE orange
+    class ROUGE rouge
+```
+
+- La grille applique les mêmes seuils à la **médiane** des retards à l’arrivée du créneau, sans les annonces incohérentes.
+- Trajet modifié (`detect_turns`) : du côté modifié, seule la mesure GPS à l’arrêt desservi compte, jamais l’estimation ni le repli.
+
 ### Journée de service
 
 La date de service d’une course est la **date civile de son départ prévu** (heure de Paris) : la journée D regroupe les départs de 00:00 à 23:59. Un horaire GTFS au-delà de 24:00 (ex. `25:00`, course rattachée au calendrier de la veille) tombe sur le jour suivant : un bus de nuit du samedi à 01:00 apparaît dans la colonne du dimanche.

@@ -11,6 +11,7 @@ Ce README donne la vue d’ensemble ; le détail est dans `doc/`. Ensemble, ils 
 | Fichier | Contenu |
 |---|---|
 | [`doc/calculs.md`](doc/calculs.md) | Règles de calcul : journée de service, rapprochement GTFS, retards au départ, à l’arrivée et à chaque arrêt, mesures GPS, couleurs, versions du GTFS, alertes, coupures de collecte |
+| [`doc/schemas.md`](doc/schemas.md) | Schémas : vue générale du traitement, puis comment le retard d’une course est calculé et affiché |
 | [`doc/site.md`](doc/site.md) | Comportement du site : grille, panneaux, vue d’une course, encarts, routes d’API, référencement |
 | [`doc/exploitation.md`](doc/exploitation.md) | Collecte, agrégation et import, base de données, installation sur le serveur, mises à jour, sauvegardes |
 | [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md) | Format réel des sources (passages, alertes, GTFS, tracés WFS, SIRI Lite, NeTEx, bus-tracker.fr), extraits, hypothèses ouvertes |
@@ -88,6 +89,7 @@ tcl-fiability-time/
 ├── README.md, ROADMAP.md, CHANGELOG.md, AGENTS.md
 ├── doc/
 │   ├── calculs.md                    # Règles de calcul, GTFS, alertes, coupures
+│   ├── schemas.md                    # Schémas : traitement, calcul et affichage d'un retard
 │   ├── site.md                       # Comportement du site
 │   ├── exploitation.md               # Collecte, import, base, serveur, mises à jour
 │   ├── api-donnees-grand-lyon.md     # Format réel des sources (API, WFS, SIRI Lite, NeTEx, GTFS)
