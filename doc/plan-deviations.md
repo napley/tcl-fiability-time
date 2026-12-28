@@ -74,7 +74,7 @@ Calculée sur la partie desservie d’une **course de bus** suivie par GPS, par 
 
 **Acceptation** : `make test` ; recalcul d’une journée sur le serveur (`make pipeline AGGREGATE_ARGS="--service-date …"`) et volume de la colonne noté dans `doc/exploitation.md` ; journées depuis le 04/12/2026 (début des positions) : `--service-date-from … --service-date-to …` en tâche de fond.
 
-**Code fait le 22/12/2026** : colonne `trip_stop_delays.detours` (migration par `make db-migrate`), `--shapes-dir` du calcul journalier (`deployment/run.sh`), `stop_delays.detours` pour la source `mesure` ; détail dans `doc/calculs.md`, « Écart au tracé officiel ». Volume estimé sur la copie locale : 93 à 284 Ko de JSON par jour (5 points par écart en médiane, 84 au plus). Reste à faire sur le serveur : mise à jour, puis recalcul des journées depuis le 04/12/2026.
+**Code fait le 22/12/2026** : colonne `trip_stop_delays.detours` (migration par `make db-migrate`), `--shapes-dir` du calcul journalier (`deployment/run.sh`), `stop_delays.detours` pour la source `mesure` ; détail dans `doc/calculs.md`, « Écart au tracé officiel ». Volume estimé sur la copie locale : 93 à 284 Ko de JSON par jour (5 points par écart en médiane, 84 au plus). **Recalcul fait sur le serveur**, vérifié le 28/12/2026 sur les journées du 04 au 27/12 : 6 à 11 % des courses suivies par GPS ont un écart, 144 à 609 Ko par jour depuis le 09/12 (370 Ko en moyenne). Aucune course suivie les 05 et 06/12 : collecte des positions arrêtée du 05/12 00:36 au 07/12 13:13 UTC par un refus HTTP 401 isolé (corrigé depuis), journées non récupérables.
 
 ### Étape 3 — Affichage
 
