@@ -3693,3 +3693,111 @@ h1 {
   color: #2563eb;
   cursor: pointer;
 }
+
+/* « Où la ligne perd du temps » (SlowSegments), sous la grille. */
+.slow-segments {
+  margin-top: 20px;
+  padding: 12px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.slow-segments h2 {
+  margin: 0 0 4px;
+  color: #172033;
+  font-size: 1.05rem;
+}
+
+.slow-segments p {
+  margin: 0 0 8px;
+}
+
+.slow-segments-table {
+  width: 100%;
+  margin: 12px 0;
+  border-collapse: collapse;
+}
+
+.slow-segments-table caption {
+  padding-bottom: 4px;
+  color: #172033;
+  font-weight: 700;
+  text-align: left;
+}
+
+.slow-segments-table th,
+.slow-segments-table td {
+  padding: 6px 8px;
+  border-top: 1px solid #e2e8f0;
+  text-align: right;
+}
+
+.slow-segments-table th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.slow-segments-table thead th {
+  border-top: 0;
+  color: #64748b;
+  font-size: 0.78rem;
+}
+
+.slow-segments-table tbody th {
+  font-weight: 600;
+}
+
+.slow-segments-value {
+  white-space: nowrap;
+}
+
+.slow-segments-value.is-slow { color: #c2410c; font-weight: 700; }
+.slow-segments-value.is-bad { color: #b91c1c; font-weight: 700; }
+
+.slow-segments .slow-segments-note {
+  margin-bottom: 0;
+  color: #64748b;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 640px) {
+  /* Un tronçon par bloc : son nom, puis une ligne par valeur avec son libellé. */
+  .slow-segments-table thead {
+    display: none;
+  }
+
+  .slow-segments-table,
+  .slow-segments-table caption,
+  .slow-segments-table tbody,
+  .slow-segments-table tr,
+  .slow-segments-table tbody th,
+  .slow-segments-table td {
+    display: block;
+  }
+
+  .slow-segments-table tr {
+    padding: 8px 0;
+    border-top: 1px solid #e2e8f0;
+  }
+
+  .slow-segments-table tbody th,
+  .slow-segments-table td {
+    padding: 2px 0;
+    border-top: 0;
+  }
+
+  .slow-segments-table td {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .slow-segments-table td::before {
+    color: #64748b;
+    content: attr(data-label);
+    font-weight: 400;
+  }
+}

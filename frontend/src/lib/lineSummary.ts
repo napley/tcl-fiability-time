@@ -41,7 +41,7 @@ export function formatMedianDelay(seconds: number): string {
 }
 
 /** Période couverte : « du 9 au 15 décembre 2026 » ou « le 15 décembre 2026 ». */
-export function summaryPeriod(data: LineSummaryData): string {
+export function summaryPeriod(data: Pick<LineSummaryData, 'firstDate' | 'lastDate'>): string {
   if (data.firstDate === data.lastDate) return `le ${frenchDate(data.lastDate)}`;
   const [first, last] = [frenchDate(data.firstDate), frenchDate(data.lastDate)];
   const firstParts = first.split(' ');

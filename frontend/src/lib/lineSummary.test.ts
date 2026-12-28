@@ -35,7 +35,7 @@ test('summaryPeriod : même mois, mois différents, années différentes, un jou
     summaryPeriod({ ...base, firstDate: '2026-12-28', lastDate: '2027-01-03' }),
     'du 28 décembre 2026 au 3 janvier 2027',
   );
-  assert.equal(summaryPeriod({ ...base, firstDate: '2026-12-15', dayCount: 1 }), 'le 15 décembre 2026');
+  assert.equal(summaryPeriod({ ...base, firstDate: '2026-12-15' }), 'le 15 décembre 2026');
 });
 
 test('formatMedianDelay', () => {

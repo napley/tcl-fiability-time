@@ -6,6 +6,7 @@ import DayPanel, { type DayPanelTarget } from './DayPanel';
 import TripsPanel, { type TripsPanelTarget } from './TripsPanel';
 import EndDatePicker from './EndDatePicker';
 import LineSelector from './LineSelector';
+import SlowSegments from './SlowSegments';
 import {
   DAY_ON_TIME_GREEN_MIN,
   DAY_ON_TIME_ORANGE_MIN,
@@ -752,6 +753,7 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
         compareLoading={loadingCompare}
         removedDays={removedDays}
       />}
+      {filtersInitialized && selectedLine ? <SlowSegments key={selectedLine} lineId={selectedLine} /> : null}
       {tripsPanel ? (
         <TripsPanel
           key={`${tripsPanel.lineId}:${tripsPanel.serviceDate}:${tripsPanel.hour}:${tripsPanel.tripId ?? ''}`}

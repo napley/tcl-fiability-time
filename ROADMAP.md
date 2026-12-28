@@ -17,18 +17,18 @@ Le site est en production et répond à « ma ligne est-elle à l’heure ? », 
 
 - **Arrivées de la 115 à Bellecour** : presque jamais datées jusqu’au 24/12/2026, presque toutes depuis le 25/12. Si cela se confirme, corriger [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md).
 - **Correction de 48 s du repli GPS des bus** (`GPS_FALLBACK_BUS_CORRECTION_SEC`) : à remesurer si une version du GTFS change les marges de fin de parcours.
+- **Où la ligne perd du temps** : relire les tronçons affichés après deux ou trois semaines normales de janvier 2027 ; décembre mêle grève, Fête des Lumières et vacances.
 
 ## Idées, par ordre d’intérêt
 
 Aucune n’est décidée ; chacune commence par une mesure sur les données réelles.
 
-1. **Points noirs d’une ligne** : les tronçons où elle perd du temps, sur plusieurs semaines. Les retards par arrêt sont déjà en base (`trip_stop_delays`).
-2. **Arrêts sautés en milieu de ligne** : les marquer « non desservis », à partir des écarts au tracé relevés par GPS. Les extrémités (demi-tour, départ en cours de route) le sont déjà.
-3. **Portions de ligne sans service** : afficher « service interrompu » au lieu d’une absence de données. TCL ne les décrit que dans le texte des alertes ; [Lyon Pocket](https://github.com/solal3105/alerte-tcl) en tire un fichier `coupures.json` (usage non commercial, source à citer).
-4. **Contenu propre à chaque ligne** : quelques phrases de plus que le résumé actuel, utiles au lecteur et au référencement.
-5. **Navettes de remplacement** (course absente du GTFS) : les rattacher à leur ligne et à l’heure de départ observée.
-6. **Recalcul demandé depuis le site**, seulement si les recalculs deviennent fréquents : le site écrit une demande en base, un service du serveur la valide et l’exécute. Page authentifiée, hors d’Internet ; jamais de `sudo` ni d’accès à Docker pour le site.
-7. **Archive des captures en `.jsonl`** : un fichier par jour en ajout continu, plus robuste à un arrêt brutal que des JSON séparés.
+1. **Arrêts sautés en milieu de ligne** : les marquer « non desservis », à partir des écarts au tracé relevés par GPS. Les extrémités (demi-tour, départ en cours de route) le sont déjà.
+2. **Portions de ligne sans service** : afficher « service interrompu » au lieu d’une absence de données. TCL ne les décrit que dans le texte des alertes ; [Lyon Pocket](https://github.com/solal3105/alerte-tcl) en tire un fichier `coupures.json` (usage non commercial, source à citer).
+3. **Contenu propre à chaque ligne** : quelques phrases de plus que le résumé actuel, utiles au lecteur et au référencement.
+4. **Navettes de remplacement** (course absente du GTFS) : les rattacher à leur ligne et à l’heure de départ observée.
+5. **Recalcul demandé depuis le site**, seulement si les recalculs deviennent fréquents : le site écrit une demande en base, un service du serveur la valide et l’exécute. Page authentifiée, hors d’Internet ; jamais de `sudo` ni d’accès à Docker pour le site.
+6. **Archive des captures en `.jsonl`** : un fichier par jour en ajout continu, plus robuste à un arrêt brutal que des JSON séparés.
 
 ## Écarté, et pourquoi
 

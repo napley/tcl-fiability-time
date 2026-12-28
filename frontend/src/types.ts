@@ -243,3 +243,33 @@ export interface AboutResponse {
 export interface StatusResponse {
   tasks: TaskRun[] | null;
 }
+
+/** Tronçon où la ligne perd du temps : moyennes en secondes, nulles sans assez de passages. */
+export interface SlowSegment {
+  from_name: string;
+  to_name: string;
+  trip_count: number;
+  mean_sec: number;
+  /** Part des passages qui perdent plus d'une minute (0 à 1). */
+  slow_share: number;
+  morning_sec: number | null;
+  evening_sec: number | null;
+}
+
+export interface SlowSegmentGroup {
+  direction_id: string;
+  segments: SlowSegment[];
+}
+
+/** Réponse de `/api/lines/slow-segments`. */
+export interface SlowSegmentsResponse {
+  lineId: string;
+  /** Journées avec au moins une course mesurée, bornes incluses (null sans aucune). */
+  firstDate: string | null;
+  lastDate: string | null;
+  dayCount: number;
+  schoolHolidayCount: number;
+  /** Tronçons avec assez de passages pour une moyenne ; 0 : on ne peut rien conclure. */
+  evaluatedSegments: number;
+  groups: SlowSegmentGroup[];
+}
