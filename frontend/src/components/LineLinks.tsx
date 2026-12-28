@@ -14,9 +14,9 @@ export default async function LineLinks() {
   }
   if (lineIds.length === 0) return null;
   return (
-    <nav className="line-links" aria-label="Toutes les lignes">
-      <details>
-        <summary>Toutes les lignes</summary>
+    <details className="page-help line-links">
+      <summary>Toutes les lignes</summary>
+      <nav aria-label="Toutes les lignes">
         {groupLines(lineIds).map((group) => (
           <div key={group.label} className="line-links-group">
             <h2>{group.label}</h2>
@@ -27,7 +27,7 @@ export default async function LineLinks() {
             </ul>
           </div>
         ))}
-      </details>
-    </nav>
+      </nav>
+    </details>
   );
 }

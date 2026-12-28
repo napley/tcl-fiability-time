@@ -143,23 +143,14 @@ h1 {
   margin-top: 4px;
 }
 
-.line-links {
-  margin-top: 16px;
-  color: #536176;
-  font-size: 0.82rem;
-}
-
-.line-links summary {
-  width: fit-content;
-  min-height: 28px;
-  color: #2563eb;
-  cursor: pointer;
-}
-
-.line-links summary:focus-visible,
+/* Même bandeau repliable que « Statut » et « Les données du projet » (`.page-help`), à la suite. */
 .line-links a:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
+}
+
+.line-links li + li {
+  margin-top: 0;
 }
 
 .line-links h2 {
@@ -3425,7 +3416,8 @@ h1 {
 
 /* « Statut » puis « Les données du projet » : deux liens repliables qui se suivent, sans
    marge entre eux (la zone de toucher de 44 px suffit à les séparer). */
-.status-info + .project-info {
+.status-info + .project-info,
+.project-info + .line-links {
   margin-top: 0;
 }
 
