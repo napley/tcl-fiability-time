@@ -21,7 +21,7 @@ D est **close** après l’arrivée de sa dernière course, plus une marge (2 h 
 
 Pour chaque passage (`coursetheorique` + `ligne`) :
 
-1. `trip_id` exact, après décodage des caractères échappés du flux (`_x0040_` → `@`, `_x00A3_` → `£`) ;
+1. `trip_id` exact, après décodage des caractères échappés du flux (`_x0040_` → `@`, `_x00A3_` → `£`), sur la ligne annoncée (`route_id` ou nom court) : les numéros courts des cars (`410`) désignent d’autres courses d’une version du GTFS à l’autre ;
 2. **pas de repli sur le dernier segment du `trip_id`** : il numérote une course dans chaque service et désigne des courses différentes d’un service à l’autre (`550_T4A-174AB_02201005`, vers 05:10, a pour homonyme `550_T4A-172AE_02201005`, prévue à 17:24) ; ce repli donnerait des retards faux et rattacherait des passages à une journée déjà importée ;
 3. sinon pas de correspondance : la course est classée à l’heure de sa première observation, sans durée ni retard (`--require-gtfs` interdit ce repli en mode export ; le mode journalier exige le GTFS).
 

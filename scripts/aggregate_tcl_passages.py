@@ -69,10 +69,19 @@ from scripts.aggregation.sources import (
 from scripts.aggregation.store import deduplicate_passages_on_disk  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# Import fait, mais des passages ont été écartés (capturés après l'import de leur date) :
+# Import fait, mais des passages estimés ont été écartés (capturés après l'import de leur date) :
 # code distinct pour que le service passe en échec et que l'alerte (OnFailure=) parte,
 # alors que l'état du rattrapage est bien mis à jour.
 IMPORTED_WITH_WARNINGS_EXIT = 3
+
+
+def late_observations_exit(late: list[dict]) -> int:
+    """Code de sortie selon les passages écartés : 3 si l'un d'eux est estimé en temps réel (`E`).
+
+    Un horaire théorique (`T`) écarté ne fait perdre aucune mesure : le journal suffit.
+    """
+    return IMPORTED_WITH_WARNINGS_EXIT if any(item["type"] == "E" for item in late) else 0
+
 
 def export_json(
     stats_list: list[dict],
@@ -387,8 +396,7 @@ def _run_daily_import(args, gtfs, gtfs_username, gtfs_password) -> int:
             )
         if len(late) > 20:
             print(f"  … et {len(late) - 20} autre(s).", file=sys.stderr)
-        return IMPORTED_WITH_WARNINGS_EXIT
-    return 0
+    return late_observations_exit(late)
 
 
 def _read_last_imported_service_date(state_file: Path) -> date | None:

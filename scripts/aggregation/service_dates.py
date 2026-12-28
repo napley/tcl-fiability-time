@@ -165,11 +165,22 @@ def trip_schedule_for(gtfs: dict | None, trip_id: str, line_id: str) -> dict | N
     Pas de repli sur le dernier segment du trip_id (ex. 00201005) : il numérote
     une course dans chaque service et désigne des courses différentes d'un service
     à l'autre (550_T4A-174AB_02201005 observée à 05:10, 550_T4A-172AE_02201005
-    prévue à 17:24). `line_id` est conservé pour les appelants (clé de cache).
+    prévue à 17:24).
+
+    La ligne annoncée (`route_id` ou nom court) doit être celle de la course : les cars ont
+    des numéros courts (`410`) que chaque version du GTFS réattribue, et les captures du
+    lendemain matin sont lues avec le GTFS de la journée calculée.
     """
     if not gtfs:
         return None
-    return gtfs.get("trip_schedules", {}).get(normalize_gtfs_trip_id(trip_id))
+    schedule = gtfs.get("trip_schedules", {}).get(normalize_gtfs_trip_id(trip_id))
+    if schedule is None:
+        return None
+    route_id = schedule.get("route_id")
+    route = gtfs.get("routes", {}).get(route_id)
+    if route and line_id not in (route_id, str(route.get("route_short_name", "")).strip()):
+        return None
+    return schedule
 
 def schedule_direction_id(gtfs: dict, schedule: dict) -> str:
     terminal = gtfs.get("stops", {}).get(schedule.get("last_stop_id"), {})

@@ -156,6 +156,19 @@ class TripMatchingTests(unittest.TestCase):
             "510_T7-6506M_00201010",
         )
 
+    def test_trip_number_reused_by_another_line_does_not_match(self):
+        # Cars : `420` est une course de la 5001 à 20:14 dans cette version du GTFS, et peut
+        # désigner une course du matin d'une autre ligne (5138) dans la suivante.
+        self.assertIsNotNone(trip_schedule_for(self.gtfs, "420", "5001"))
+        self.assertIsNotNone(trip_schedule_for(self.gtfs, "420", "231"))
+        self.assertIsNone(trip_schedule_for(self.gtfs, "420", "5138"))
+        passage = {
+            "ligne": "5138", "coursetheorique": "420", "heurepassage": "2026-12-10 06:30:00",
+            "type": "T", "delaipassage": "55 min", "id": 29045,
+            "last_update_fme": "2026-12-10 05:35:00",
+        }
+        self.assertEqual(service_date_for_observation(passage, self.gtfs, {}), "2026-12-10")
+
     def test_unmatched_morning_passage_stays_on_its_own_day(self):
         # Passage réel du 25/11/2026 : auparavant associé à la course de 21:26, donc au 24/11.
         passage = {

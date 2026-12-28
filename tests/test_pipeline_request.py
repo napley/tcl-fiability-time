@@ -143,7 +143,7 @@ class ParallelTests(unittest.TestCase):
         for day in started:
             self.assertIn(f"[{day}] Pipeline terminé", lines)
             self.assertIn(f"[{day}] ligne 2", lines)
-        self.assertEqual(lines[-1], "Recalcul en 2 processus : 3 journée(s), 0 en échec, passages écartés le 2026-12-05")
+        self.assertEqual(lines[-1], "Recalcul en 2 processus : 3 journée(s), 0 en échec, passages estimés écartés le 2026-12-05")
 
     def test_run_splits_a_range_when_workers_are_set(self):
         with tempfile.TemporaryDirectory() as directory:

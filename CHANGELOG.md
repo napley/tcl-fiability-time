@@ -14,6 +14,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Calculs
 
+- **Cars** : une course n’est plus rapprochée de celle d’une autre ligne qui portait le même numéro dans la version précédente du GTFS (doc/calculs.md).
 - **Écart au tracé officiel** : la trace GPS est gardée d’un arrêt à l’autre, et non plus seulement à partir du relevé où le bus s’éloigne du tracé (doc/calculs.md, « Écart au tracé officiel »). Effet sur les journées déjà calculées après leur recalcul.
 
 ## 22/12/2026

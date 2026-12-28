@@ -310,6 +310,8 @@ def aggregate_and_import_by_service_date(
                             flush=True,
                         )
                     late_observations[key]["captures"] += 1
+                    if passage.get("type") == "E":
+                        late_observations[key]["type"] = "E"
                     continue
                 if service_date not in buckets:
                     buckets[service_date] = DailyPassageBucket(service_date, work_dir)

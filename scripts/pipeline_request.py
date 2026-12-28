@@ -40,7 +40,7 @@ VALUE_OPTIONS = {
 FLAG_OPTIONS = {"--catch-up", "--verbose"}
 # Processus simultanés au plus (garde-fou : chacun prend environ 1,1 Go).
 MAX_WORKERS = 8
-# Code du calcul journalier : import fait, passages écartés (aggregate_tcl_passages.py).
+# Code du calcul journalier : import fait, passages estimés écartés (aggregate_tcl_passages.py).
 IMPORTED_WITH_WARNINGS_EXIT = 3
 LINE_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
@@ -151,7 +151,7 @@ def day_arguments(arguments: list[str], day: date) -> list[str]:
 
 
 def combined_exit(codes: list[int]) -> int:
-    """Code le plus grave : 1 si un calcul a échoué, 3 si des passages ont été écartés, 0 sinon."""
+    """Code le plus grave : 1 si un calcul a échoué, 3 si des passages estimés ont été écartés, 0 sinon."""
     if any(code not in (0, IMPORTED_WITH_WARNINGS_EXIT) for code in codes):
         return 1
     return IMPORTED_WITH_WARNINGS_EXIT if IMPORTED_WITH_WARNINGS_EXIT in codes else 0
@@ -189,7 +189,7 @@ def run_parallel(arguments: list[str], days: list[date], workers: int, spawn=sub
     warned = [day.isoformat() for day, code in sorted(codes.items()) if code == IMPORTED_WITH_WARNINGS_EXIT]
     print(f"Recalcul en {workers} processus : {len(days)} journée(s), {len(failed)} en échec"
           + (f" ({', '.join(failed)})" if failed else "")
-          + (f", passages écartés le {', '.join(warned)}" if warned else ""), flush=True)
+          + (f", passages estimés écartés le {', '.join(warned)}" if warned else ""), flush=True)
     return combined_exit(list(codes.values()))
 
 

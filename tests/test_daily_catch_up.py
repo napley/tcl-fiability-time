@@ -9,7 +9,12 @@ from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-from scripts.aggregate_tcl_passages import _run_catch_up, last_closed_service_date, main
+from scripts.aggregate_tcl_passages import (
+    _run_catch_up,
+    last_closed_service_date,
+    late_observations_exit,
+    main,
+)
 
 PARIS = ZoneInfo("Europe/Paris")
 BUFFER = timedelta(hours=2, minutes=10)
@@ -163,6 +168,13 @@ class CatchUpTests(unittest.TestCase):
             code = main()
         self.assertEqual(code, 1)
         self.assertEqual(recorded, [("aggregate", False)])
+
+
+class LateObservationsExitTests(unittest.TestCase):
+    def test_only_estimated_passages_make_the_service_fail(self):
+        self.assertEqual(late_observations_exit([]), 0)
+        self.assertEqual(late_observations_exit([{"type": "T"}, {"type": "T"}]), 0)
+        self.assertEqual(late_observations_exit([{"type": "T"}, {"type": "E"}]), 3)
 
 
 if __name__ == "__main__":
