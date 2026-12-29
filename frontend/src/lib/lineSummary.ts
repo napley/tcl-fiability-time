@@ -139,7 +139,7 @@ function routeFigures(main: LineDirectionSummary[]): LineFigure[] {
       value: inMinutes(scheduled),
       label: 'de trajet prévu',
       detail: measured.length === routes.length
-        ? `${inMinutes(measured)} au GPS, hors abords des terminus` : undefined,
+        ? `${inMinutes(measured)} via GPS, hors abords des terminus` : undefined,
     });
   }
   figures.push({ value: range(routes.map(({ stopCount }) => stopCount)), label: 'arrêts par trajet' });

@@ -39,7 +39,7 @@ import { fetchTripShape, splitDetours, straightShape } from '@/lib/tripShape';
 import type { TripDetour, TripJourney, TripShapeResponse, TripStop, TripStopsResponse } from '@/types';
 import dynamic from 'next/dynamic';
 import DelayCurve from './DelayCurve';
-import { MeasuredMark } from './TripTable';
+import MeasuredMark from './MeasuredMark';
 
 // Carte (V4) chargée au premier clic sur l'onglet : MapLibre n'alourdit pas le reste du site.
 const TripMap = dynamic(() => import('./TripMap'), {

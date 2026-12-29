@@ -2,6 +2,7 @@ import { cachedNetwork } from '@/lib/network';
 import type { NetworkCard, RankedLine } from '@/lib/networkSummary';
 import { linePath } from '@/lib/seo';
 import LineFigures from './LineFigures';
+import MeasuredMark from './MeasuredMark';
 
 function Ranking({ title, lines }: { title: string; lines: RankedLine[] }) {
   return (
@@ -13,7 +14,7 @@ function Ranking({ title, lines }: { title: string; lines: RankedLine[] }) {
             {/* Lien ordinaire : la page de la ligne est rendue par le serveur. */}
             <a href={linePath(lineId)}>
               <span className="network-ranking-name">{name}</span>
-              <small>{gpsPercent} % au GPS</small>
+              <small><MeasuredMark /> {gpsPercent} % via GPS</small>
               <strong className={`is-${status}`}>{percent} %</strong>
             </a>
           </li>

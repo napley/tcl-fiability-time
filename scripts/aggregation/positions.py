@@ -13,7 +13,8 @@ biaisées au départ (le départ réel est 2 à 3 min plus tard en médiane, con
   d'une course (V3, `measured_stop_delays`), passage interpolé le long du parcours ;
 - **terminus** : entrée dans un rayon de 150 m.
   Si la trace de la course ne l'atteint jamais, les relevés du même véhicule publiés
-  ensuite sous une autre course de la même ligne prennent le relais (`relayed_arrival`).
+  ensuite sous une autre course de la même ligne prennent le relais (`relayed_arrival`) ;
+  si elle s'arrête en approche, les derniers mètres sont complétés (`approach_arrival`).
 
 Un passage est daté au milieu des deux relevés qui l'encadrent (±30 s à 60 s
 d'intervalle), jamais au-delà de 3 min d'écart (5 min pour l'arrivée de
@@ -61,6 +62,20 @@ EARLY_TERMINUS_PASS_M = 1000
 # P90 120 s pour 4 à 5 min d'écart, contre 46 % au-delà de 2 min pour 5 à 6 min (décision
 # du 09/12/2026). Les départs et `compare_positions` gardent MAX_GAP.
 MAX_ARRIVAL_GAP = timedelta(minutes=5)
+# Arrivée en approche (`approach_arrival`) : les trams (une position par minute) quittent
+# souvent le flux à 150-500 m du terminus et y reviennent 6 à 10 min plus tard sous la course
+# suivante. Les derniers mètres sont comptés à APPROACH_SPEED_MPS. Contrôle sur les 17 et
+# 18/12/2026 (arrivées mesurées, relevé précédent pris comme dernier) : 1 071 arrivées de tram,
+# erreur médiane +14 s, 90 % à 35 s au plus ; autres lignes +1 s et 26 s.
+APPROACH_RADIUS_M = 500
+APPROACH_SPEED_MPS = 5
+# Avance minimale entre les deux derniers relevés : un véhicule arrêté n'est pas en approche.
+APPROACH_MIN_STEP_M = 30
+# Dernière position répétée telle quelle avant la perte du véhicule (220 vers Givors, 17/12/2026) :
+# admise jusqu'à cette durée (557 arrivées vérifiées, 90 % à 28 s au plus) ; au-delà, véhicule arrêté.
+APPROACH_MAX_REPEAT = timedelta(seconds=90)
+# Arrivée par relais datée à plus de ce délai du dernier relevé : l'approche est plus précise.
+RELAY_PRECISE_DELAY = timedelta(minutes=1)
 
 VEHICLE_FILE = re.compile(r"(\d{8}T\d{6})\.\d+Z\.vm\.json(\.xz)?$")
 VEHICLE_ARCHIVE = re.compile(r"(\d{4}-\d{2}-\d{2})\.vm\.tar(\.xz)?$")
@@ -250,42 +265,90 @@ def arrival_track(
     return track[start:]
 
 
+def approach_arrival(
+    track: list[tuple[datetime, Point]], stop_ids, coordinates: dict[str, Point],
+) -> datetime | None:
+    """Arrivée d'une course dont la trace s'arrête en approche du terminus, sans l'atteindre.
+
+    Le dernier relevé est à APPROACH_RADIUS_M au plus du terminus, s'en est rapproché depuis le
+    précédent (MAX_GAP au plus entre les deux ; dernière position répétée admise pendant
+    APPROACH_MAX_REPEAT) et se situe en fin de parcours (`locate_track` :
+    une ligne en boucle peut frôler son terminus en route). L'entrée dans le rayon du terminus
+    est datée en comptant la distance restante à APPROACH_SPEED_MPS (70 s au plus).
+    """
+    points = [coordinates.get(stop_id) for stop_id in stop_ids]
+    terminus = points[-1]
+    if terminus is None or len(track) < 2:
+        return None
+    moment, last = track[-1]
+    index = len(track) - 1
+    while index > 0 and track[index - 1][1] == last:
+        index -= 1
+    reached = track[index][0]  # première fois à la dernière position
+    if index == 0 or moment - reached > APPROACH_MAX_REPEAT:
+        return None
+    before, previous = track[index - 1]
+    distance = distance_m(terminus, last)
+    if (
+        not TERMINUS_RADIUS_M < distance <= APPROACH_RADIUS_M
+        or distance_m(terminus, previous) - distance < APPROACH_MIN_STEP_M
+        or reached - before > MAX_GAP
+        or any(distance_m(terminus, point) <= TERMINUS_RADIUS_M for _, point in track)
+    ):
+        return None
+    item = locate_track(track, points)[-1]
+    if item is None:
+        return None
+    lengths = [distance_m(a, b) if a is not None and b is not None else 0.0 for a, b in zip(points, points[1:])]
+    if sum(lengths[item[2]:]) - item[3] * lengths[item[2]] > EARLY_TERMINUS_PASS_M:
+        return None
+    return moment + timedelta(seconds=(distance - TERMINUS_RADIUS_M) / APPROACH_SPEED_MPS)
+
+
 def measured_endpoints(
     track: list[tuple[datetime, Point]],
     stops: tuple[tuple[str, ...], list[int], list[int]],
     coordinates: dict[str, Point],
     calendar_day: date,
     relay: list[tuple[datetime, Point]] = (),
+    approach: bool = True,
 ) -> dict:
     """Retards au départ et à l'arrivée mesurés par GPS, en secondes.
 
     `stops` : arrêts de la course avec heures d'arrivée et de départ prévues (GTFS),
     `calendar_day` : jour du calendrier GTFS de la course, `relay` : relevés du même
-    véhicule sous sa course suivante (`relayed_arrival`, arrivée seulement). Renvoie
-    `{"start_delay_sec", "end_delay_sec", "rejected", "relayed"}` : une valeur vaut None
+    véhicule sous sa course suivante (`relayed_arrival`, arrivée seulement), `approach` :
+    arrivée complétée si la trace s'arrête en approche (`approach_arrival`), à exclure pour un
+    demi-tour. Renvoie
+    `{"start_delay_sec", "end_delay_sec", "rejected", "relayed", "approached"}` : une valeur vaut None
     si elle n'est pas datable ou hors des garde-fous ; `rejected` nomme les mesures
     écartées (`depart`, `arrivee`) pour le résumé du pipeline ; `relayed` indique une
-    arrivée datée par relais.
+    arrivée datée par relais, `approached` une arrivée datée en approche.
     """
     stop_ids, arrivals, departures = stops
     midnight = datetime.combine(calendar_day, datetime.min.time())
     track = sorted(track)
-    result = {"start_delay_sec": None, "end_delay_sec": None, "rejected": [], "relayed": False}
+    result = {"start_delay_sec": None, "end_delay_sec": None, "rejected": [], "relayed": False,
+              "approached": False}
     if len(stop_ids) < 2:
         return result
 
     first, last = coordinates.get(stop_ids[0]), coordinates.get(stop_ids[-1])
     departed = gps_departure(track, first) if first else None
     arrived = gps_arrival(track, last, MAX_ARRIVAL_GAP) if last else None
-    relayed = False
+    relayed = approached = False
     if arrived is None and last:
         arrived = relayed_arrival(track, sorted(relay), last)
         relayed = arrived is not None
+        if approach and (arrived is None or arrived - track[-1][0] > RELAY_PRECISE_DELAY):
+            approaching = approach_arrival(track, stop_ids, coordinates)
+            if approaching is not None:
+                arrived, relayed, approached = approaching, False, True
     # Entrée dans le rayon du terminus avant le départ : véhicule qui finit sa course précédente.
     if departed is not None and arrived is not None and departed >= arrived:
         result["rejected"] = ["depart", "arrivee"]
         return result
-    if arrived is not None and not relayed:
+    if arrived is not None and not relayed and not approached:
         # Ligne en boucle : entrée en milieu de course écartée (`arrival_track`).
         arrived = gps_arrival(arrival_track(track, stop_ids, coordinates), last, MAX_ARRIVAL_GAP)
 
@@ -301,6 +364,7 @@ def measured_endpoints(
         else:
             result["rejected"].append(label)
     result["relayed"] = relayed and result["end_delay_sec"] is not None
+    result["approached"] = approached and result["end_delay_sec"] is not None
     return result
 
 
@@ -1014,7 +1078,7 @@ def measure_service_date(
     trajets modifiés dans `tracks.turns`). Renvoie `(mesures, compteurs)` :
     `mesures[trip_id]` = résultat de `measured_endpoints` pour les courses qui ont au moins
     une extrémité mesurée, un trajet modifié, un repli GPS ou un arrêt daté ; `compteurs` donne le nombre de départs et
-    d'arrivées mesurés (dont `arrivees_relais`, datées par relais), de trajets modifiés et
+    d'arrivées mesurés (dont `arrivees_relais`, datées par relais, et `arrivees_approche`, en approche), de trajets modifiés et
     de mesures écartées par les garde-fous (résumé du pipeline).
 
     Trajet modifié : départ et arrivée se mesurent aux arrêts réellement desservis, les plus
@@ -1047,7 +1111,7 @@ def measure_service_date(
     turns = getattr(tracks, "turns", {})
     projections: dict = {}
     measured: dict[str, dict] = {}
-    counts = {"departs": 0, "arrivees": 0, "arrivees_relais": 0, "trajets_modifies": 0, "ecartes": 0,
+    counts = {"departs": 0, "arrivees": 0, "arrivees_relais": 0, "arrivees_approche": 0, "trajets_modifies": 0, "ecartes": 0,
               "courses_deviees": 0}
     for trip_id, track in tracks.items():
         schedule = schedules.get(trip_id)
@@ -1063,7 +1127,7 @@ def measure_service_date(
         modified = (first, last) != (0, len(stops[0]) - 1)
         served = tuple(column[first:last + 1] for column in stops)
         relay = track_points(relays[trip_id]) if trip_id in relays and "end" not in turn else []
-        result = measured_endpoints(points, served, coordinates, calendar_day, relay)
+        result = measured_endpoints(points, served, coordinates, calendar_day, relay, approach="end" not in turn)
         if modified:
             stop_ids, arrivals, departures = stops
             result.update(
@@ -1119,5 +1183,6 @@ def measure_service_date(
         counts["departs"] += result["start_delay_sec"] is not None
         counts["arrivees"] += result["end_delay_sec"] is not None
         counts["arrivees_relais"] += result["relayed"]
+        counts["arrivees_approche"] += result["approached"]
         measured[trip_id] = result
     return measured, counts

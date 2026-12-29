@@ -8,12 +8,17 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 - **Choix de la ligne** : flèche du champ centrée, menu ouvert ou fermé, et plus de vide sous le champ tant qu’aucune ligne n’est choisie ; police plus lisible (Inter), servie par le site.
 - **Accueil** : le bandeau, les trois étapes et « Comment lire ces chiffres » présentent aussi le résumé de la ligne, ses ralentissements et la carte des vitesses.
+- **Retirer la ligne** : une croix dans le champ de choix ramène à l’accueil.
 - **État du réseau** à l’accueil : part des arrivées à l’heure sur 7 jours, jour par jour, et lignes les plus et les moins ponctuelles (doc/site.md, « Le réseau ces 7 derniers jours »).
 - **Présentation de la ligne** : une phrase d’accroche et des chiffres clés en tuiles ; ponctualité, terminus, nombre d’arrêts, temps de trajet prévu et mesuré par GPS (hors abords des terminus), courses par jour et suivi GPS (doc/site.md, « Référencement »).
 - **Détail heure par heure** : dans son propre bloc, avec une introduction qui explique les barres.
 - **Mobile** : réglages et légende de « Où la ligne perd du temps » sans débordement, tableau des tronçons plus compact, étiquettes de départ et d’arrivée jamais coupées sur les cartes.
 - **Cartes** : flèches de sens de circulation et étiquettes « Départ » et « Arrivée » aussi sur la carte d’une course ; sur celles de la ligne, un point marque l’endroit exact du départ et de l’arrivée (doc/site.md, « Carte »).
 - **Où la ligne perd du temps** : encart toujours déplié ; unités écrites partout (« 3 min 50 s », km/h), temps en plus en pastille sous chaque temps ralenti, couleurs des tableaux et des cartes expliquées séparément ; dans chaque bloc, les tronçons ralentis passent avant la carte ; choix du moment (heures calmes, matin, soir) commun à toutes les cartes, légende et crédits affichés une seule fois.
+
+### Calculs
+
+- **Arrivées des trams** : beaucoup plus souvent mesurées par GPS (T1, T2, T4 : d’environ une sur deux à neuf sur dix), les derniers mètres étant complétés quand la rame quitte le flux juste avant son terminus (doc/calculs.md, « Arrivée en approche »). Effet sur les journées déjà calculées après leur recalcul.
 
 ## 28/12/2026
 

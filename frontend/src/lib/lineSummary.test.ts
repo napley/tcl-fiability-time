@@ -59,7 +59,7 @@ test('lineCard : accroche, chiffres clés et précisions', () => {
     lead: 'La ligne C13 relie Grange Blanche et Montessuy Gutenberg, et arrive le plus souvent à l’heure.',
     figures: [
       { value: '87 %', label: 'des arrivées à l’heure', detail: 'à 5 min près, 1,2 min de retard en médiane', tone: 'orange' },
-      { value: '45 à 47 min', label: 'de trajet prévu', detail: '48 à 50 min au GPS, hors abords des terminus' },
+      { value: '45 à 47 min', label: 'de trajet prévu', detail: '48 à 50 min via GPS, hors abords des terminus' },
       { value: '28 à 29', label: 'arrêts par trajet' },
       { value: '207', label: 'courses par jour', detail: 'en moyenne' },
       { value: '80 %', label: 'des arrivées mesurées par GPS', detail: 'les autres sont estimées' },

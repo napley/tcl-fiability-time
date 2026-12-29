@@ -107,6 +107,15 @@ Positions disponibles depuis le 04/12/2026 (V2, [`plan-v2.md`](archives/plan-v2.
 
 **Arrivée par relais** (`relayed_arrival`, `VehicleTracks.relays`) : le flux publie parfois un véhicule sous sa course suivante avant qu’il atteigne le rayon du terminus. Si la trace n’entre jamais dans ce rayon, l’arrivée est datée sur les relevés du **même véhicule** (`VehicleRef`) publiés ensuite sous une autre course de la **même ligne** (`route_id`), dans les 30 min et jusqu’au premier relevé d’une autre ligne, avec les mêmes règles et garde-fous. Source `mesure` ; le résumé du pipeline compte ces arrivées à part.
 
+**Arrivée en approche** (`approach_arrival`) : les trams, dont la position n’est rafraîchie qu’une fois par minute, quittent souvent le flux à 150-500 m du terminus et n’y reviennent que 6 à 10 min plus tard, sous leur course suivante. L’entrée dans le rayon du terminus est alors datée depuis le dernier relevé, en comptant la distance restante à 5 m/s (`APPROACH_SPEED_MPS`), soit 70 s au plus. Conditions :
+
+- dernier relevé à 500 m au plus du terminus (`APPROACH_RADIUS_M`), rapproché d’au moins 30 m depuis le précédent, 3 min au plus entre les deux ; dernière position répétée telle quelle admise 90 s (`APPROACH_MAX_REPEAT`) ;
+- fin de parcours : 1 km au plus restant le long des arrêts (une ligne en boucle peut frôler son terminus en route) ;
+- pas de demi-tour avant le terminus ; rayon du terminus jamais atteint ;
+- pas de relais, ou relais daté plus d’une minute après le dernier relevé (`RELAY_PRECISE_DELAY`) : il est alors moins précis que l’approche.
+
+Source `mesure` : l’erreur (90 % des cas à 35 s au plus sur les arrivées de tram vérifiables) est du même ordre que celle d’une entrée dans le rayon encadrée par deux relevés. Le résumé du pipeline compte ces arrivées à part.
+
 **Trajet modifié** (`detect_turns`) : un véhicule fait parfois demi-tour avant le terminus et repart sous la course suivante (régulation). Un demi-tour est un changement de course d’un même véhicule, sur la même ligne (`route_id`), en **sens inverse** (`direction_id`), au plus 2 min et moins de 300 m entre les deux relevés, à plus de 500 m du terminus de la course quittée et du premier arrêt de la suivante (plus de 90 % des changements de course en sens inverse se font à moins de 500 m d’un terminus ; un passage au terminus entre deux relevés reste en deçà).
 
 - Un changement dans le **même sens** est une erreur d’étiquette (rames de T2 qui s’échangent des courses), pas un demi-tour.

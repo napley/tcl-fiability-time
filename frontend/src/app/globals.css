@@ -624,6 +624,38 @@ h1 {
   cursor: pointer;
 }
 
+.line-selector-trigger.has-clear {
+  padding-right: 60px;
+}
+
+/* Retirer la ligne : à droite du champ, à côté de sa flèche. */
+.line-selector-clear {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  color: #64748b;
+}
+
+.line-selector-clear svg {
+  width: 18px;
+  height: 18px;
+}
+
+.line-selector-clear:hover {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.line-selector-clear:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+}
+
 .line-selector-trigger:hover:not(:disabled) {
   border-color: #2563eb;
 }

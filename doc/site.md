@@ -20,6 +20,7 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 - Bandeau d’accueil : « À Lyon, votre ligne est-elle à l’heure ? », une phrase qui présente les transports en commun lyonnais (TCL : le sigle seul ne dit rien à qui ne connaît pas le réseau) et trois étapes.
 - « Comment lire ces chiffres », replié, dans l’ordre de la page : la ligne en général (résumé, ralentissements, vitesse), heure par heure, repères et cas particuliers. GPS (◉) ou estimé, courses suivies, couleurs et hachures (seuils lus dans `lib/delays.ts`), coupures, alertes, annonces incohérentes.
 - **Choix de la ligne** (`LineSelector`) : grand champ en tête de page, au-dessus de tout ce qui en dépend. La page se lit ensuite du général au détail : résumé de la ligne, « Où la ligne perd du temps », puis « Détail heure par heure » (introduction, filtres, légende, grille), chacun dans son bloc. Police Inter, fournie par le paquet `@fontsource-variable/inter` et servie par le site (`font-src 'self'`).
+- Ligne choisie : une croix la retire et ramène à l’accueil (sans filtres, avec l’état du réseau).
 - Sans `line` valide : le champ, mis en évidence, puis l’état du réseau ; ni filtres, ni légende, ni grille.
 - `getLineGroupId` range les lignes par famille, tri numérique dans chaque famille :
   - avec estimations temps réel : tramway, Rhônexpress, C, trolleybus TB, bus, navettes, bus relais, cars (codes à 4 chiffres, temps réel partiel), autres ;

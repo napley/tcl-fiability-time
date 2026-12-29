@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { getLineGroupId, LINE_GROUPS, type LineGroupId } from '@/lib/lineGroups';
+import { linePath } from '@/lib/seo';
 import type { LineOption } from '@/types';
 
 interface LineSelectorProps {
@@ -111,7 +112,7 @@ export default function LineSelector({
       <button
         ref={triggerRef}
         type="button"
-        className={`line-selector-trigger${invite && !isOpen ? ' is-inviting' : ''}`}
+        className={`line-selector-trigger${invite && !isOpen ? ' is-inviting' : ''}${value ? ' has-clear' : ''}`}
         aria-label={value ? `Ligne ${value}, changer de ligne` : 'Choisir une ligne'}
         aria-expanded={isOpen}
         aria-controls={menuId}
@@ -128,6 +129,14 @@ export default function LineSelector({
           <path d="m6 9 6 6 6-6" />
         </svg>
       </button>
+      {/* Lien ordinaire : l'accueil, rendu par le serveur, avec l'état du réseau et sans filtres. */}
+      {value ? (
+        <a className="line-selector-clear" href={linePath(null)} aria-label={`Retirer la ligne ${value}, retour à l’accueil`} title="Retirer la ligne">
+          <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
+        </a>
+      ) : null}
       <div id={menuId} className="line-selector-menu" hidden={!isOpen}>
         <div className="line-selector-search">
           <input

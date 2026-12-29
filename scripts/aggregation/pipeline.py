@@ -165,7 +165,8 @@ def aggregate_and_import_by_service_date(
                     f"  Positions des véhicules : {len(vehicle_tracks)} course(s) suivie(s) par GPS, "
                     f"{measure_counts['departs']} départ(s) et {measure_counts['arrivees']} arrivée(s) "
                     f"mesurés (dont {measure_counts['arrivees_relais']} arrivée(s) par la course suivante "
-                    f"du véhicule), {measure_counts['trajets_modifies']} trajet(s) modifié(s), "
+                    f"du véhicule, {measure_counts['arrivees_approche']} en approche du terminus), "
+                    f"{measure_counts['trajets_modifies']} trajet(s) modifié(s), "
                     f"{measure_counts['ecartes']} mesure(s) écartée(s) par les garde-fous"
                 )
                 if shapes_by_line:

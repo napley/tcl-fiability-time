@@ -1,5 +1,6 @@
 'use client';
 
+import MeasuredMark from './MeasuredMark';
 import {
   describeDelta,
   formatCompactDelta,
@@ -27,19 +28,9 @@ export function TripStateIcon({ kind }: { kind: JourneyDataKind }) {
     : <span className={`trip-state is-${kind}`} aria-hidden="true" />;
 }
 
-/** Écart mesuré par la position GPS du véhicule (V2), plutôt qu'estimé par le flux. */
 /** Trajet modifié : demi-tour avant le terminus ou départ en cours de route (doc/calculs.md). */
 export function RouteModifiedMark() {
   return <span className="trip-route-modified" aria-label="Trajet modifié">↺</span>;
-}
-
-export function MeasuredMark() {
-  return (
-    <>
-      <span className="trip-measured" aria-hidden="true" title="Donnée issue des relevés GPS du véhicule">◉</span>
-      <span className="visually-hidden"> mesuré par GPS</span>
-    </>
-  );
 }
 
 const LEGEND_KINDS: JourneyDataKind[] = ['complete', 'start-only', 'end-only', 'theoretical', 'missing', 'suspect'];

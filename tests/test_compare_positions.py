@@ -195,7 +195,8 @@ class MeasuredEndpointsTests(unittest.TestCase):
 
     def test_departure_and_arrival_are_measured(self):
         result = measured_endpoints(self.TRACK, self.STOPS, STOPS, DAY)
-        self.assertEqual(result, {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": [], "relayed": False})
+        self.assertEqual(result, {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": [], "relayed": False,
+                                  "approached": False})
 
     def test_arrival_ignores_an_early_pass_near_the_terminus(self):
         # Boucle (88 du 10/12/2026 vers St-Genis-Laval Hôp. Sud) : le terminus est à 55 m d'un
@@ -217,7 +218,8 @@ class MeasuredEndpointsTests(unittest.TestCase):
     def test_undatable_endpoints_are_left_to_the_estimates(self):
         # Vu pour la première fois en route, et jamais arrivé dans les relevés.
         result = measured_endpoints([(at(3), along(0.5)), (at(4), along(1.0))], self.STOPS, STOPS, DAY)
-        self.assertEqual(result, {"start_delay_sec": None, "end_delay_sec": None, "rejected": [], "relayed": False})
+        self.assertEqual(result, {"start_delay_sec": None, "end_delay_sec": None, "rejected": [], "relayed": False,
+                                  "approached": False})
         # Arrêts sans coordonnées dans le GTFS : rien de mesuré, rien d'inventé.
         self.assertEqual(measured_endpoints(self.TRACK, self.STOPS, {}, DAY)["start_delay_sec"], None)
 
@@ -236,7 +238,7 @@ class MeasuredEndpointsTests(unittest.TestCase):
         late = [(moment + timedelta(hours=2), point) for moment, point in self.TRACK]
         result = measured_endpoints(late, self.STOPS, STOPS, DAY)
         self.assertEqual(result, {"start_delay_sec": None, "end_delay_sec": None,
-                                  "rejected": ["depart", "arrivee"], "relayed": False})
+                                  "rejected": ["depart", "arrivee"], "relayed": False, "approached": False})
         # Départ 6 min avant l'heure (< −5 min) : écarté, l'arrivée reste mesurée.
         early = [(at(-8), along(0.1)), (at(-7), along(0.1)), (at(-6), along(0.5)),
                  (at(5), along(1.8)), (at(6), along(2.0))]
@@ -266,9 +268,9 @@ class MeasuredEndpointsTests(unittest.TestCase):
             {"mesuree": flat(self.TRACK), "trop_tard": flat(late), "inconnue": flat(self.TRACK)}, gtfs, DAY)
 
         # Retards par arrêt (V3) : départ et arrivée mesurés aux deux extrémités.
-        self.assertEqual(measured, {"mesuree": {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": [], "relayed": False,
+        self.assertEqual(measured, {"mesuree": {"start_delay_sec": 150, "end_delay_sec": 90, "rejected": [], "relayed": False, "approached": False,
                                                 "stop_delays": [150, 90], "detours": []}})
-        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 0, "trajets_modifies": 0, "ecartes": 2, "courses_deviees": 0})
+        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 0, "arrivees_approche": 0, "trajets_modifies": 0, "ecartes": 2, "courses_deviees": 0})
 
     def test_departure_after_arrival_rejects_both(self):
         # Véhicule affiché sous cette course en finissant la précédente : il entre dans le
@@ -279,7 +281,7 @@ class MeasuredEndpointsTests(unittest.TestCase):
         track = [(at(0), along(0.0)), (at(1), along(0.2)), (at(2), along(0.6))]
         result = measured_endpoints(track, loop_stops, coordinates, DAY)
         self.assertEqual(result, {"start_delay_sec": None, "end_delay_sec": None,
-                                  "rejected": ["depart", "arrivee"], "relayed": False})
+                                  "rejected": ["depart", "arrivee"], "relayed": False, "approached": False})
 
 
 def flat(track):
@@ -294,13 +296,14 @@ class RelayedArrivalTests(unittest.TestCase):
 
     # Course prévue de s1 (8:00) à s3 (8:04) ; s3 = along(2.0).
     STOPS = MeasuredEndpointsTests.STOPS
-    # Départ à 8:02:30, puis la trace s'arrête à 500 m du terminus à 8:04.
-    TRACK = [(at(0), along(0.1)), (at(2), along(0.1)), (at(3), along(0.5)), (at(4), along(1.5))]
+    # Départ à 8:02:30, puis la trace s'arrête à 600 m (trop loin pour `approach_arrival`) du terminus à 8:04.
+    TRACK = [(at(0), along(0.1)), (at(2), along(0.1)), (at(3), along(0.5)), (at(4), along(1.4))]
 
     def test_arrival_is_dated_on_the_next_trip_of_the_same_vehicle(self):
         relay = [(at(5), along(1.95)), (at(6), along(1.6))]  # au poteau à 8:05, puis départ du retour
         result = measured_endpoints(self.TRACK, self.STOPS, STOPS, DAY, relay)
-        self.assertEqual(result, {"start_delay_sec": 150, "end_delay_sec": 30, "rejected": [], "relayed": True})
+        self.assertEqual(result, {"start_delay_sec": 150, "end_delay_sec": 30, "rejected": [], "relayed": True,
+                                  "approached": False})
         # Sans relais : arrivée laissée à l'estimation, comme avant.
         self.assertIsNone(measured_endpoints(self.TRACK, self.STOPS, STOPS, DAY)["end_delay_sec"])
 
@@ -328,7 +331,7 @@ class RelayedArrivalTests(unittest.TestCase):
         late = [(moment + timedelta(hours=2), point) for moment, point in self.TRACK]
         result = measured_endpoints(late[-1:], self.STOPS, STOPS, DAY, relay)
         self.assertEqual(result, {"start_delay_sec": None, "end_delay_sec": None,
-                                  "rejected": ["arrivee"], "relayed": False})
+                                  "rejected": ["arrivee"], "relayed": False, "approached": False})
 
     def test_relays_are_read_from_the_same_vehicle_and_line(self):
         gtfs = {"trip_schedules": {
@@ -381,9 +384,58 @@ class RelayedArrivalTests(unittest.TestCase):
         tracks.relays["aller"] = flat([(at(5), along(1.95))])
         measured, counts = measure_service_date(tracks, gtfs, DAY)
         self.assertEqual(measured["aller"]["end_delay_sec"], 30)
-        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 1, "trajets_modifies": 0, "ecartes": 0, "courses_deviees": 0})
+        self.assertEqual(counts, {"departs": 1, "arrivees": 1, "arrivees_relais": 1, "arrivees_approche": 0, "trajets_modifies": 0, "ecartes": 0, "courses_deviees": 0})
         # Un simple dict (sans relais) reste accepté.
         self.assertEqual(measure_service_date({"aller": flat(self.TRACK)}, gtfs, DAY)[1]["arrivees_relais"], 0)
+
+
+class ApproachArrivalTests(unittest.TestCase):
+    """Arrivée d'une course qui quitte le flux juste avant son terminus (T2 vers Saint-Priest
+    Bel Air, 17/12/2026 : dernier relevé à 230 m, retour 6 à 10 min plus tard sous la course
+    suivante)."""
+
+    STOPS = MeasuredEndpointsTests.STOPS
+    # Dernier relevé à 400 m du terminus à 8:04 : 250 m à 5 m/s jusqu'à son rayon, soit 50 s.
+    TRACK = [(at(0), along(0.1)), (at(2), along(0.1)), (at(3), along(0.9)), (at(4), along(1.6))]
+
+    def arrival(self, track, relay=(), **options):
+        result = measured_endpoints(track, self.STOPS, STOPS, DAY, relay, **options)
+        return result["end_delay_sec"], result["relayed"], result["approached"]
+
+    def test_the_last_metres_are_added(self):
+        delay, relayed, approached = self.arrival(self.TRACK)
+        self.assertAlmostEqual(delay, 50, delta=2)
+        self.assertEqual((relayed, approached), (False, True))
+        # Demi-tour avant le terminus : rien n'est complété.
+        self.assertEqual(self.arrival(self.TRACK, approach=False), (None, False, False))
+
+    def test_a_late_relay_is_less_precise_than_the_approach(self):
+        delay, relayed, approached = self.arrival(self.TRACK, [(at(8.5), along(1.95))])
+        self.assertAlmostEqual(delay, 50, delta=2)
+        self.assertEqual((relayed, approached), (False, True))
+        # Relais dans la minute : gardé.
+        self.assertEqual(self.arrival(self.TRACK, [(at(5), along(1.95))]), (30, True, False))
+
+    def test_a_stopped_or_distant_vehicle_is_not_approaching(self):
+        stopped = self.TRACK + [(at(5), along(1.61))]
+        self.assertEqual(self.arrival(stopped)[0], None)
+        self.assertEqual(self.arrival(self.TRACK[:-1] + [(at(4), along(1.4))])[0], None)
+        # Position répétée : admise 90 s, comptée depuis le dernier relevé ; au-delà, véhicule arrêté.
+        delay = self.arrival(self.TRACK + [(at(4.5), along(1.6)), (at(5), along(1.6))])[0]
+        self.assertAlmostEqual(delay, 110, delta=2)
+        self.assertIsNone(self.arrival(self.TRACK + [(at(6), along(1.6))])[0])
+        # Plus de 3 min entre les deux derniers relevés.
+        self.assertEqual(self.arrival(self.TRACK[:-1] + [(at(6.5), along(1.6))])[0], None)
+        # Terminus déjà atteint : véhicule qui en repart puis y revient.
+        self.assertEqual(self.arrival([(at(1), along(2.0)), (at(2), along(1.4)), (at(3), along(1.6))])[0], None)
+
+    def test_a_loop_passing_near_its_terminus_is_not_an_arrival(self):
+        # Terminus à 300 m de s2, desservi en milieu de course ; trace perdue près de s2.
+        terminus = (45.76 + 300 / 111_195, along(1.0)[1])
+        coordinates = {**STOPS, "t": terminus}
+        stops = (("s1", "s2", "s3", "t"), [28800, 29040, 29280, 29520], [28800, 29040, 29280, 29520])
+        track = [(at(0), along(0.1)), (at(3), along(0.5)), (at(4), along(0.95))]
+        self.assertIsNone(measured_endpoints(track, stops, coordinates, DAY)["end_delay_sec"])
 
 
 class RouteModificationTests(unittest.TestCase):
@@ -498,7 +550,7 @@ class RouteModificationTests(unittest.TestCase):
         # Aller : parti à 8:01:30 (+90 s), arrivé à s2 à 8:02:30 pour 8:02 (+30 s) ; il restait
         # 4 min jusqu'au terminus prévu.
         self.assertEqual(measured["aller"], {
-            "start_delay_sec": 90, "end_delay_sec": 30, "rejected": [], "relayed": False,
+            "start_delay_sec": 90, "end_delay_sec": 30, "rejected": [], "relayed": False, "approached": False,
             "served_start_stop_id": None, "served_end_stop_id": "s2",
             "served_start_offset_sec": 0, "served_end_lead_sec": 240, "served_duration_sec": 120,
             "stop_delays": [90, 30, None, None],  # rien au-delà du dernier arrêt desservi (V3)
@@ -507,7 +559,7 @@ class RouteModificationTests(unittest.TestCase):
         # Retour : parti de s2 (prévu 8:05, 4 min après le départ de s4) à 8:05:30, arrivé à s1
         # à 8:06:30 pour 8:07.
         self.assertEqual(measured["retour"], {
-            "start_delay_sec": 30, "end_delay_sec": -30, "rejected": [], "relayed": False,
+            "start_delay_sec": 30, "end_delay_sec": -30, "rejected": [], "relayed": False, "approached": False,
             "served_start_stop_id": "s2", "served_end_stop_id": None,
             "served_start_offset_sec": 240, "served_end_lead_sec": 0, "served_duration_sec": 120,
             # Rien avant le premier arrêt desservi, départ mesuré à celui-ci (V3).
