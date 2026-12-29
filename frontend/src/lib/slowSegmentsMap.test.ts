@@ -29,7 +29,7 @@ const pattern = (stops: number[], tripCount: number): LinePatternRow => ({
 });
 const slow = (from: number, to: number, evening: number): SlowSegment => ({
   from_stop_id: String(from), to_stop_id: String(to), from_name: `A${from}`, to_name: `A${to}`,
-  trip_count: 100, mean_sec: 50, morning_sec: null, evening_sec: evening,
+  trip_count: 100, mean_sec: 50, morning_sec: null, evening_sec: evening, worst_sec: null,
 });
 const group: SlowSegmentGroup = { direction_id: 'Cuire', segments: [slow(2, 3, 250), slow(7, 8, 90)] };
 const listed = new Set(group.segments.map(sectionKey));

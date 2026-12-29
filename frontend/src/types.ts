@@ -254,6 +254,21 @@ export interface SlowSegment {
   mean_sec: number;
   morning_sec: number | null;
   evening_sec: number | null;
+  /** Au pire moment de la ligne, null s'il est inconnu ou déjà une heure de pointe. */
+  worst_sec: number | null;
+}
+
+/** Plage d'heures, `from` inclus et `to` exclu. */
+export interface DayMoment {
+  from: number;
+  to: number;
+}
+
+/** Retards médians vers un terminus au pire moment de la ligne, sur les mêmes courses. */
+export interface DirectionDelay {
+  direction_id: string;
+  start_sec: number;
+  end_sec: number;
 }
 
 /**
@@ -304,6 +319,10 @@ export interface SlowSegmentsResponse {
   groups: SlowSegmentGroup[];
   /** Ralentissements : tronçons nettement plus longs qu'aux heures calmes ; vide si rien n'est comparable. */
   slowdowns: SlowdownGroup[];
+  /** Moment de la journée où la ligne arrive le plus en retard, null si elle n'en a pas. */
+  worstMoment: DayMoment | null;
+  /** Retards à ce moment, par terminus principal assez mesuré. */
+  delays: DirectionDelay[];
   /** Horaires ronds à la minute (bus) : un petit écart peut venir de l'arrondi. */
   roundedSchedule: boolean;
 }

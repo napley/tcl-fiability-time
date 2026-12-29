@@ -7,11 +7,14 @@ import { DRIFT_SLOW_MAX_SEC, DRIFT_STEADY_MAX_SEC } from '@/lib/delays';
 import { summaryPeriod } from '@/lib/lineSummary';
 import {
   CALM_HOURS,
+  delayText,
   EVENING_PEAK,
   formatExtraTime,
   formatLostTime,
   formatRunTime,
+  isPeak,
   MORNING_PEAK,
+  peakHours,
   SLOWDOWN_BAD_SEC,
   SLOWDOWN_MIN_SEC,
   SLOWDOWN_MIN_SHARE,
@@ -21,7 +24,7 @@ import {
 } from '@/lib/slowSegments';
 import { NO_SPEED_COLOR, sectionKey, SPEED_CLASSES, type SpeedMoment } from '@/lib/slowSegmentsMap';
 import { driftClass } from '@/lib/tripStops';
-import type { EmptyGroupReason, SlowdownGroup, SlowSegmentGroup, SlowSegmentsResponse } from '@/types';
+import type { DayMoment, EmptyGroupReason, SlowdownGroup, SlowSegmentGroup, SlowSegmentsResponse } from '@/types';
 
 // Chargée quand un bloc approche de l'écran : ni MapLibre ni le fond de carte n'alourdissent la page avant.
 const SlowSegmentsMap = dynamic(() => import('./SlowSegmentsMap'), {
@@ -51,6 +54,12 @@ export type SlowView = 'slowdown' | 'schedule';
 const VIEW_LABELS: Record<SlowView, string> = {
   slowdown: 'Ralentissements',
   schedule: 'Retard sur l’horaire',
+};
+
+/** Question à laquelle répond chaque onglet, sous son nom. */
+const VIEW_HINTS: Record<SlowView, string> = {
+  slowdown: 'Où roule-t-elle moins vite aux heures de pointe ?',
+  schedule: 'Où et quand prend-elle du retard ?',
 };
 
 interface CardValue {
@@ -91,18 +100,21 @@ function slowdownRows(group: SlowdownGroup): CardRow[] {
   }));
 }
 
-function scheduleRows(group: SlowSegmentGroup): CardRow[] {
+function scheduleRows(group: SlowSegmentGroup, extra: DayMoment | null): CardRow[] {
   return group.segments.map((segment) => ({
     key: sectionKey(segment),
     from: segment.from_name,
     to: segment.to_name,
     values: ([
       ['Journée', segment.mean_sec], [MORNING_LABEL, segment.morning_sec], [EVENING_LABEL, segment.evening_sec],
+      ...(extra ? [[`Pire moment, ${peakHours(extra)}`, segment.worst_sec] as const] : []),
     ] as const).map(([label, seconds]) => ({ label, text: formatLostTime(seconds), className: driftClass(seconds) })),
   }));
 }
 
-const hours = ({ from, to }: { from: number; to: number }) => `${from}\u00a0h–${to}\u00a0h`;
+/** « 11 h–14 h », ou « avant 7 h » et « après 19 h » aux bouts de la journée. */
+const hours = (moment: DayMoment) => (moment.from === 0 || moment.to === 24
+  ? peakHours(moment).replace(/ h$/, '\u00a0h') : `${moment.from}\u00a0h–${moment.to}\u00a0h`);
 const PEAK_HEADINGS = [
   { name: 'Matin', detail: hours(MORNING_PEAK) },
   { name: 'Soir', detail: hours(EVENING_PEAK) },
@@ -188,7 +200,8 @@ function MapLegend({ view }: { view: SlowView }) {
 function emptyText(view: SlowView, reason: EmptyGroupReason | undefined): string {
   if (reason?.kind === 'shared') return `Tronçons communs avec le sens vers ${reason.direction_id} : voir son bloc.`;
   if (reason?.kind === 'insufficient') return 'Pas assez de passages mesurés pour le dire.';
-  return view === 'slowdown' ? 'Aucun ralentissement marqué dans ce sens.' : 'Aucun retard marqué dans ce sens.';
+  return view === 'slowdown' ? 'Aucun ralentissement marqué dans ce sens.'
+    : 'Aucun tronçon ne fait perdre plus d’une minute à lui seul.';
 }
 
 interface GroupCardProps {
@@ -197,10 +210,15 @@ interface GroupCardProps {
   group: SlowSegmentGroup | SlowdownGroup;
   rows: CardRow[];
   moment: SpeedMoment;
+  /** Pire moment de la ligne, quatrième colonne de « Retard sur l'horaire » hors heures de pointe. */
+  extra: DayMoment | null;
 }
 
 /** Bloc d'un terminus : ses tronçons, puis la carte de ce sens. */
-function GroupCard({ lineId, view, group, rows, moment }: GroupCardProps) {
+function GroupCard({ lineId, view, group, rows, moment, extra }: GroupCardProps) {
+  const headings = view === 'schedule' && extra
+    ? [...HEADINGS.schedule, { name: 'Pire moment', detail: hours(extra) }] : HEADINGS[view];
+  const valuesClass = `slow-segments-values${headings.length > 3 ? ' is-four' : ''}`;
   const [selected, setSelected] = useState<string | null>(null);
   const mapRef = useRef<HTMLDivElement>(null);
   const [mapWanted, setMapWanted] = useState(false);
@@ -231,8 +249,8 @@ function GroupCard({ lineId, view, group, rows, moment }: GroupCardProps) {
         {rows.length > 0 ? (
           <div className="slow-segments-row is-head" aria-hidden="true">
             <span className="slow-segments-name">{LIST_TITLES[view]}</span>
-            <div className="slow-segments-values">
-              {HEADINGS[view].map(({ name, detail }) => <span key={name}><b>{name}</b>{detail}</span>)}
+            <div className={valuesClass}>
+              {headings.map(({ name, detail }) => <span key={name}><b>{name}</b>{detail}</span>)}
             </div>
           </div>
         ) : null}
@@ -249,7 +267,7 @@ function GroupCard({ lineId, view, group, rows, moment }: GroupCardProps) {
                 <span>{row.from}</span>{' '}
                 <span><span aria-hidden="true">→ </span><span className="visually-hidden">vers </span>{row.to}</span>
               </button>
-              <div className="slow-segments-values">
+              <div className={valuesClass}>
                 {row.values.map((value) => <SegmentValue key={value.label} {...value} />)}
               </div>
             </li>
@@ -300,7 +318,9 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
 
   if (failed || data?.evaluatedSegments === 0) return null;
   if (!data) return <p className="slow-segments is-line"><strong>{TITLE}</strong> : calcul en cours…</p>;
-  const headline = slowdownsHeadline(data.slowdowns) ?? slowSegmentsHeadline(data.groups);
+  const { worstMoment } = data;
+  const extra = worstMoment && !isPeak(worstMoment) ? worstMoment : null;
+  const headline = slowdownsHeadline(data.slowdowns) ?? slowSegmentsHeadline(data.groups, extra);
   // Sans assez de courses aux heures calmes, pas de comparaison possible : seul le retard sur l'horaire.
   const views = (['slowdown', 'schedule'] as const)
     .filter((item) => (item === 'slowdown' ? data.slowdowns : data.groups).length > 0);
@@ -308,22 +328,23 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
   const view = views.includes(chosenView) ? chosenView : views[0];
   const cards = view === 'slowdown'
     ? data.slowdowns.map((group) => ({ group, rows: slowdownRows(group) }))
-    : data.groups.map((group) => ({ group, rows: scheduleRows(group) }));
+    : data.groups.map((group) => ({ group, rows: scheduleRows(group, extra) }));
   return (
     <section className="slow-segments" aria-labelledby="slow-segments-title">
       <h2 id="slow-segments-title">{TITLE}</h2>
       <p className="slow-segments-headline">{headline ? `Surtout ${headline}.` : 'Aucun point noir marqué.'}</p>
       {views.length > 1 ? (
-        <div className="trip-view-tabs" role="group" aria-label="Mesure affichée">
+        <div className="slow-segments-views" role="group" aria-label="Mesure affichée">
           {views.map((item) => (
             <button
               key={item}
               type="button"
-              className={`trip-view-tab${item === view ? ' is-active' : ''}`}
+              className={`slow-segments-view${item === view ? ' is-active' : ''}`}
               aria-pressed={item === view}
               onClick={() => setChosenView(item)}
             >
-              {VIEW_LABELS[item]}
+              <strong>{VIEW_LABELS[item]}</strong>
+              <span>{VIEW_HINTS[item]}</span>
             </button>
           ))}
         </div>
@@ -334,6 +355,18 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
           : 'Temps perdu en moyenne entre deux arrêts par rapport à l’horaire prévu. '}
         {periodText(data)}
       </p>
+      {view === 'schedule' && worstMoment && data.delays.length > 0 ? (
+        <div className="slow-segments-delays">
+          <p><strong>Moment le plus en retard : {peakHours(worstMoment)}</strong> (retards médians)</p>
+          <ul>
+            {data.delays.map((delay) => (
+              <li key={delay.direction_id}>
+                Vers {delay.direction_id} : {delayText(delay, data.groups.find((group) => group.direction_id === delay.direction_id))}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <div className="slow-segments-settings">
         <TableLegend view={view} />
         <MapLegend view={view} />
@@ -365,6 +398,7 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
             group={group}
             rows={rows}
             moment={moment}
+            extra={extra}
           />
         ))}
       </div>

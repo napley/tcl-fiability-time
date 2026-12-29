@@ -3895,8 +3895,50 @@ h1 {
   font-size: 0.8rem;
 }
 
-.slow-segments .trip-view-tabs {
-  margin: 0 0 6px;
+/* Onglets de l'encart : pleine largeur, à ne pas confondre avec le réglage des cartes. */
+.slow-segments-views {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 12px;
+}
+
+.slow-segments-view {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 12px 16px;
+  border: 1px solid #cbd5e1;
+  border-bottom-width: 3px;
+  border-radius: 10px;
+  background: #fff;
+  color: #475569;
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.slow-segments-view strong {
+  font-size: 1rem;
+}
+
+.slow-segments-view:hover {
+  border-color: #93c5fd;
+}
+
+.slow-segments-view.is-active {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.slow-segments-view.is-active strong {
+  color: #1d4ed8;
+}
+
+.slow-segments-view:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
 }
 
 .slow-segments-groups {
@@ -3966,6 +4008,21 @@ li.slow-segments-row.is-selected {
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   text-align: right;
+}
+
+.slow-segments-values.is-four {
+  flex-basis: 300px;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.slow-segments-delays {
+  margin-top: 10px;
+  font-size: 0.92rem;
+}
+
+.slow-segments-delays ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
 }
 
 .slow-segments-row.is-head {
@@ -4186,6 +4243,15 @@ button.slow-segments-name:focus-visible {
 
   .slow-segments-group {
     padding: 4px 10px;
+  }
+
+  .slow-segments-views {
+    gap: 8px;
+  }
+
+  .slow-segments-view {
+    padding: 10px;
+    font-size: 0.8rem;
   }
 
   .slow-segments .slow-segments-moment .trip-view-tabs {

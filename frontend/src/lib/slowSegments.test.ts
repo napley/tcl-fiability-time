@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  delaysAt,
+  delayText,
   formatLostTime,
   formatExtraTime,
   formatRunTime,
@@ -8,13 +10,17 @@ import {
   groupSlowSegments,
   hasRoundedSchedule,
   isComparable,
+  isPeak,
   isPublicHoliday,
   isSchoolHoliday,
   mainDirections,
+  peakHours,
   slowSegmentDates,
   slowSegmentsHeadline,
   slowdownsHeadline,
   withMainDirections,
+  worstMoment,
+  type DelayRow,
   type SegmentRow,
 } from './slowSegments.ts';
 
@@ -31,6 +37,8 @@ const base: SegmentRow = {
   morning_sec: 90,
   evening_count: 200,
   evening_sec: 217,
+  worst_count: 0,
+  worst_sec: null,
   rounded_count: 1033,
   calm_count: 229,
   calm_run_sec: 138,
@@ -98,6 +106,59 @@ test('slowSegmentsHeadline : pire tronçon de tous les terminus, avec son moment
   assert.equal(headline(base, morning), 'A → B, +5,0 min de 7 h à 9 h');
   assert.equal(headline({ ...base, evening_count: 0, evening_sec: null }), 'La Villette → Rouget de Lisle, +1,9 min sur la journée');
   assert.equal(headline(), null);
+});
+
+test('pire moment hors pointe : tronçon retenu et nommé avec ses heures', () => {
+  const midday = { ...base, mean_sec: 40, morning_sec: 20, evening_sec: 30, worst_count: 30, worst_sec: 72 };
+  const groups = groupSlowSegments([midday]);
+  assert.equal(slowSegmentsHeadline(groups, { from: 11, to: 14 }), 'La Villette → Rouget de Lisle, +1,2 min de 11 h à 14 h');
+  assert.deepEqual(groupSlowSegments([{ ...midday, worst_count: 29 }]), []);
+});
+
+const delay = (direction_id: string | null, moment: number, start_sec: number, end_sec: number, trip_count = 60): DelayRow => (
+  { direction_id, moment, start_sec, end_sec, trip_count });
+
+test('worstMoment : pire retard médian de la ligne entière, assez mesuré', () => {
+  const rows = [
+    delay(null, 0, 100, 160), delay(null, 1, 130, 90), delay(null, 3, 250, 450), delay(null, 5, 240, 260),
+    delay(null, 6, 200, 900, 29), delay('Jean Macé', 5, 240, 800),
+  ];
+  assert.deepEqual(worstMoment(rows), { from: 11, to: 14 });
+  assert.deepEqual(worstMoment([delay(null, 0, 0, 200)]), { from: 0, to: 7 });
+  assert.deepEqual(worstMoment([delay(null, 6, 0, 200)]), { from: 19, to: 24 });
+  assert.equal(worstMoment([delay(null, 3, 0, 60)]), null);
+  assert.equal(worstMoment([]), null);
+  assert.equal(isPeak({ from: 16, to: 19 }), true);
+  assert.equal(isPeak({ from: 11, to: 14 }), false);
+});
+
+test('peakHours : bouts de la journée', () => {
+  assert.deepEqual([{ from: 0, to: 7 }, { from: 11, to: 14 }, { from: 19, to: 24 }].map(peakHours),
+    ['avant 7 h', 'de 11 h à 14 h', 'après 19 h']);
+});
+
+test('delaysAt : terminus principaux assez mesurés, au moment choisi', () => {
+  const rows = [
+    delay(null, 3, 250, 450), delay('St-Genis', 3, 318, 528), delay('Jean Macé', 3, 196, 386), delay('Jean Macé', 5, 1, 2),
+    delay('Dépôt', 3, 0, 0), delay('Oullins', 3, 0, 0, 29),
+  ];
+  assert.deepEqual(delaysAt(rows, { from: 11, to: 14 }, ['Jean Macé', 'St-Genis', 'Oullins']), [
+    { direction_id: 'Jean Macé', start_sec: 196, end_sec: 386 },
+    { direction_id: 'St-Genis', start_sec: 318, end_sec: 528 },
+  ]);
+  assert.deepEqual(delaysAt(rows, null, ['Jean Macé']), []);
+});
+
+test('delayText : retard diffus, déjà là au départ, ou pris sur les tronçons listés', () => {
+  const at = (start_sec: number, end_sec: number) => ({ direction_id: 'St-Genis', start_sec, end_sec });
+  const none = { direction_id: 'St-Genis', segments: [], empty: { kind: 'none' as const } };
+  assert.equal(delayText(at(318, 528), none),
+    '5,3 min de retard au départ, 8,8 min de retard à l’arrivée. Le retard s’accumule tout au long du trajet.');
+  assert.equal(delayText(at(318, 528), { direction_id: 'St-Genis', segments: [] }),
+    '5,3 min de retard au départ, 8,8 min de retard à l’arrivée.');
+  assert.equal(delayText(at(240, 270), none),
+    '4,0 min de retard au départ, 4,5 min de retard à l’arrivée. L’essentiel du retard est déjà là au départ.');
+  assert.equal(delayText(at(0, 30), none), 'à l’heure au départ, 0,5 min de retard à l’arrivée.');
 });
 
 test('groupSlowdowns : au moins 45 s et 30 % de plus qu’aux heures calmes', () => {

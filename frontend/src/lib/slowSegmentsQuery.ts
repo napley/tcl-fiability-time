@@ -3,18 +3,23 @@ import { cachedByLine } from '@/lib/lineCache';
 import { lineMapEnds, lineMapSections, sectionKey, type LinePatternRow } from '@/lib/slowSegmentsMap';
 import {
   CALM_HOURS,
+  delaysAt,
   EVENING_PEAK,
   groupSlowdowns,
   groupSlowSegments,
   hasRoundedSchedule,
   isComparable,
+  isPeak,
   isSchoolHoliday,
   mainDirections,
+  MOMENT_STARTS,
   MORNING_PEAK,
   SLOW_SEGMENTS_MAX_DRIFT_SEC,
   SLOW_SEGMENTS_MIN_TRIPS,
   slowSegmentDates,
   withMainDirections,
+  worstMoment,
+  type DelayRow,
   type SegmentRow,
 } from '@/lib/slowSegments';
 import type { LineMapResponse, SlowSegmentsResponse } from '@/types';
@@ -62,6 +67,8 @@ const SEGMENTS_SQL = `
            (avg(perte) FILTER (WHERE heure >= $4::int AND heure < $5::int))::float8 AS morning_sec,
            count(*) FILTER (WHERE heure >= $6::int AND heure < $7::int)::int AS evening_count,
            (avg(perte) FILTER (WHERE heure >= $6::int AND heure < $7::int))::float8 AS evening_sec,
+           count(*) FILTER (WHERE heure >= $11::int AND heure < $12::int)::int AS worst_count,
+           (avg(perte) FILTER (WHERE heure >= $11::int AND heure < $12::int))::float8 AS worst_sec,
            count(*) FILTER (WHERE rond)::int AS rounded_count,
            count(*) FILTER (WHERE calme)::int AS calm_count,
            percentile_cont(0.5) WITHIN GROUP (ORDER BY duree) FILTER (WHERE calme) AS calm_run_sec,
@@ -80,10 +87,29 @@ const SEGMENTS_SQL = `
          COALESCE(depart.stop_name, moyennes.stop_id) AS from_name,
          COALESCE(arrivee.stop_name, moyennes.next_stop_id) AS to_name,
          trip_count, mean_sec, morning_count, morning_sec, evening_count, evening_sec,
+         worst_count, worst_sec,
          rounded_count, calm_count, calm_run_sec, morning_run_sec, evening_run_sec
   FROM moyennes
   LEFT JOIN stops AS depart ON depart.stop_id = moyennes.stop_id
   LEFT JOIN stops AS arrivee ON arrivee.stop_id = moyennes.next_stop_id`;
+
+/** Retards médians au départ et à l'arrivée par moment de la journée, par terminus et pour la ligne entière. */
+const DELAYS_SQL = `
+  SELECT direction_id, moment,
+         count(*)::int AS trip_count,
+         percentile_cont(0.5) WITHIN GROUP (ORDER BY start_delay_sec) AS start_sec,
+         percentile_cont(0.5) WITHIN GROUP (ORDER BY end_delay_sec) AS end_sec
+  FROM (
+    SELECT direction_id, start_delay_sec, end_delay_sec,
+           width_bucket(hour_slot::int, $3::int[]) AS moment
+    FROM trip_journeys
+    WHERE line_id = $1
+      AND service_date = ANY($2::date[])
+      AND start_delay_source = 'mesure' AND start_delay_sec IS NOT NULL
+      AND end_delay_source = 'mesure' AND end_delay_sec IS NOT NULL
+      AND NOT is_suspect
+  ) AS courses
+  GROUP BY GROUPING SETS ((direction_id, moment), (moment))`;
 
 /** Journées retenues, d'après la dernière journée calculée du réseau. */
 async function measuredPeriod(): Promise<{ lastDate: string | null; dates: string[] }> {
@@ -97,7 +123,18 @@ async function measuredPeriod(): Promise<{ lastDate: string | null; dates: strin
 /** Mesures communes à l'encart et à sa carte. */
 const cachedMeasures = cachedByLine(async (lineId: string) => {
   const { lastDate, dates } = await measuredPeriod();
-  const [days, directions, segments] = await Promise.all([
+  const loadSegments = async () => {
+    const delays = await pool.query<DelayRow>(DELAYS_SQL, [lineId, dates, MOMENT_STARTS]);
+    const moment = worstMoment(delays.rows);
+    const extra = moment && !isPeak(moment) ? moment : null;
+    const segments = await pool.query<SegmentRow>(SEGMENTS_SQL, [
+      lineId, dates, SLOW_SEGMENTS_MAX_DRIFT_SEC,
+      MORNING_PEAK.from, MORNING_PEAK.to, EVENING_PEAK.from, EVENING_PEAK.to, SLOW_SEGMENTS_MIN_TRIPS,
+      CALM_HOURS.before, CALM_HOURS.from, extra?.from ?? null, extra?.to ?? null,
+    ]);
+    return { delayRows: delays.rows, moment, rows: segments.rows };
+  };
+  const [days, directions, { delayRows, moment, rows }] = await Promise.all([
     pool.query<{ service_date: string }>(
       `SELECT DISTINCT to_char(service_date, 'YYYY-MM-DD') AS service_date
        FROM trip_stop_delays
@@ -112,19 +149,16 @@ const cachedMeasures = cachedByLine(async (lineId: string) => {
        GROUP BY direction_id`,
       [lineId, dates],
     ),
-    pool.query<SegmentRow>(SEGMENTS_SQL, [
-      lineId, dates, SLOW_SEGMENTS_MAX_DRIFT_SEC,
-      MORNING_PEAK.from, MORNING_PEAK.to, EVENING_PEAK.from, EVENING_PEAK.to, SLOW_SEGMENTS_MIN_TRIPS,
-      CALM_HOURS.before, CALM_HOURS.from,
-    ]),
+    loadSegments(),
   ]);
-  const { rows } = segments;
   const main = mainDirections(directions.rows);
   return {
     lastDate,
     dates,
     measuredDates: days.rows.map((row) => row.service_date),
     rows,
+    worstMoment: moment,
+    delays: delaysAt(delayRows, moment, main),
     groups: withMainDirections(groupSlowSegments(rows), main, rows, () => true),
     // Aucun tronçon comparable (heures calmes trop rares) : pas d'onglet « Ralentissements ».
     slowdowns: rows.some(isComparable) ? withMainDirections(groupSlowdowns(rows), main, rows, isComparable) : [],
@@ -132,7 +166,7 @@ const cachedMeasures = cachedByLine(async (lineId: string) => {
 });
 
 export async function loadSlowSegments(lineId: string): Promise<SlowSegmentsResponse> {
-  const { measuredDates, rows, groups, slowdowns } = await cachedMeasures(lineId);
+  const { measuredDates, rows, groups, slowdowns, worstMoment: moment, delays } = await cachedMeasures(lineId);
   return {
     lineId,
     firstDate: measuredDates[0] ?? null,
@@ -142,6 +176,8 @@ export async function loadSlowSegments(lineId: string): Promise<SlowSegmentsResp
     evaluatedSegments: rows.length,
     groups,
     slowdowns,
+    worstMoment: moment,
+    delays,
     roundedSchedule: hasRoundedSchedule(rows),
   };
 }
