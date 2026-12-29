@@ -523,6 +523,11 @@ h1 {
   margin-bottom: 18px;
 }
 
+/* Aucune ligne choisie : rien ne suit le champ, la marge de la carte suffit. */
+.line-selector:last-child {
+  margin-bottom: 0;
+}
+
 .line-selector-trigger {
   display: flex;
   align-items: center;
@@ -594,8 +599,10 @@ h1 {
 }
 
 .line-selector-chevron {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
   color: #64748b;
-  font-size: 1.1rem;
   transition: transform 140ms ease;
 }
 

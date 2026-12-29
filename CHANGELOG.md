@@ -2,6 +2,12 @@
 
 Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres), **site** (affichage), **collecte** (données relevées) et **données** (constats sur le réseau ou les sources). Une ligne par changement ; le fonctionnement détaillé est dans le [README](README.md) et ses documents (`doc/calculs.md`, `doc/site.md`). Le serveur et le déploiement n’y figurent pas.
 
+## 29/12/2026
+
+### Site
+
+- **Choix de la ligne** : flèche du champ centrée, menu ouvert ou fermé, et plus de vide sous le champ tant qu’aucune ligne n’est choisie.
+
 ## 28/12/2026
 
 ### Site

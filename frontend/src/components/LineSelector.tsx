@@ -164,7 +164,9 @@ export default function LineSelector({
         </svg>
         <span className="line-selector-value">{value ? `Ligne ${value}` : 'Choisir une ligne'}</span>
         {value ? <span className="line-selector-change">Changer</span> : null}
-        <span className={`line-selector-chevron${isOpen ? ' is-open' : ''}`} aria-hidden="true">⌄</span>
+        <svg className={`line-selector-chevron${isOpen ? ' is-open' : ''}`} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
       </button>
       <div id={menuId} className="line-selector-menu" hidden={!isOpen}>
         <div className="line-selector-search">
