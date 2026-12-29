@@ -20,11 +20,19 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 - Bandeau d’accueil : « À Lyon, votre ligne est-elle à l’heure ? », une phrase qui présente les transports en commun lyonnais (TCL : le sigle seul ne dit rien à qui ne connaît pas le réseau) et trois étapes.
 - « Comment lire ces chiffres », replié, dans l’ordre de la page : la ligne en général (résumé, ralentissements, vitesse), heure par heure, repères et cas particuliers. GPS (◉) ou estimé, courses suivies, couleurs et hachures (seuils lus dans `lib/delays.ts`), coupures, alertes, annonces incohérentes.
 - **Choix de la ligne** (`LineSelector`) : grand champ en tête de page, au-dessus de tout ce qui en dépend. La page se lit ensuite du général au détail : résumé de la ligne, « Où la ligne perd du temps », puis « Détail heure par heure » (introduction, filtres, légende, grille), chacun dans son bloc. Police Inter, fournie par le paquet `@fontsource-variable/inter` et servie par le site (`font-src 'self'`).
-- Sans `line` valide : le champ seul, mis en évidence ; ni filtres, ni légende, ni grille.
+- Sans `line` valide : le champ, mis en évidence, puis l’état du réseau ; ni filtres, ni légende, ni grille.
 - `getLineGroupId` range les lignes par famille, tri numérique dans chaque famille :
   - avec estimations temps réel : tramway, Rhônexpress, C, trolleybus TB, bus, navettes, bus relais, cars (codes à 4 chiffres, temps réel partiel), autres ;
   - puis « sans temps réel » : métro, funiculaire et Pleine Lune (horaire `T` seulement), navette fluviale NAVI1 et scolaires JD (près de 600), absentes du flux.
 - Champ de recherche ; Entrée choisit la ligne tapée, ou la seule trouvée ; sa croix l’efface et rend le focus au champ.
+
+### Le réseau ces 7 derniers jours
+
+`NetworkOverview`, sous le choix de la ligne tant qu’aucune n’est choisie : rendu par le serveur et envoyé en différé (`Suspense`), sans retarder la page. Requêtes dans `lib/network.ts` (`trip_journeys`, gardées une heure en mémoire), contenu dans `lib/networkSummary.ts` (testé). Erreur ou moins de 20 arrivées connues : pas de bloc.
+
+- Mêmes définitions et couleurs que la présentation d’une ligne : à ±5 min, vert dès 90 %, orange dès 75 %, annonces incohérentes exclues.
+- Seules comptent les lignes qui ont au moins une arrivée connue sur la période : ni métro, ni funiculaires, ni scolaires, ce que le bloc précise, avec les journées de vacances scolaires.
+- **Classement** : 5 lignes les plus et les moins ponctuelles, jamais la même dans les deux listes ; au moins 100 arrivées connues et la moitié des courses prévues, sinon la part à l’heure ne représente pas la ligne. Part mesurée par GPS affichée : une arrivée estimée et une arrivée mesurée ne se comparent pas tout à fait. Chaque ligne mène à sa page.
 
 ### Où la ligne perd du temps
 

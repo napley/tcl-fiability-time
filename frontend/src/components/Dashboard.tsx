@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import HourlyGrid from './HourlyGrid';
 import DayPanel, { type DayPanelTarget } from './DayPanel';
 import TripsPanel, { type TripsPanelTarget } from './TripsPanel';
@@ -140,7 +140,13 @@ function updateFiltersInUrl(
 // tant que la ligne choisie est celle-là, masqué dès qu'on en change sans recharger la page.
 export type InitialLineSummary = { lineId: string; card: LineCard | null };
 
-export default function Dashboard({ initialSummary = null }: { initialSummary?: InitialLineSummary | null }) {
+interface DashboardProps {
+  initialSummary?: InitialLineSummary | null;
+  /** État du réseau, rendu par le serveur : affiché tant qu'aucune ligne n'est choisie. */
+  overview?: ReactNode;
+}
+
+export default function Dashboard({ initialSummary = null, overview = null }: DashboardProps) {
   const [lines, setLines] = useState<LineOption[]>([]);
   const [selectedLine, setSelectedLine] = useState('');
   const [dateFrom, setDateFrom] = useState('');
@@ -471,6 +477,7 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
         <p className="status-message">Aucune ligne disponible. Importez d’abord des statistiques dans PostgreSQL.</p>
       ) : null}
 
+      {shownLine ? null : overview}
       {lineSummary?.card && (!filtersInitialized || selectedLine === lineSummary.lineId)
         ? <LinePresentation card={lineSummary.card} /> : null}
       {filtersInitialized && selectedLine ? <SlowSegments key={selectedLine} lineId={selectedLine} /> : null}

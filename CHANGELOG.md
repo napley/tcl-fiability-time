@@ -8,6 +8,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 - **Choix de la ligne** : flèche du champ centrée, menu ouvert ou fermé, et plus de vide sous le champ tant qu’aucune ligne n’est choisie ; police plus lisible (Inter), servie par le site.
 - **Accueil** : le bandeau, les trois étapes et « Comment lire ces chiffres » présentent aussi le résumé de la ligne, ses ralentissements et la carte des vitesses.
+- **État du réseau** à l’accueil : part des arrivées à l’heure sur 7 jours, jour par jour, et lignes les plus et les moins ponctuelles (doc/site.md, « Le réseau ces 7 derniers jours »).
 - **Présentation de la ligne** : une phrase d’accroche et des chiffres clés en tuiles ; ponctualité, terminus, nombre d’arrêts, temps de trajet prévu et mesuré par GPS (hors abords des terminus), courses par jour et suivi GPS (doc/site.md, « Référencement »).
 - **Détail heure par heure** : dans son propre bloc, avec une introduction qui explique les barres.
 - **Mobile** : réglages et légende de « Où la ligne perd du temps » sans débordement, tableau des tronçons plus compact, étiquettes de départ et d’arrivée jamais coupées sur les cartes.

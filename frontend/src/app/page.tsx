@@ -1,5 +1,7 @@
+import { Suspense } from 'react';
 import Dashboard from '@/components/Dashboard';
 import LineLinks from '@/components/LineLinks';
+import NetworkOverview from '@/components/NetworkOverview';
 import PageHeading from '@/components/PageHeading';
 import ProjectInfo from '@/components/ProjectInfo';
 import StatusInfo from '@/components/StatusInfo';
@@ -146,6 +148,11 @@ export default async function HomePage({ searchParams }: PageProps) {
       </header>
       <Dashboard
         initialSummary={summary ? { lineId: summary.lineId, card: lineCard(summary) } : null}
+        overview={lineId ? null : (
+          <Suspense fallback={<p className="status-message" role="status">Calcul de l’état du réseau…</p>}>
+            <NetworkOverview />
+          </Suspense>
+        )}
       />
       <StatusInfo />
       <ProjectInfo />

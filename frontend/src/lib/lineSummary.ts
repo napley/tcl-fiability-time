@@ -45,7 +45,7 @@ export function frenchDate(isoDate: string): string {
   return `${day === 1 ? '1er' : day} ${MONTHS[month - 1]} ${year}`;
 }
 
-const integer = (value: number) => value.toLocaleString('fr-FR').replace(/ | /g, ' ');
+export const integer = (value: number) => value.toLocaleString('fr-FR').replace(/ | /g, ' ');
 
 export function onTimeShare(data: LineSummaryData): number | null {
   return data.arrivalTrips >= SUMMARY_MIN_ARRIVALS ? data.onTimeTrips / data.arrivalTrips : null;

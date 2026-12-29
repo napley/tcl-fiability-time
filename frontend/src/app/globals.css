@@ -4179,3 +4179,126 @@ button.slow-segments-name:focus-visible {
     display: block;
   }
 }
+
+/* Accueil : état du réseau, dans le style de la présentation d'une ligne. */
+.network-overview {
+  margin-bottom: 0;
+}
+
+.network-overview h3 {
+  margin: 16px 0 8px;
+  color: #10233f;
+  font-size: 0.9rem;
+}
+
+.network-days {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 0.75rem;
+  list-style: none;
+  text-align: center;
+}
+
+.network-days li {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+}
+
+.network-days strong {
+  color: #10233f;
+  font-size: 0.85rem;
+}
+
+.network-day-track {
+  display: flex;
+  align-items: flex-end;
+  width: min(100%, 44px);
+  height: 72px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #f1f5f9;
+}
+
+.network-day-track > span {
+  width: 100%;
+  background: #cbd5e1;
+}
+
+.network-day-track > .is-vert { background: #22c55e; }
+.network-day-track > .is-orange { background: #f97316; }
+.network-day-track > .is-rouge { background: #ef4444; }
+
+.network-rankings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 0 16px;
+  margin-bottom: 12px;
+}
+
+.network-ranking ol {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fff;
+  list-style: none;
+}
+
+.network-ranking li + li {
+  border-top: 1px solid #eef2f7;
+}
+
+.network-ranking a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 14px;
+  color: #172033;
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+.network-ranking a:hover {
+  background: #eff6ff;
+}
+
+.network-ranking a:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+}
+
+.network-ranking-name {
+  flex: 1;
+  font-weight: 600;
+}
+
+.network-ranking small {
+  color: #64748b;
+}
+
+.network-ranking strong {
+  min-width: 48px;
+  text-align: right;
+}
+
+.network-ranking .is-vert { color: #15803d; }
+.network-ranking .is-orange { color: #c2410c; }
+.network-ranking .is-rouge { color: #b91c1c; }
+
+@media (max-width: 640px) {
+  .network-days {
+    gap: 4px;
+    padding: 10px 6px;
+    font-size: 0.68rem;
+  }
+}
