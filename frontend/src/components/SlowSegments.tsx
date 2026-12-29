@@ -246,7 +246,7 @@ function GroupCard({ lineId, view, group, rows, moment }: GroupCardProps) {
                 title="Voir ce tronçon sur la carte"
                 onClick={() => showOnMap(row.key)}
               >
-                <span>{row.from}</span>
+                <span>{row.from}</span>{' '}
                 <span><span aria-hidden="true">→ </span><span className="visually-hidden">vers </span>{row.to}</span>
               </button>
               <div className="slow-segments-values">

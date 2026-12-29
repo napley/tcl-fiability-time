@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  bestLabelCorner,
+  bestLabelBox,
   densify,
-  labelBox,
+  dotBox,
   lineLength,
   lineMapEnds,
   lineMapSections,
@@ -56,29 +56,34 @@ test('lineMapEnds : bouts du motif le plus fréquent au tracé valide', () => {
   assert.deepEqual(lineMapEnds([]), { start: null, end: null });
 });
 
-test('bestLabelCorner : hors des boutons, dans la carte et à côté du tracé', () => {
+test('bestLabelBox : hors des boutons, dans la carte et à côté du tracé', () => {
   const size = { width: 140, height: 22 };
   const canvas = { width: 660, height: 380 };
   const controls = { left: 610, top: 0, right: 660, bottom: 110 };
   // Bout en haut à droite, près des boutons : vers la gauche.
-  assert.equal(bestLabelCorner({ x: 600, y: 60 }, size, canvas, [], [controls]), 'bottom-right');
-  // Bout en bas à gauche, tracé qui repart en dessous : au-dessus ; au-dessus : en dessous.
-  const below = [{ x: 60, y: 325 }, { x: 90, y: 330 }];
-  const above = [{ x: 60, y: 290 }, { x: 90, y: 285 }];
-  assert.equal(bestLabelCorner({ x: 30, y: 310 }, size, canvas, below, []), 'bottom-left');
-  assert.equal(bestLabelCorner({ x: 30, y: 310 }, size, canvas, above, []), 'top-left');
-  assert.deepEqual(labelBox({ x: 30, y: 310 }, size, 'top-left'), { left: 30, top: 320, right: 170, bottom: 342 });
+  assert.deepEqual(bestLabelBox({ x: 600, y: 60 }, size, canvas, [], [controls]), { left: 460, top: 28, right: 600, bottom: 50 });
+  // Tracé qui repart en dessous : au-dessus ; au-dessus : en dessous.
+  assert.equal(bestLabelBox({ x: 30, y: 310 }, size, canvas, [{ x: 60, y: 325 }, { x: 90, y: 330 }], []).bottom, 300);
+  assert.equal(bestLabelBox({ x: 30, y: 310 }, size, canvas, [{ x: 60, y: 290 }, { x: 90, y: 285 }], []).top, 320);
+});
+
+test('bestLabelBox : étiquette large sur une petite carte, jamais coupée ni sur le point', () => {
+  const canvas = { width: 270, height: 320 };
+  const point = { x: 120, y: 60 };
+  const box = bestLabelBox(point, { width: 180, height: 22 }, canvas, [], [dotBox(point), { left: 0, top: 0, right: 115, bottom: 48 }]);
+  assert.ok(box.left >= 0 && box.right <= canvas.width && box.top >= 0 && box.bottom <= canvas.height);
+  assert.ok(box.top >= point.y + 8 || box.bottom <= point.y - 8);
 });
 
 test('densify : un long trait droit sous l’étiquette est vu', () => {
   assert.deepEqual(densify([{ x: 0, y: 0 }, { x: 12, y: 0 }]), [{ x: 0, y: 0 }, { x: 6, y: 0 }, { x: 12, y: 0 }]);
   assert.deepEqual(densify([]), []);
-  // Trait vertical qui passe au-dessus à droite du bout, sans sommet sous l'étiquette.
+  // Trait vertical qui passe à droite du bout, sans sommet sous l'étiquette.
   const route = [{ x: 260, y: 100 }, { x: 260, y: 300 }];
-  const corner = (points: typeof route) => bestLabelCorner(
-    { x: 200, y: 200 }, { width: 140, height: 22 }, { width: 660, height: 380 }, points, []);
-  assert.equal(corner(route), 'bottom-left');
-  assert.equal(corner(densify(route)), 'bottom-right');
+  const left = (points: typeof route) => bestLabelBox(
+    { x: 200, y: 200 }, { width: 140, height: 22 }, { width: 660, height: 380 }, points, []).left;
+  assert.equal(left(route), 200);
+  assert.equal(left(densify(route)), 60);
 });
 
 test('slowMapData : couleur de la pire moyenne, pire tronçon au-dessus, tronçon sans tracé omis', () => {

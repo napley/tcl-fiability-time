@@ -117,19 +117,18 @@ export function slowMapData(sections: LineMapSection[], group: SlowSegmentGroup)
   };
 }
 
-export type LabelCorner = 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right';
 /** Rectangle à l'écran, en pixels. */
 export interface ScreenBox { left: number; top: number; right: number; bottom: number }
 
 /** Entre un bout de ligne et son étiquette : laisse voir le point ou la pastille de l'arrêt. */
-export const LABEL_GAP_PX = 10;
-const CORNERS: LabelCorner[] = ['bottom-left', 'bottom-right', 'top-left', 'top-right'];
+const LABEL_GAP_PX = 10;
+/** Entre l'étiquette et le bord de la carte. */
+const EDGE_GAP_PX = 4;
 
-/** Place prise par une étiquette accrochée à `point` par ce coin (`bottom-left` : au-dessus, vers la droite). */
-export function labelBox(point: { x: number; y: number }, size: { width: number; height: number }, corner: LabelCorner): ScreenBox {
-  const left = corner.endsWith('left') ? point.x : point.x - size.width;
-  const top = corner.startsWith('bottom') ? point.y - LABEL_GAP_PX - size.height : point.y + LABEL_GAP_PX;
-  return { left, top, right: left + size.width, bottom: top + size.height };
+/** Place du point d'un bout de ligne, qu'aucune étiquette ne doit cacher. */
+export function dotBox({ x, y }: { x: number; y: number }): ScreenBox {
+  const radius = LABEL_GAP_PX - 2;
+  return { left: x - radius, top: y - radius, right: x + radius, bottom: y + radius };
 }
 
 /**
@@ -149,26 +148,38 @@ export function densify(line: { x: number; y: number }[], step = 6): { x: number
 }
 
 /**
- * Côté le plus dégagé pour l'étiquette d'un bout de ligne : dans la carte, hors des boutons et
- * de l'autre étiquette (`reserved`), puis en couvrant le moins possible du tracé.
+ * Place la plus dégagée pour l'étiquette d'un bout de ligne : au-dessus, en dessous ou à côté du
+ * point, ramenée dans la carte ; hors des boutons, des points et de l'autre étiquette (`reserved`),
+ * puis en couvrant le moins possible du tracé (`route`, voir `densify`).
  */
-export function bestLabelCorner(
+export function bestLabelBox(
   point: { x: number; y: number },
   size: { width: number; height: number },
   canvas: { width: number; height: number },
   route: { x: number; y: number }[],
   reserved: ScreenBox[],
-): LabelCorner {
-  const cost = (corner: LabelCorner) => {
-    const box = labelBox(point, size, corner);
-    const outside = Math.max(0, -box.left) + Math.max(0, -box.top)
-      + Math.max(0, box.right - canvas.width) + Math.max(0, box.bottom - canvas.height);
+): ScreenBox {
+  const { x, y } = point;
+  const above = y - LABEL_GAP_PX - size.height;
+  const below = y + LABEL_GAP_PX;
+  const middle = y - size.height / 2;
+  const clamp = (value: number, max: number) => Math.max(EDGE_GAP_PX, Math.min(value, max - EDGE_GAP_PX));
+  const boxes = ([
+    [x, above], [x - size.width, above], [x, below], [x - size.width, below],
+    [x + LABEL_GAP_PX, middle], [x - LABEL_GAP_PX - size.width, middle],
+    [x - size.width / 2, above], [x - size.width / 2, below],
+  ] as const).map(([wantedLeft, wantedTop]) => {
+    const left = clamp(wantedLeft, canvas.width - size.width);
+    const top = clamp(wantedTop, canvas.height - size.height);
+    return { left, top, right: left + size.width, bottom: top + size.height };
+  });
+  const cost = (box: ScreenBox) => {
     const blocked = reserved.filter((other) => box.left < other.right && box.right > other.left
       && box.top < other.bottom && box.bottom > other.top).length;
-    const covered = route.filter(({ x, y }) => x > box.left && x < box.right && y > box.top && y < box.bottom).length;
-    return (outside > 0 ? 1e6 + outside : 0) + blocked * 1e5 + covered;
+    const covered = route.filter((dot) => dot.x > box.left && dot.x < box.right && dot.y > box.top && dot.y < box.bottom).length;
+    return blocked * 1e5 + covered;
   };
-  return CORNERS.reduce((best, corner) => (cost(corner) < cost(best) ? corner : best));
+  return boxes.reduce((best, box) => (cost(box) < cost(best) ? box : best));
 }
 
 export type SpeedMoment = 'calm' | 'morning' | 'evening';

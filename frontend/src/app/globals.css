@@ -300,6 +300,11 @@ h1 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
+
+  /* Nombre impair de tuiles : la dernière prend la ligne. */
+  .line-summary-figures li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 .toolbar {
@@ -4031,6 +4036,7 @@ button.slow-segments-name:focus-visible {
 /* Réglage et légende communs à toutes les cartes, au-dessus des blocs. */
 .slow-segments-settings {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   margin-top: 12px;
 }
@@ -4100,7 +4106,8 @@ button.slow-segments-name:focus-visible {
 
 /* Bouts du trajet sur les cartes : départ en clair, arrivée en foncé. */
 .map-end-label {
-  max-width: 260px;
+  width: max-content;
+  max-width: 150px;
   padding: 2px 7px;
   border: 1px solid #0f172a;
   border-radius: 6px;
@@ -4117,6 +4124,13 @@ button.slow-segments-name:focus-visible {
   color: #fff;
 }
 
+.map-end-label small {
+  display: block;
+  font-size: 0.62rem;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
 .map-end-dot {
   width: 13px;
   height: 13px;
@@ -4129,4 +4143,39 @@ button.slow-segments-name:focus-visible {
 
 .map-end-dot.is-arrival {
   background: #0f172a;
+}
+
+/* Encart « Où la ligne perd du temps » sur mobile : marges réduites, réglage sur toute la
+   largeur, arrêts d'un tronçon à la suite. */
+@media (max-width: 640px) {
+  .slow-segments {
+    padding: 12px 10px;
+  }
+
+  .slow-segments-group {
+    padding: 4px 10px;
+  }
+
+  .slow-segments .slow-segments-moment .trip-view-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .slow-segments-moment .trip-view-tab {
+    padding: 4px 6px;
+    line-height: 1.25;
+  }
+
+  .slow-segments-row {
+    padding: 8px 0;
+  }
+
+  .slow-segments-name {
+    flex-basis: 100%;
+  }
+
+  button.slow-segments-name {
+    display: block;
+  }
 }

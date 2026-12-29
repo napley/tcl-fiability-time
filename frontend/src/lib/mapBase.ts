@@ -1,6 +1,6 @@
 /** Réglages communs aux cartes du site (`TripMap`, `SlowSegmentsMap`) ; navigateur seulement. */
 import { Marker, type ExpressionSpecification, type FilterSpecification, type Map as MapLibreMap } from 'maplibre-gl';
-import { bestLabelCorner, densify, LABEL_GAP_PX, labelBox, type ScreenBox } from '@/lib/slowSegmentsMap';
+import { bestLabelBox, densify, dotBox, type ScreenBox } from '@/lib/slowSegmentsMap';
 import type { LineMapEnd } from '@/types';
 
 // Fond de carte (doc/archives/plan-v4.md, § 4) : plan OpenFreeMap, gratuit et sans clé. Attributions
@@ -114,6 +114,7 @@ export function addEndLabels(map: MapLibreMap, { start, end, route, dots }: EndL
   const { clientWidth: width, clientHeight: height } = map.getContainer();
   const onScreen = route.flatMap((line) => densify(line.map((point) => map.project(point))));
   const reserved = buttonBoxes(width);
+  for (const place of [start, end]) if (place) reserved.push(dotBox(map.project(place.coordinates)));
   for (const [kind, place] of [['Départ', start], ['Arrivée', end]] as const) {
     if (!place) continue;
     const { name, coordinates } = place;
@@ -125,15 +126,18 @@ export function addEndLabels(map: MapLibreMap, { start, end, route, dots }: EndL
     }
     const element = document.createElement('div');
     element.className = `map-end-label${arrival}`;
-    element.textContent = `${kind} : ${name}`;
+    // Le nom passe sous « Départ » ou « Arrivée » : étiquette étroite, qui tient sur un téléphone.
+    const title = document.createElement('small');
+    title.textContent = kind;
+    element.append(title, name);
     const marker = new Marker({ element }).setLngLat(coordinates).addTo(map);
     // Mesurée une fois dans la page, puis reposée du bon côté.
     const size = { width: element.offsetWidth, height: element.offsetHeight };
     marker.remove();
     const point = map.project(coordinates);
-    const corner = bestLabelCorner(point, size, { width, height }, onScreen, reserved);
-    reserved.push(labelBox(point, size, corner));
-    new Marker({ element, anchor: corner, offset: [0, corner.startsWith('bottom') ? -LABEL_GAP_PX : LABEL_GAP_PX] })
+    const box = bestLabelBox(point, size, { width, height }, onScreen, reserved);
+    reserved.push(box);
+    new Marker({ element, anchor: 'top-left', offset: [box.left - point.x, box.top - point.y] })
       .setLngLat(coordinates)
       .addTo(map);
   }
