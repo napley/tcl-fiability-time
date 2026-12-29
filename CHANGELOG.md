@@ -7,12 +7,13 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 ### Site
 
 - **Choix de la ligne** : flèche du champ centrée, menu ouvert ou fermé, et plus de vide sous le champ tant qu’aucune ligne n’est choisie ; police plus lisible (Inter), servie par le site.
-- **Accueil** : le bandeau, les trois étapes et « Comment lire ces chiffres » présentent aussi le résumé de la ligne, ses ralentissements et la carte des vitesses.
+- **Accueil** : le bandeau, les trois étapes et « Comment lire ces chiffres » présentent aussi l’état du réseau, la présentation de la ligne, ses ralentissements, ses passages en avance et la carte des vitesses.
+- **Arrivées connues** : la grille, sa légende et les panneaux ne parlent plus d’arrivées « estimées » quand la plupart sont mesurées par GPS.
+- **Moteurs de recherche** : la description de chaque ligne commence par sa ponctualité.
 - **Retirer la ligne** : une croix dans le champ de choix ramène à l’accueil.
-- **État du réseau** à l’accueil : part des arrivées à l’heure sur 7 jours, jour par jour, et lignes les plus et les moins ponctuelles (doc/site.md, « Le réseau ces 7 derniers jours »).
-- **Filtre et comparaison à l’accueil** : état du réseau pour toutes les lignes, les trams, les lignes C ou les autres, comparé aux 7 jours précédents (doc/site.md, « Le réseau ces 7 derniers jours »).
-- **Comparer deux semaines** au choix, à l’accueil et sur la page d’une ligne : ponctualité, écart jour par jour, lignes en progrès ou en recul, et ce qui rend deux semaines difficiles à comparer ; chaque ligne citée ouvre son détail heure par heure sur ces deux semaines (doc/site.md, « Comparer deux semaines »).
-- **Classements de l’accueil** : réservés aux lignes dont au moins la moitié des arrivées sont mesurées par GPS ; la 230, seulement estimée, n’y figure plus (doc/site.md, « Le réseau ces 7 derniers jours »).
+- **État du réseau** à l’accueil : part des arrivées à l’heure sur 7 jours, jour par jour, et lignes les plus et les moins ponctuelles, parmi celles dont au moins la moitié des arrivées sont mesurées par GPS (doc/site.md, « Le réseau ces 7 derniers jours »).
+- **Filtre et comparaison à l’accueil** : état du réseau pour toutes les lignes, les trams, les lignes C ou les autres, comparé aux 7 jours précédents ; le filtre choisi est gardé dans l’adresse, pour un lien direct vers les trams par exemple (doc/site.md, « Le réseau ces 7 derniers jours »).
+- **Comparer deux semaines** au choix, à l’accueil : ponctualité, écart jour par jour, lignes en progrès ou en recul, et ce qui rend deux semaines difficiles à comparer ; chaque ligne citée ouvre son détail heure par heure sur ces deux semaines (doc/site.md, « Comparer deux semaines »).
 - **Présentation de la ligne** : une phrase d’accroche et des chiffres clés en tuiles ; ponctualité, terminus, nombre d’arrêts, temps de trajet prévu et mesuré par GPS (hors abords des terminus), courses par jour et suivi GPS (doc/site.md, « Référencement »).
 - **Retard et avance** (onglet) : tronçons en retard et arrêts en avance réunis par sens, sur la même carte ; moment de la journée où la ligne est le plus en retard, avec ses retards au départ et à l’arrivée, même quand aucun tronçon ne ressort ; ce moment a sa colonne dans le tableau (doc/site.md, « Où la ligne perd du temps »).
 - **Lignes suivies par GPS mais absentes du flux des passages** (cars, comme la 217) : leurs heures et leurs journées ne sont plus affichées comme seulement planifiées.
@@ -27,8 +28,8 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 ### Calculs
 
-- **Lignes en boucle** (110, 126, 81, 62…) : retards arrêt par arrêt corrigés quand le bus était placé trop tôt sur le retour de la boucle, avec jusqu’à 10 min d’avance à tort (doc/calculs.md, « Repli GPS de l’arrivée »). Effet sur les journées déjà calculées après leur recalcul.
-- **Arrivées des trams** : beaucoup plus souvent mesurées par GPS (T1, T2, T4 : d’environ une sur deux à neuf sur dix), les derniers mètres étant complétés quand la rame quitte le flux juste avant son terminus (doc/calculs.md, « Arrivée en approche »). Effet sur les journées déjà calculées après leur recalcul.
+- **Lignes en boucle** (110, 126, 81, 62…) : retards arrêt par arrêt corrigés quand le bus était placé trop tôt sur le retour de la boucle, avec jusqu’à 10 min d’avance à tort (doc/calculs.md, « Repli GPS de l’arrivée »). Appliqué à toutes les journées depuis le 04/12/2026, premières positions GPS.
+- **Arrivées des trams** : beaucoup plus souvent mesurées par GPS (T1, T2, T4 : d’environ une sur deux à neuf sur dix), les derniers mètres étant complétés quand la rame quitte le flux juste avant son terminus (doc/calculs.md, « Arrivée en approche »). Appliqué à toutes les journées depuis le 04/12/2026, premières positions GPS.
 
 ## 28/12/2026
 

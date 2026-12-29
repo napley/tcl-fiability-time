@@ -1,6 +1,6 @@
 /**
- * Comparaison de deux semaines au choix (doc/site.md, « Comparer deux semaines »), pour le réseau ou
- * une ligne : écart de ponctualité, et ce qui empêche de le lire tel quel.
+ * Comparaison de deux semaines au choix (doc/site.md, « Comparer deux semaines »), pour le réseau :
+ * écart de ponctualité, et ce qui empêche de le lire tel quel.
  */
 import { onTimeShareStatus, type DelayStatus } from './delays.ts';
 import { SUMMARY_MIN_ARRIVALS, summaryPeriod } from './lineSummary.ts';
@@ -46,7 +46,7 @@ export type WeeksResponse = {
   weeks: WeekChoice[];
   week: string | null;
   other: string | null;
-  /** Une comparaison par famille de lignes ; seulement `all` pour une ligne. */
+  /** Une comparaison par famille de lignes . */
   comparisons: Partial<Record<NetworkKind, WeekComparison>>;
 };
 

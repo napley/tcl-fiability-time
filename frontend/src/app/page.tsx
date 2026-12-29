@@ -9,6 +9,7 @@ import { DAY_ON_TIME_GREEN_MIN, DAY_ON_TIME_ORANGE_MIN, ON_TIME_MAX_SEC, PARTIAL
 import type { Metadata } from 'next';
 import { lineExists, loadLineSummary } from '@/lib/lines';
 import { lineCard, SUMMARY_DAYS, summaryDescription, type LineSummaryData } from '@/lib/lineSummary';
+import { KIND_PARAM, NETWORK_DAYS, parseKind } from '@/lib/networkSummary';
 import { SITE_DESCRIPTION, SITE_NAME, lineDescription, lineParam, linePath, lineTitle, siteUrl } from '@/lib/seo';
 
 type PageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -35,8 +36,7 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
   const { lineId, summary } = await resolveLine(searchParams);
   const base = siteUrl();
   const title = lineId ? lineTitle(lineId) : SITE_NAME;
-  const extra = summary ? summaryDescription(summary) : null;
-  const description = lineId ? [lineDescription(lineId), extra].filter(Boolean).join(' ') : SITE_DESCRIPTION;
+  const description = lineId ? lineDescription(lineId, summary && summaryDescription(summary)) : SITE_DESCRIPTION;
   const path = linePath(lineId);
   return {
     title,
@@ -62,6 +62,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`;
 
 export default async function HomePage({ searchParams }: PageProps) {
   const { lineId, summary } = await resolveLine(searchParams);
+  const kind = parseKind((await searchParams)[KIND_PARAM]);
   return (
     <main className="page-shell">
       <header className="page-header">
@@ -71,18 +72,30 @@ export default async function HomePage({ searchParams }: PageProps) {
             <PageHeading initialLine={lineId} />
             <p className="page-intro">
               Ponctualité, ralentissements et vitesse réelle des{' '}
-              <strong>transports en commun lyonnais (TCL)</strong>, bus et trams, ligne par ligne, d’après
-              les annonces temps réel et la position GPS des véhicules.
+              <strong>transports en commun lyonnais (TCL)</strong>, bus et trams, pour tout le réseau et
+              ligne par ligne, d’après les annonces temps réel et la position GPS des véhicules.
             </p>
           </div>
         </div>
         <ol className="page-steps">
-          <li>Choisissez une ligne</li>
-          <li>Voyez sa ponctualité et les tronçons où elle perd du temps</li>
+          <li>Regardez l’état du réseau, ou choisissez une ligne</li>
+          <li>Voyez sa ponctualité, les tronçons où elle perd du temps et les arrêts où elle passe en avance</li>
           <li>Explorez heure par heure : un clic sur un jour ou une barre ouvre ses courses</li>
         </ol>
         <details className="page-help">
           <summary>Comment lire ces chiffres</summary>
+          <h2>Le réseau</h2>
+          <ul>
+            <li>
+              L’<strong>état du réseau</strong>, à l’accueil, porte sur les {NETWORK_DAYS} dernières journées
+              calculées, comparées aux {NETWORK_DAYS} précédentes. Le classement ne retient que les lignes assez
+              suivies et surtout mesurées par GPS : une ligne absente n’est pas forcément moins ponctuelle.
+            </li>
+            <li>
+              <strong>Comparer deux semaines</strong> : les vacances, les jours fériés ou un nombre de courses
+              différent peuvent expliquer un écart, ce que l’encart signale.
+            </li>
+          </ul>
           <h2>La ligne en général</h2>
           <ul>
             <li>
@@ -93,8 +106,12 @@ export default async function HomePage({ searchParams }: PageProps) {
               <strong>Où la ligne perd du temps</strong> : du lundi au vendredi sur quatre semaines,
               d’après les seules courses mesurées par GPS. Les <strong>ralentissements</strong> comparent
               le temps réel entre deux arrêts, matin et soir, à celui des heures calmes ;
-              le <strong>retard sur l’horaire</strong> le compare au temps prévu, qui compte déjà une
-              partie des ralentissements.
+              le <strong>retard</strong> le compare au temps prévu, qui compte déjà une partie des
+              ralentissements.
+            </li>
+            <li>
+              Un <strong>passage en avance</strong> a lieu plus d’une minute avant l’horaire, à un arrêt en cours
+              de route : on rate son véhicule, même si la course arrive à l’heure à son terminus.
             </li>
             <li>
               La <strong>vitesse</strong> de la carte compte le temps passé aux arrêts : elle est plus basse
@@ -118,11 +135,11 @@ export default async function HomePage({ searchParams }: PageProps) {
             </li>
             <li>
               Un créneau prend la couleur de son pire terminus, d’après l’écart médian des arrivées
-              estimées. Il est <strong>hachuré</strong> si moins de {percent(PARTIAL_ARRIVAL_COVERAGE)} des
-              courses prévues ont une arrivée estimée : la couleur repose alors sur peu de données.
+              connues, mesurées ou estimées. Il est <strong>hachuré</strong> si moins de {percent(PARTIAL_ARRIVAL_COVERAGE)} des
+              courses prévues ont une arrivée connue : la couleur repose alors sur peu de données.
             </li>
             <li>
-              Une journée est verte si au moins {percent(DAY_ON_TIME_GREEN_MIN)} des arrivées estimées
+              Une journée est verte si au moins {percent(DAY_ON_TIME_GREEN_MIN)} des arrivées connues
               sont à ±{ON_TIME_MAX_SEC / 60} min, orange à partir de {percent(DAY_ON_TIME_ORANGE_MIN)},
               rouge en dessous.
             </li>
@@ -150,7 +167,7 @@ export default async function HomePage({ searchParams }: PageProps) {
         initialSummary={summary ? { lineId: summary.lineId, card: lineCard(summary) } : null}
         overview={lineId ? null : (
           <Suspense fallback={<p className="status-message" role="status">Calcul de l’état du réseau…</p>}>
-            <NetworkOverview />
+            <NetworkOverview kind={kind} />
           </Suspense>
         )}
       />

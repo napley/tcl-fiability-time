@@ -3,7 +3,7 @@ import { ON_TIME_MAX_SEC } from '@/lib/delays';
 import { earlyPassagesSql } from '@/lib/earlyPassages';
 import { cachedByLine } from '@/lib/lineCache';
 import { NETWORK_DAYS, networkKind, networkViews, type NetworkKind, type NetworkRow, type NetworkView } from '@/lib/networkSummary';
-import { compareWeeks, compareWeeksByKind, weekLabel, type WeeksResponse } from '@/lib/weekComparison';
+import { compareWeeksByKind, weekLabel, type WeeksResponse } from '@/lib/weekComparison';
 
 const RECENT_SQL = 'service_date > (SELECT max(service_date) FROM trip_journeys) - $1::int';
 
@@ -67,12 +67,10 @@ const WEEKS_SQL = `
 const cachedWeeks = cachedByLine(async () => (
   (await pool.query<{ monday: string }>(WEEKS_SQL)).rows.map(({ monday }) => monday)));
 
-/** Courses d'une semaine, clé « lundi|ligne » (ligne vide : tout le réseau) : chaque semaine n'est lue qu'une fois par heure. */
-const cachedWeekRows = cachedByLine(async (key) => {
-  const [monday, lineId] = key.split('|');
+/** Courses d'une semaine, par son lundi : chaque semaine n'est lue qu'une fois par heure. */
+const cachedWeekRows = cachedByLine(async (monday) => {
   const { rows } = await pool.query<NetworkRow>(
-    countsSql("service_date BETWEEN $1::date AND $1::date + 6 AND ($3::text = '' OR line_id = $3::text)"),
-    [monday, ON_TIME_MAX_SEC, lineId]);
+    countsSql('service_date BETWEEN $1::date AND $1::date + 6'), [monday, ON_TIME_MAX_SEC]);
   return rows;
 });
 
@@ -80,20 +78,18 @@ const cachedWeekRows = cachedByLine(async (key) => {
  * Deux semaines comparées, par défaut les deux dernières entières ; null si l'une n'est pas
  * proposée. Les semaines demandées sont vérifiées avant toute lecture des courses.
  */
-export async function loadWeeks(lineId: string | null, week: string | null, other: string | null): Promise<WeeksResponse | null> {
+export async function loadWeeks(week: string | null, other: string | null): Promise<WeeksResponse | null> {
   const mondays = await cachedWeeks('');
   const weeks = mondays.map((monday) => ({ monday, label: weekLabel(monday) }));
   if ([week, other].some((monday) => monday !== null && !mondays.includes(monday))) return null;
   const own = week ?? mondays.find((monday) => monday !== other) ?? null;
   const reference = other ?? mondays.find((monday) => own !== null && monday < own) ?? mondays.find((monday) => monday !== own) ?? null;
   if (own === null || reference === null) return { weeks, week: null, other: null, comparisons: {} };
-  const [rows, otherRows] = await Promise.all([own, reference].map((monday) => cachedWeekRows(`${monday}|${lineId ?? ''}`)));
+  const [rows, otherRows] = await Promise.all([own, reference].map(cachedWeekRows));
   return {
     weeks,
     week: own,
     other: reference,
-    comparisons: lineId === null
-      ? compareWeeksByKind(own, rows, reference, otherRows)
-      : { all: compareWeeks(own, rows, reference, otherRows) },
+    comparisons: compareWeeksByKind(own, rows, reference, otherRows),
   };
 }

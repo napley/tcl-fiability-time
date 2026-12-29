@@ -23,7 +23,7 @@ export function DirectionSummary({ name, stat }: { name: string; stat?: HourlySt
       <div className="slot-summary-metrics">
         {observedTrips(stat) > 0 ? (
           <>
-            <span className="slot-summary-metric" title="Écart médian estimé à l’arrivée, par rapport à l’horaire prévu">
+            <span className="slot-summary-metric" title="Écart médian à l’arrivée, par rapport à l’horaire prévu">
               <span className="slot-summary-label">Arrivée (médiane)</span>
               <strong
                 className={`slot-summary-delay hour-tooltip-delta${getDifferenceClass(stat.median_end_delay_sec)}`}
@@ -34,7 +34,7 @@ export function DirectionSummary({ name, stat }: { name: string; stat?: HourlySt
             <span
               className="slot-summary-metric"
               title={`Départ et arrivée mesurés par GPS ou estimés en temps réel, sur ${planned} course(s) prévue(s) ; `
-                + `${stat.arrival_estimated_trip_count} arrivée(s) estimée(s), `
+                + `${stat.arrival_estimated_trip_count} arrivée(s) connue(s), `
                 + `${observedTrips(stat)} course(s) avec du temps réel`}
             >
               <span className="slot-summary-label">Suivies</span>

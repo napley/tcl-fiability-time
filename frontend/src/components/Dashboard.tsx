@@ -9,7 +9,6 @@ import LinePresentation from './LinePresentation';
 import LineSelector from './LineSelector';
 import type { LineCard } from '@/lib/lineSummary';
 import SlowSegments from './SlowSegments';
-import WeekComparison from './WeekComparison';
 import {
   DAY_ON_TIME_GREEN_MIN,
   DAY_ON_TIME_ORANGE_MIN,
@@ -28,6 +27,7 @@ import {
   parseCompareOffset,
 } from '@/lib/period';
 import { audienceSignal, sendAudienceSignal } from '@/lib/audience';
+import { KIND_PARAM } from '@/lib/networkSummary';
 import { HOURLY_DETAIL_ID, LINE_CHANGE_EVENT, SITE_NAME, lineTitle } from '@/lib/seo';
 import type { HourlyStat, LineOption, RemovedLineDay } from '@/types';
 
@@ -40,7 +40,7 @@ const LEGEND_SHORT_LABELS: Record<DelayStatus, string> = {
   vert: '± 5 min',
   orange: '+5 à +15 min',
   rouge: 'Retard > 15 min',
-  indisponible: 'Non estimé',
+  indisponible: 'Inconnu',
 };
 const GREEN_PERCENT = Math.round(DAY_ON_TIME_GREEN_MIN * 100);
 const ORANGE_PERCENT = Math.round(DAY_ON_TIME_ORANGE_MIN * 100);
@@ -135,6 +135,9 @@ function updateFiltersInUrl(
       url.searchParams.delete(parameter);
     }
   }
+
+  // Filtre de l'accueil (NetworkCards), sans objet sur la page d'une ligne.
+  if (filters.line) url.searchParams.delete(KIND_PARAM);
 
   window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
 }
@@ -503,7 +506,6 @@ export default function Dashboard({ initialSummary = null, overview = null }: Da
       {lineSummary?.card && (!filtersInitialized || selectedLine === lineSummary.lineId)
         ? <LinePresentation card={lineSummary.card} /> : null}
       {filtersInitialized && selectedLine ? <SlowSegments key={selectedLine} lineId={selectedLine} /> : null}
-      {filtersInitialized && selectedLine ? <WeekComparison key={`semaines:${selectedLine}`} lineId={selectedLine} /> : null}
       {/* Sans ligne, ni filtres, ni légende, ni grille : il n'y a encore rien à filtrer. */}
       {shownLine ? (
         <section id={HOURLY_DETAIL_ID} className="hourly-detail" aria-labelledby="hourly-detail-title">
@@ -715,7 +717,7 @@ export default function Dashboard({ initialSummary = null, overview = null }: Da
               ))}
               <li
                 className="legend-item"
-                title="Moins de la moitié des courses prévues ont une arrivée estimée : couleur peu fiable"
+                title="Moins de la moitié des courses prévues ont une arrivée connue : couleur peu fiable"
               >
                 <span className="legend-swatch is-partial" style={{ backgroundColor: STATUS_COLORS.vert }} />
                 Peu de données
@@ -739,7 +741,7 @@ export default function Dashboard({ initialSummary = null, overview = null }: Da
               </li>
               <li
                 className="legend-item"
-                title="Moins de la moitié des courses prévues ont une arrivée estimée : pourcentage peu fiable"
+                title="Moins de la moitié des courses prévues ont une arrivée connue : pourcentage peu fiable"
               >
                 <span className="legend-dot is-partial" style={{ backgroundColor: STATUS_COLORS.vert }} />
                 Peu de données

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { networkCard, networkViews, rankEarlyLines, rankLines, type NetworkData, type NetworkRow } from './networkSummary.ts';
+import { kindSlug, NETWORK_KINDS, networkCard, networkViews, parseKind, rankEarlyLines, rankLines, type NetworkData, type NetworkRow } from './networkSummary.ts';
 
 const line = (lineId: string, onTimeTrips: number, arrivalTrips = 200, plannedTrips = 220) => ({
   lineId, plannedTrips, arrivalTrips, onTimeTrips, lateTrips: arrivalTrips - onTimeTrips, gpsArrivalTrips: arrivalTrips / 2,
@@ -112,4 +112,12 @@ test('networkViews : pas de comparaison si un jour manque ou si la mesure a chan
   const [{ card }] = networkViews([...weeks('T1', 90, 96), ...metro], new Map(), []);
   assert.equal(card.figures[1].detail, 'pour 770 courses prévues');
   assert.deepEqual(networkViews([], new Map(), []), []);
+});
+
+test('parseKind : famille de l’adresse, toutes les lignes si absente ou inconnue', () => {
+  assert.equal(parseKind('trams'), 'trams');
+  assert.equal(parseKind('lignes-c'), 'c-lines');
+  assert.equal(parseKind(['autres', 'trams']), 'others');
+  assert.deepEqual([undefined, '', 'metro', 'all'].map(parseKind), ['all', 'all', 'all', 'all']);
+  for (const { id } of NETWORK_KINDS) assert.equal(parseKind(kindSlug(id)), id);
 });

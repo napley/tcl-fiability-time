@@ -41,7 +41,8 @@ test('linePath : chemin canonique', () => {
 
 test('titre et description portent la ligne', () => {
   assert.match(lineTitle('C13'), /^Ligne C13 : /);
-  assert.match(lineDescription('T1'), /^Ligne T1 des transports en commun lyonnais \(TCL\)/);
+  assert.match(lineDescription('T1'), /^Ligne T1 des transports en commun lyonnais \(TCL\) : ponctualité heure par heure/);
+  assert.match(lineDescription('T1', '87 % des arrivées à l’heure.'), /\(TCL\) : 87 % des arrivées à l’heure\. Ponctualité heure par heure/);
 });
 
 test('pageHeading : titre principal propre à chaque ligne', () => {

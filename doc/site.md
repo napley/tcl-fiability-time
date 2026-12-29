@@ -8,7 +8,7 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 
 - Next.js (App Router, TypeScript) dans Compose, connecté à PostgreSQL par `DB_HOST=db`.
 - `frontend/start.sh` lit `FRONTEND_MODE` : développement par défaut (`npm run dev`) ou production (`npm run build` puis `npm run start` ; build à chaque démarrage, site indisponible environ une minute).
-- Commandes npm dans le conteneur : `make frontend-dev` (service), `make frontend-check` (lint, TypeScript, build), `make frontend-install` (après un changement de dépendances), `make frontend-test` (tests de `lib/`).
+- Commandes npm dans le conteneur : `make frontend-dev` (service), `make frontend-check` (lint, TypeScript, tests, build), `make frontend-install` (après un changement de dépendances), `make frontend-test` (tests de `lib/`).
 - Image `node:26-alpine`. eslint reste en 9 (les plugins de `eslint-config-next` 16.4 ne gèrent pas eslint 10, malgré l’avertissement « deprecated ») ; TypeScript en 5.x (`typescript-eslint` exige moins de 6.1).
 - `next.config.mjs` : en-têtes de sécurité (`nosniff`, pas de cadre, `Referrer-Policy`, `Permissions-Policy`, sans `X-Powered-By`) ; CSP limitée au site en production seulement (le développement a besoin d’`eval` et du WebSocket), plus `tiles.openfreemap.org` pour le fond de la carte d’une course et `worker-src 'self'` pour le worker de MapLibre.
 - `lib/db.ts` : requêtes interrompues après 15 s, connexion après 5 s ; une requête bloquée (verrou d’import) renvoie une 500. Erreurs écrites par `console.error` (`make logs-frontend`).
@@ -17,8 +17,8 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 
 ### Accueil et choix de la ligne
 
-- Bandeau d’accueil : « À Lyon, votre ligne est-elle à l’heure ? », une phrase qui présente les transports en commun lyonnais (TCL : le sigle seul ne dit rien à qui ne connaît pas le réseau) et trois étapes, masquées sur mobile une fois la ligne choisie.
-- « Comment lire ces chiffres », replié, dans l’ordre de la page : la ligne en général (résumé, ralentissements, vitesse), heure par heure, repères et cas particuliers. GPS (◉) ou estimé, courses suivies, couleurs et hachures (seuils lus dans `lib/delays.ts`), coupures, alertes, annonces incohérentes.
+- Bandeau d’accueil : « À Lyon, votre ligne est-elle à l’heure ? », une phrase qui présente les transports en commun lyonnais (TCL : le sigle seul ne dit rien à qui ne connaît pas le réseau) et trois étapes (réseau ou ligne, points noirs, heure par heure), masquées sur mobile une fois la ligne choisie.
+- « Comment lire ces chiffres », replié, dans l’ordre de la page : le réseau (état, classement, comparaison de semaines), la ligne en général (présentation, ralentissements, passages en avance, vitesse), heure par heure, repères et cas particuliers. GPS (◉) ou estimé, courses suivies, couleurs et hachures (seuils lus dans `lib/delays.ts`), coupures, alertes, annonces incohérentes.
 - **Choix de la ligne** (`LineSelector`) : grand champ en tête de page, au-dessus de tout ce qui en dépend. La page se lit ensuite du général au détail : résumé de la ligne, « Où la ligne perd du temps », puis « Détail heure par heure » (introduction, filtres, légende, grille), chacun dans son bloc. Police Inter, fournie par le paquet `@fontsource-variable/inter` et servie par le site (`font-src 'self'`).
 - Ligne choisie : une croix la retire et ramène à l’accueil (sans filtres, avec l’état du réseau).
 - Sans `line` valide : le champ, mis en évidence, puis l’état du réseau ; ni filtres, ni légende, ni grille.
@@ -31,19 +31,19 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 
 `NetworkOverview`, sous le choix de la ligne tant qu’aucune n’est choisie : rendu par le serveur et envoyé en différé (`Suspense`), sans retarder la page. Requêtes dans `lib/network.ts` (`trip_journeys`, gardées une heure en mémoire), contenu dans `lib/networkSummary.ts` (testé). Erreur ou moins de 20 arrivées connues : pas de bloc.
 
-- **Filtre** (`NetworkCards`, `NETWORK_KINDS`) : toutes les lignes, trams, lignes C ou autres ; il porte sur tout le bloc. Les quatre contenus sont calculés d’un coup par le serveur (`networkViews`), sans requête au changement ; une famille sans assez d’arrivées connues n’est pas proposée.
+- **Filtre** (`NetworkCards`, `NETWORK_KINDS`) : toutes les lignes, trams, lignes C ou autres ; il porte sur tout le bloc. Les quatre contenus sont calculés d’un coup par le serveur (`networkViews`), sans requête au changement ; une famille sans assez d’arrivées connues n’est pas proposée. Le choix est gardé dans l’adresse et rendu directement par le serveur : `/?famille=trams`, `lignes-c` ou `autres` (`KIND_PARAM`, `parseKind`) ; une famille inconnue donne toutes les lignes.
 - **Comparaison** avec les 7 jours précédents : écart en points dans la tuile des arrivées à l’heure, trait sur chaque barre pour le même jour de la semaine d’avant. Affichée seulement si ces 7 jours sont tous connus et si la part mesurée par GPS y est proche (`COMPARISON_MAX_GPS_GAP`, 10 points), sinon l’écart viendrait en partie de la mesure ; mise en garde quand les deux semaines n’ont pas autant de jours de vacances scolaires.
 - Mêmes définitions et couleurs que la présentation d’une ligne : à ±5 min, vert dès 90 %, orange dès 75 %, annonces incohérentes exclues.
 - Seules comptent les lignes qui ont au moins une arrivée connue sur la période : ni métro, ni funiculaires, ni scolaires, ce que le bloc précise, avec les journées de vacances scolaires.
-- **Classement** : 5 lignes les plus et les moins ponctuelles, jamais la même dans les deux listes (une seule liste, de la plus à la moins ponctuelle, si moins de 10 lignes sont classées, comme les trams) ; au moins 100 arrivées connues et la moitié des courses prévues, sinon la part à l’heure ne représente pas la ligne. Au moins la moitié des arrivées mesurées par GPS (`RANKING_MIN_GPS_SHARE`), part affichée : un score fait d’estimations ne se compare pas à des mesures. Les lignes absentes du flux des véhicules, comme la 230, ne sont donc pas classées, mais comptent dans le total. Chaque ligne mène à sa page. Les moins ponctuelles précisent si les arrivées manquées sont surtout en retard ou en avance.
+- **Classement** : 5 lignes les plus et les moins ponctuelles, jamais la même dans les deux listes (une seule liste, de la plus à la moins ponctuelle, si moins de 10 lignes sont classées, comme les trams) ; au moins 100 arrivées connues et la moitié des courses prévues, sinon la part à l’heure ne représente pas la ligne. Au moins la moitié des arrivées mesurées par GPS (`RANKING_MIN_GPS_SHARE`), part affichée : un score fait d’estimations ne se compare pas à des mesures. Les lignes absentes du flux des véhicules, comme la 230, ou dont le terminus est rarement mesuré, comme le T6, ne sont donc pas classées, mais comptent dans le total. Chaque ligne mène à sa page. Les moins ponctuelles précisent si les arrivées manquées sont surtout en retard ou en avance.
 - **Souvent en avance** (`rankEarlyLines`, « 35 % des passages aux arrêts ») : 5 lignes au plus, dès 5 % de [passages en avance](calculs.md#passages-en-avance) ; pas de liste sans ligne concernée.
 
 ### Comparer deux semaines
 
-`WeekComparison`, replié, en bas du bloc du réseau (il suit le filtre choisi) et sous « Où la ligne perd du temps » sur la page d’une ligne. Rien n’est demandé avant l’ouverture ; `/api/weeks`, requêtes dans `lib/network.ts` (gardées une heure en mémoire, par semaine), règles dans `lib/weekComparison.ts` (testées).
+`WeekComparison`, replié, en bas du bloc du réseau à l’accueil (il suit le filtre choisi). La page d’une ligne ne l’a pas : son « Détail heure par heure » se compare déjà à une autre période. Rien n’est demandé avant l’ouverture ; `/api/weeks`, requêtes dans `lib/network.ts` (gardées une heure en mémoire, par semaine), règles dans `lib/weekComparison.ts` (testées).
 
 - Deux listes de semaines, du lundi au dimanche, pour comparer toujours les mêmes jours ; seulement celles dont les sept journées sont calculées. Par défaut, les deux dernières.
-- Part des arrivées à l’heure de chaque semaine, écart en points, puis jour par jour (sans l’unité dans le tableau et les listes : `signedPoints`). Réseau : 5 lignes au plus en progrès et en recul, dès 5 points d’écart et au-delà de ce que le hasard explique (2 écarts types), avec au moins 100 arrivées connues et la moitié des courses prévues, comme le classement de l’accueil ; la part de GPS de la ligne n’est pas exigée, ses deux semaines étant comparées entre elles.
+- Part des arrivées à l’heure de chaque semaine, écart en points, puis jour par jour (sans l’unité dans le tableau et les listes : `signedPoints`). 5 lignes au plus en progrès et en recul, dès 5 points d’écart et au-delà de ce que le hasard explique (2 écarts types), avec au moins 100 arrivées connues et la moitié des courses prévues, comme le classement de l’accueil ; la part de GPS de la ligne n’est pas exigée, ses deux semaines étant comparées entre elles.
 - **Liens** : une ligne en progrès ou en recul mène à son « Détail heure par heure » (`lineWeeksPath`, ancre `#detail`), sur la semaine la plus récente comparée à l’autre (`from`, `to`, `compare`). Le détail est gardé à l’écran pendant que les encarts du dessus se chargent (`Dashboard.tsx`).
 - **Mises en garde** : nombre différent de jours de vacances scolaires ou de jours fériés, au moins 10 % de courses prévues en plus ou en moins. Parts mesurées par GPS éloignées de plus de 10 points (`COMPARISON_MAX_GPS_GAP`) : les deux parts restent affichées, sans écart, qui viendrait en partie de la mesure.
 
@@ -98,18 +98,18 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 
 - **Largeur** proportionnelle au volume : départs prévus, ou courses vues si elles sont plus nombreuses ; 4 px au minimum.
 - **Nombre** dans la barre s’il y tient, sinon à droite (mesuré à l’affichage).
-- **Couleur** : pire terminus, chacun coloré par le retard médian de ses arrivées estimées (un terminus sans arrivée estimée ne compte pas). Gris « prévu » si aucune course n’a été vue.
-- **Hachures** si moins de la moitié des courses prévues ont une arrivée estimée (`PARTIAL_ARRIVAL_COVERAGE`).
+- **Couleur** : pire terminus, chacun coloré par le retard médian de ses arrivées connues, mesurées ou estimées (un terminus sans arrivée connue ne compte pas). Gris « prévu » si aucune course n’a été vue.
+- **Hachures** si moins de la moitié des courses prévues ont une arrivée connue (`PARTIAL_ARRIVAL_COVERAGE`).
 - Pas de popover. Toute la ligne du créneau est cliquable ; survol ou focus : mise en évidence ; clic, toucher ou Entrée : panneau des courses.
 - Le badge ⚠️ d’un créneau ne compte que les alertes propres à certaines heures ; une alerte présente à toutes les heures avec données n’apparaît que dans l’en-tête du jour (`buildDayAlertKeys`, `HourlyGrid.tsx`).
 
 ### En-tête de jour
 
-- **Pastille** : part des courses arrivées à l’heure (±5 min) **parmi les arrivées estimées**, hors heures de coupure.
+- **Pastille** : part des courses arrivées à l’heure (±5 min) **parmi les arrivées connues**, mesurées ou estimées, hors heures de coupure.
   - ≥ 90 % vert, 75–90 % orange, < 75 % rouge (`DAY_ON_TIME_GREEN_MIN`, `DAY_ON_TIME_ORANGE_MIN`).
-  - Calcul course par course : les courses sans arrivée estimée ou à l’annonce incohérente ne comptent pas.
+  - Calcul course par course : les courses sans arrivée connue ou à l’annonce incohérente ne comptent pas.
   - Hachurée sous le même seuil que les barres (`isPartial`).
-  - Popover : pourcentage, nombre d’arrivées estimées, seuils.
+  - Popover : pourcentage, nombre d’arrivées connues, seuils.
 - **⏸️** : coupures du jour, détail et cause au survol.
 - **⚠️** : alertes du jour, compte des perturbations (ℹ️ neutre s’il n’y a que des informations) ; détail perturbations d’abord.
 - ⏸️ et ⚠️ portent le sélecteur de variante `U+FE0F` (même rendu quelle que soit la police).
@@ -291,10 +291,10 @@ Onglet « Carte » (`TripMap.tsx`, V4), chargé au premier clic (`next/dynamic`,
 `lib/seo.ts`, testé par `make frontend-test` ; tout est lu à chaque requête.
 
 - `generateMetadata` (`app/page.tsx`) pose côté serveur, d’après `line`, titre (« Ligne C13 : ponctualité heure par heure · Fiabilité des lignes TCL à Lyon »), description et Open Graph. Ligne inconnue (absente de `hourly_line_stats`) ou base injoignable : ceux de l’accueil.
-- URL canonique : `/?line=C13`, sans date, terminus ni comparaison.
+- URL canonique : `/?line=C13`, sans date, terminus ni comparaison ; `/` pour l’accueil, quel que soit son filtre.
 - `/robots.txt` (`app/robots.ts`) : tout sauf `/api/` et `/audience`.
 - `/sitemap.xml` (`app/sitemap.ts`) : l’accueil et les lignes **avec temps réel** (une arrivée mesurée ou estimée sur les 30 dernières journées, `listRealtimeLineIds`, `lib/lines.ts`) ; les autres (métro, JD…) restent accessibles, hors sitemap.
-- **Présentation de la ligne** rendue côté serveur en tête de page (`loadLineSummary`, `lib/lines.ts` ; contenu dans `lineCard`, `lib/lineSummary.ts` ; affichage `LinePresentation`), sur 7 journées : une phrase d’accroche (terminus et ponctualité en mots, aux seuils des journées), des chiffres clés en tuiles, puis la période et le nombre d’arrivées connues. Annonces incohérentes exclues, toutes heures comprises (contrairement à la pastille du jour). La part à l’heure s’ajoute à la meta description.
+- **Présentation de la ligne** rendue côté serveur en tête de page (`loadLineSummary`, `lib/lines.ts` ; contenu dans `lineCard`, `lib/lineSummary.ts` ; affichage `LinePresentation`), sur 7 journées : une phrase d’accroche (terminus et ponctualité en mots, aux seuils des journées), des chiffres clés en tuiles, puis la période et le nombre d’arrivées connues. Annonces incohérentes exclues, toutes heures comprises (contrairement à la pastille du jour). La part à l’heure ouvre la meta description (`lineDescription`), dont les moteurs coupent la fin.
   - La ligne : terminus (bouts de la ligne dès 20 % des courses, les autres cités à part), nombre d’arrêts et durée du trajet le plus courant vers chaque bout, courses par jour. Durée mesurée : médiane des courses mesurées par GPS au départ et à l’arrivée, dès 20 par sens, sinon durée prévue seule ; « hors abords des terminus », car elle va de la sortie du rayon de départ à l’entrée dans celui du terminus (doc/calculs.md). Fourchette quand les sens diffèrent ; ni arrêts ni durée si un sens n’a aucune course suivie.
   - Sa ponctualité : part à ±5 min (dès 20 arrivées), retard médian.
   - Ses passages en avance aux arrêts ([règle](calculs.md#passages-en-avance)) : part, et avertissement dans l’accroche dès 5 %.
@@ -313,7 +313,7 @@ Onglet « Carte » (`TripMap.tsx`, V4), chargé au premier clic (`next/dynamic`,
 | `GET /api/lines/summary?line=C13` | Résumé de la ligne sur ses 7 dernières journées (`{ lineId, card }`, même contenu que la page serveur, `card` null sans données) ; 400 si `line` est invalide, erreur 500 générique |
 | `GET /api/lines/slow-segments?line=C13` | Ralentissements et tronçons en retard sur l’horaire, par terminus, avec la période couverte ([détail](#où-la-ligne-perd-du-temps)) ; 400 si `line` est invalide, erreur 500 générique |
 | `GET /api/lines/slow-segments/map?line=C13` | Tracé officiel vers chaque terminus de cet encart, un tronçon par paire d’arrêts avec ses temps réels ; mêmes erreurs |
-| `GET /api/weeks[?line=C13][&week=YYYY-MM-DD&other=YYYY-MM-DD]` | Deux semaines comparées (lundis), pour le réseau par famille de lignes ou pour une ligne, et semaines proposées ([détail](#comparer-deux-semaines)) ; 400 si `line` est invalide ou si une semaine n’est pas proposée, erreur 500 générique |
+| `GET /api/weeks[?week=YYYY-MM-DD&other=YYYY-MM-DD]` | Deux semaines comparées (lundis), pour le réseau par famille de lignes, et semaines proposées ([détail](#comparer-deux-semaines)) ; 400 si une semaine n’est pas proposée, erreur 500 générique |
 | `GET /api/stats?line=T4[&date=…\|&from=…&to=…]` | Statistiques horaires par créneau et terminus, alertes et coupures qui chevauchent les créneaux, offre prévue de la ligne et du réseau ; période comme [ci-dessus](#période-et-comparaison) |
 | `GET /api/trips?line=T4&date=YYYY-MM-DD&hour=8[&direction=…]` | Courses d’un créneau, chargées à l’ouverture du panneau ou de l’heure |
 | `GET /api/trips/stops?line=T1&date=YYYY-MM-DD&trip=<trip_id>` | Arrêts d’une course dans l’ordre (`trip_stop_delays` dépliée par `unnest … WITH ORDINALITY`, noms de `stops`) : rang, horaire prévu, retard (null si inconnu), dérive (retard − retard du dernier arrêt connu, `withDrifts`), `source`, `detours` (écarts au tracé officiel, écart mal formé ignoré) ; `{ "source": null, "stops": [], "detours": [] }` sans retards par arrêt ; erreur 500 générique |

@@ -197,10 +197,10 @@ export function lineCard(data: LineSummaryData): LineCard {
   return { lineId: data.lineId, lead: `${leadSentence(data, main)}${warning}`, figures, note };
 }
 
-/** Fin de la meta description d'une ligne, ou null sans ponctualité. */
+/** Ponctualité dans la meta description d'une ligne, ou null si elle est inconnue. */
 export function summaryDescription(data: LineSummaryData): string | null {
   const share = onTimeShare(data);
   if (share === null) return null;
   const days = data.dayCount > 1 ? `les ${data.dayCount} dernières journées` : 'la dernière journée';
-  return `${Math.round(share * 100)} % des arrivées à ±${ON_TIME_MAX_SEC / 60} min sur ${days}.`;
+  return `${Math.round(share * 100)} % des arrivées à l’heure, à ${ON_TIME_MAX_SEC / 60} min près, sur ${days}.`;
 }

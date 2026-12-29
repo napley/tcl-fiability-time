@@ -4,7 +4,7 @@ Ce qui reste à faire, et ce qu’on a choisi de ne pas faire. Un point terminé
 
 ## Où en est le projet
 
-Le site est en production et répond à « ma ligne est-elle à l’heure ? », heure par heure puis course par course.
+Le site est en production et répond à « ma ligne est-elle à l’heure ? » : l’état du réseau et la comparaison de deux semaines, les points noirs de chaque ligne, puis le détail heure par heure et course par course.
 
 | Version | Ce qu’elle apporte | Livrée le |
 |---|---|---|
@@ -25,7 +25,7 @@ Aucune n’est décidée ; chacune commence par une mesure sur les données rée
 
 1. **Arrêts sautés en milieu de ligne** : les marquer « non desservis », à partir des écarts au tracé relevés par GPS. Les extrémités (demi-tour, départ en cours de route) le sont déjà.
 2. **Portions de ligne sans service** : afficher « service interrompu » au lieu d’une absence de données. TCL ne les décrit que dans le texte des alertes ; [Lyon Pocket](https://github.com/solal3105/alerte-tcl) en tire un fichier `coupures.json` (usage non commercial, source à citer).
-3. **Contenu propre à chaque ligne** : quelques phrases de plus que le résumé actuel, utiles au lecteur et au référencement.
+3. **Contenu propre à chaque ligne** : quelques phrases de plus que la présentation actuelle (accroche et chiffres clés), utiles au lecteur et au référencement.
 4. **Navettes de remplacement** (course absente du GTFS) : les rattacher à leur ligne et à l’heure de départ observée.
 5. **Recalcul demandé depuis le site**, seulement si les recalculs deviennent fréquents : le site écrit une demande en base, un service du serveur la valide et l’exécute. Page authentifiée, hors d’Internet ; jamais de `sudo` ni d’accès à Docker pour le site.
 6. **Archive des captures en `.jsonl`** : un fichier par jour en ajout continu, plus robuste à un arrêt brutal que des JSON séparés.

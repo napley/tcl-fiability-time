@@ -62,13 +62,13 @@ export function worstStatus(statuses: DelayStatus[]): DelayStatus {
   );
 }
 
-/** Libellés de la légende (couleur de la grille = écart estimé à l'arrivée). */
+/** Libellés de la légende (couleur de la grille = écart à l'arrivée, mesuré ou estimé). */
 export const STATUS_LABELS: Record<DelayStatus, string> = {
-  bleu: 'Arrivée estimée avec plus de 5 min d’avance',
-  vert: 'Arrivée estimée dans ±5 min',
-  orange: 'Arrivée estimée avec 5 à 15 min de retard',
-  rouge: 'Arrivée estimée avec plus de 15 min de retard',
-  indisponible: 'Arrivée non estimable',
+  bleu: 'Arrivée avec plus de 5 min d’avance',
+  vert: 'Arrivée à l’heure, à 5 min près',
+  orange: 'Arrivée avec 5 à 15 min de retard',
+  rouge: 'Arrivée avec plus de 15 min de retard',
+  indisponible: 'Aucune arrivée connue',
 };
 
 /** Classe CSS du texte d'un écart (teintes plus foncées pour la lisibilité). */

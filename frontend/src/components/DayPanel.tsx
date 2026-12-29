@@ -112,8 +112,8 @@ export default function DayPanel({ lineId, serviceDate, stats, summary, onClose 
         <details className="panel-disclosure">
           <summary>Aide</summary>
           <p className="trips-panel-note">
-            Une ligne par heure de départ : suivies = départ et arrivée connus ; à l’heure = arrivée estimée à ±5 min, parmi les arrivées
-            estimées. ⏸ heure touchée par une coupure de collecte (exclue du pourcentage du jour).
+            Une ligne par heure de départ : suivies = départ et arrivée connus ; à l’heure = arrivée à ±5 min, parmi les arrivées
+            connues (mesurées par GPS ou estimées). ⏸ heure touchée par une coupure de collecte (exclue du pourcentage du jour).
             ↺ trajets modifiés : bus retourné avant le terminus ou parti en cours de route, d’après
             sa position ; les usagers des arrêts non desservis n’ont pas eu leur bus.
             Cliquez une heure pour ses courses.

@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import type { EarlyLine, NetworkKind, NetworkView, RankedLine } from '@/lib/networkSummary';
+import {
+  KIND_PARAM, kindSlug, type EarlyLine, type NetworkKind, type NetworkView, type RankedLine,
+} from '@/lib/networkSummary';
 import { linePath } from '@/lib/seo';
 import LineFigures from './LineFigures';
 import MeasuredMark from './MeasuredMark';
@@ -35,9 +37,22 @@ function Ranking({ title, lines, showCause = false }: { title: string; lines: (R
   );
 }
 
-/** Bloc du réseau : filtre par famille de lignes, déjà calculées par le serveur, et contenu de celle choisie. */
-export default function NetworkCards({ views }: { views: NetworkView[] }) {
-  const [kind, setKind] = useState<NetworkKind>('all');
+/** Filtre gardé dans l'adresse : lien partageable, retrouvé au rechargement et au retour d'une ligne. */
+function updateKindInUrl(kind: NetworkKind) {
+  const url = new URL(window.location.href);
+  const slug = kindSlug(kind);
+  if (slug) url.searchParams.set(KIND_PARAM, slug);
+  else url.searchParams.delete(KIND_PARAM);
+  window.history.replaceState(window.history.state, '', url);
+}
+
+/**
+ * Bloc du réseau : filtre par famille de lignes, déjà calculées par le serveur, et contenu de celle
+ * choisie. `initialKind` : famille de l'adresse, toutes les lignes si elle n'est pas proposée.
+ */
+export default function NetworkCards({ views, initialKind }: { views: NetworkView[]; initialKind: NetworkKind }) {
+  const [kind, setKind] = useState<NetworkKind>(
+    () => (views.some((view) => view.kind === initialKind) ? initialKind : 'all'));
   const { card } = views.find((view) => view.kind === kind) ?? views[0];
   const compared = card.days.some(({ previousPercent }) => previousPercent !== null);
   return (
@@ -50,7 +65,10 @@ export default function NetworkCards({ views }: { views: NetworkView[] }) {
               type="button"
               className={`trip-view-tab${view.kind === kind ? ' is-active' : ''}`}
               aria-pressed={view.kind === kind}
-              onClick={() => setKind(view.kind)}
+              onClick={() => {
+                setKind(view.kind);
+                updateKindInUrl(view.kind);
+              }}
             >
               {view.label}
             </button>

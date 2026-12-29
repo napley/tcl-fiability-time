@@ -186,7 +186,7 @@ export function plannedTrips(stat: HourlyStat): number {
 }
 
 /**
- * Note d'un créneau dont la couleur repose sur peu d'arrivées estimées (barre hachurée),
+ * Note d'un créneau dont la couleur repose sur peu d'arrivées connues (barre hachurée),
  * ou `null` si la couleur est fiable ou absente.
  */
 export function partialColorNote(stats: HourlyStat[]): string | null {
@@ -195,7 +195,7 @@ export function partialColorNote(stats: HourlyStat[]): string | null {
   );
   const planned = stats.reduce((total, stat) => total + plannedTrips(stat), 0);
   if (arrivalEstimated === 0 || arrivalEstimated >= planned * PARTIAL_ARRIVAL_COVERAGE) return null;
-  return `Couleur fondée sur ${arrivalEstimated} arrivée(s) estimée(s) `
+  return `Couleur fondée sur ${arrivalEstimated} arrivée(s) connue(s) `
     + `sur ${planned} course(s) prévue(s).`;
 }
 

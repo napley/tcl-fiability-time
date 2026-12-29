@@ -29,14 +29,12 @@ function Changes({ title, lines, weeks }: { title: string; lines: LineChange[]; 
 }
 
 interface WeekComparisonProps {
-  /** Ligne comparée ; absente : tout le réseau. */
-  lineId?: string;
   /** Famille de lignes choisie à l'accueil. */
-  kind?: NetworkKind;
+  kind: NetworkKind;
 }
 
 /** Deux semaines au choix, repliées : rien n'est demandé au serveur avant l'ouverture. */
-export default function WeekComparison({ lineId, kind = 'all' }: WeekComparisonProps) {
+export default function WeekComparison({ kind }: WeekComparisonProps) {
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<Partial<WeekPair>>({});
   const [data, setData] = useState<WeeksResponse | null>(null);
@@ -45,7 +43,7 @@ export default function WeekComparison({ lineId, kind = 'all' }: WeekComparisonP
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
-    const params = new URLSearchParams({ ...(lineId ? { line: lineId } : {}), ...choice });
+    const params = new URLSearchParams(choice);
     fetch(`/api/weeks?${params}`, { signal: controller.signal })
       .then(async (response) => {
         const body = await response.json() as WeeksResponse & { error?: string };
@@ -57,7 +55,7 @@ export default function WeekComparison({ lineId, kind = 'all' }: WeekComparisonP
         if (!controller.signal.aborted) setError('Impossible de comparer ces semaines.');
       });
     return () => controller.abort();
-  }, [open, lineId, choice]);
+  }, [open, choice]);
 
   const week = choice.week ?? data?.week ?? '';
   const other = choice.other ?? data?.other ?? '';
@@ -125,7 +123,7 @@ export default function WeekComparison({ lineId, kind = 'all' }: WeekComparisonP
               ))}
             </tbody>
           </table>
-          {!lineId && comparison.better.length + comparison.worse.length > 0 ? (
+          {comparison.better.length + comparison.worse.length > 0 ? (
             <div className="network-rankings">
               {comparison.better.length > 0 ? <Changes title="En progrès" lines={comparison.better} weeks={shown} /> : null}
               {comparison.worse.length > 0 ? <Changes title="En recul" lines={comparison.worse} weeks={shown} /> : null}

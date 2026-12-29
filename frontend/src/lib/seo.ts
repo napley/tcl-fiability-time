@@ -4,7 +4,7 @@
 
 export const SITE_NAME = 'Fiabilité des lignes TCL à Lyon';
 export const SITE_DESCRIPTION =
-  'Ponctualité, ralentissements et vitesse réelle des transports en commun lyonnais (TCL), bus et trams, ligne par ligne, d’après les annonces temps réel et la position GPS des véhicules.';
+  'Ponctualité des transports en commun lyonnais (TCL), bus et trams : état du réseau, comparaison des semaines, ralentissements et vitesse réelle de chaque ligne, d’après le temps réel et le GPS des véhicules.';
 
 // Identifiant de ligne tel qu'il figure dans les statistiques (T1, C13, JD808, NAVI1…).
 const LINE_ID_PATTERN = /^[A-Za-z0-9]{1,12}$/;
@@ -41,8 +41,10 @@ export function lineTitle(lineId: string): string {
   return `Ligne ${lineId} : ponctualité heure par heure · ${SITE_NAME}`;
 }
 
-export function lineDescription(lineId: string): string {
-  return `Ligne ${lineId} des transports en commun lyonnais (TCL) : retards au départ et à l’arrivée, courses suivies, alertes trafic, heure par heure et jour par jour, d’après le temps réel.`;
+/** Meta description d'une ligne : sa ponctualité (`summaryDescription`) d'abord, les moteurs coupent la fin. */
+export function lineDescription(lineId: string, punctuality: string | null = null): string {
+  const content = 'onctualité heure par heure, ralentissements, passages en avance et vitesse réelle, d’après le temps réel et le GPS des véhicules.';
+  return `Ligne ${lineId} des transports en commun lyonnais (TCL) : ${punctuality ? `${punctuality} P` : 'p'}${content}`;
 }
 
 /** Titre principal de la page (`h1`) : propre à chaque ligne. */

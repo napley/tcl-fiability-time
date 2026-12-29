@@ -270,7 +270,7 @@ export default function HourlyGrid({
     if (!summary) return null;
 
     const dayDetail = summary.onTimePercentage === null
-      ? 'Aucune arrivée estimée ce jour-là'
+      ? 'Aucune arrivée connue ce jour-là'
       : `${summary.onTimePercentage} % des courses arrivées à l’heure (±5 min)`;
 
     return (
@@ -295,7 +295,7 @@ export default function HourlyGrid({
           </div>
           {summary.onTimePercentage === null ? (
             <span className="hour-tooltip-no-observations">
-              Aucune arrivée estimée ce jour-là (hors heures de coupure).
+              Aucune arrivée connue ce jour-là (hors heures de coupure).
             </span>
           ) : (
             <>
@@ -321,7 +321,7 @@ export default function HourlyGrid({
                   </strong>
                 </div>
                 <div className="hour-tooltip-metric">
-                  <span>Arrivées estimées</span>
+                  <span>Arrivées connues</span>
                   <strong>
                     {formatCount(summary.arrivalEstimatedTrips)} / {formatCount(summary.plannedTrips)} prévues
                   </strong>

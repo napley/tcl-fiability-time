@@ -18,14 +18,24 @@ export const RANKING_SIZE = 5;
 // viendrait en partie de la mesure (une arrivée estimée n'a pas la même précision).
 export const COMPARISON_MAX_GPS_GAP = 0.1;
 
-/** Filtre de l'accueil : mêmes familles que les liens de bas de page. */
+/** Filtre de l'accueil : mêmes familles que les liens de bas de page. `slug` : valeur dans l'adresse. */
 export const NETWORK_KINDS = [
-  { id: 'all', label: 'Toutes' },
-  { id: 'trams', label: 'Trams' },
-  { id: 'c-lines', label: 'Lignes C' },
-  { id: 'others', label: 'Autres' },
+  { id: 'all', label: 'Toutes', slug: '' },
+  { id: 'trams', label: 'Trams', slug: 'trams' },
+  { id: 'c-lines', label: 'Lignes C', slug: 'lignes-c' },
+  { id: 'others', label: 'Autres', slug: 'autres' },
 ] as const;
 export type NetworkKind = (typeof NETWORK_KINDS)[number]['id'];
+
+/** Paramètre du filtre de l'accueil dans l'adresse (`/?famille=trams`), absent pour toutes les lignes. */
+export const KIND_PARAM = 'famille';
+export const kindSlug = (kind: NetworkKind): string => NETWORK_KINDS.find(({ id }) => id === kind)?.slug ?? '';
+
+/** Famille demandée par l'adresse ; toutes les lignes si elle est absente ou inconnue. */
+export function parseKind(value: string | string[] | undefined): NetworkKind {
+  const slug = Array.isArray(value) ? value[0] : value;
+  return NETWORK_KINDS.find((kind) => kind.slug === slug)?.id ?? 'all';
+}
 
 export function networkKind(lineId: string): Exclude<NetworkKind, 'all'> {
   const group = getLineGroupId(lineId);

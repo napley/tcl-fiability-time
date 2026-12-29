@@ -98,7 +98,7 @@ test('lineCard : sans arrivées ni terminus', () => {
 });
 
 test('summaryDescription', () => {
-  assert.equal(summaryDescription(base), '87 % des arrivées à ±5 min sur les 7 dernières journées.');
+  assert.equal(summaryDescription(base), '87 % des arrivées à l’heure, à 5 min près, sur les 7 dernières journées.');
   assert.equal(summaryDescription({ ...base, arrivalTrips: 5 }), null);
 });
 

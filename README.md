@@ -2,7 +2,7 @@
 
 Tableau de bord de fiabilité du réseau TCL (Transports en Commun Lyonnais) et de Rhônexpress.
 
-Le projet collecte toutes les 2 minutes les prochains passages temps réel publiés par data.grandlyon.com et toutes les 30 s les positions des véhicules, les rapproche des horaires théoriques (GTFS), calcule chaque jour des statistiques horaires par ligne, des fiches par course et les retards à chaque arrêt, les importe dans PostgreSQL et les affiche dans une grille Next.js.
+Le projet collecte toutes les 2 minutes les prochains passages temps réel publiés par data.grandlyon.com et toutes les 30 s les positions des véhicules, les rapproche des horaires théoriques (GTFS), calcule chaque jour des statistiques horaires par ligne, des fiches par course et les retards à chaque arrêt, les importe dans PostgreSQL et les affiche sur un site Next.js : état du réseau, points noirs de chaque ligne et grille heure par heure.
 
 ## Documentation
 
@@ -12,7 +12,7 @@ Ce README donne la vue d’ensemble ; le détail est dans `doc/`. Ensemble, ils 
 |---|---|
 | [`doc/calculs.md`](doc/calculs.md) | Règles de calcul : journée de service, rapprochement GTFS, retards au départ, à l’arrivée et à chaque arrêt, mesures GPS, couleurs, versions du GTFS, alertes, coupures de collecte |
 | [`doc/schemas.md`](doc/schemas.md) | Schémas : vue générale du traitement, puis comment le retard d’une course est calculé et affiché |
-| [`doc/site.md`](doc/site.md) | Comportement du site : grille, panneaux, vue d’une course, encarts, routes d’API, référencement |
+| [`doc/site.md`](doc/site.md) | Comportement du site : état du réseau, comparaison de semaines, présentation et points noirs d’une ligne, grille, panneaux, vue d’une course, routes d’API, référencement |
 | [`doc/exploitation.md`](doc/exploitation.md) | Collecte, agrégation et import, base de données, installation sur le serveur, mises à jour, sauvegardes |
 | [`doc/api-donnees-grand-lyon.md`](doc/api-donnees-grand-lyon.md) | Format réel des sources (passages, alertes, GTFS, tracés WFS, SIRI Lite, NeTEx, bus-tracker.fr), extraits, hypothèses ouvertes |
 | [`CHANGELOG.md`](CHANGELOG.md) | Changements visibles des lecteurs du site, datés (calculs, site, collecte, données) |
@@ -135,14 +135,12 @@ tcl-fiability-time/
 ├── frontend/                         # Next.js App Router (TypeScript), Node 26
 │   ├── Dockerfile, next.config.mjs   # Image ; allowedDevOrigins, en-têtes de sécurité (CSP en production)
 │   └── src/
-│       ├── app/page.tsx, layout.tsx, globals.css
-│       ├── app/api/{lines,stats,trips,trips/stops}/route.ts  # Routes API
-│       ├── components/               # Dashboard, LineSelector, EndDatePicker, HourlyGrid, HourlyBar,
-│       │                             # SlotSummary, TripTable, TripView, DelayCurve, HourTrips,
-│       │                             # SidePanel, TripsPanel, DayPanel, AlertBadge,
-│       │                             # CollectionGapBadge, HoverPopover
-│       ├── lib/                      # delays.ts (seuils, couleurs), journeys.ts (courses),
-│       │                             # tripStops.ts (arrêts d'une course), collectionGaps.ts, db.ts
+│       ├── app/page.tsx, layout.tsx, globals.css, robots.ts, sitemap.ts, audience/
+│       ├── app/api/                  # Routes API (doc/site.md, « Routes d’API »)
+│       ├── components/               # Accueil (NetworkOverview, WeekComparison), ligne (LinePresentation,
+│       │                             # SlowSegments), grille (HourlyGrid), panneaux (TripsPanel,
+│       │                             # DayPanel), course (TripView, TripMap)
+│       ├── lib/                      # Règles d'affichage et requêtes, avec leurs tests (*.test.ts)
 │       └── types.ts
 ├── deployment/                       # Unités tcl-*.{service,timer} (sous l'utilisateur tcl), run.sh
 │                                     # (lanceur et réglages), tcl.rules (polkit), install.sh,
@@ -219,7 +217,7 @@ Points d’attention :
 - **Journée de service** : date civile du départ prévu, heure de Paris ; chaque journée est calculée avec la version du GTFS en vigueur ce jour-là ([calculs](doc/calculs.md)).
 - **Retards** : départ et arrivée **mesurés** par la position GPS du véhicule quand il est suivi, sinon dernière **estimation** temps réel de TCL près du terminus, comparée à l’horaire GTFS du même arrêt ; retards à chaque arrêt pour la vue d’une course ([calculs](doc/calculs.md)).
 - **Agrégation et import** chaque matin (05:30, relance à 12:00), avec rattrapage des journées manquées ; import PostgreSQL transactionnel par date de service ([exploitation](doc/exploitation.md#agrégation-et-import)).
-- **Site** : grille « pyramide horaire » par ligne, colorée par le retard médian à l’arrivée, panneaux d’un créneau et d’une journée, vue d’une course arrêt par arrêt ([site](doc/site.md)).
+- **Site** : à l’accueil, ponctualité du réseau sur 7 jours, par famille de lignes, classements et comparaison de deux semaines ; pour une ligne, présentation chiffrée, tronçons où elle perd du temps et arrêts où elle passe en avance, avec leurs cartes, puis grille « pyramide horaire » colorée par le retard médian à l’arrivée, panneaux d’un créneau et d’une journée, vue d’une course arrêt par arrêt et sur une carte ([site](doc/site.md)).
 - **Coupures de collecte** détectées et classées par cause ; alertes trafic rattachées aux créneaux ([calculs](doc/calculs.md)).
 
 **Limite connue** : aucune version du GTFS ne décrit novembre 2026 ; ces journées gardent l’ancien calcul et les calculs fiables commencent au 01/12/2026 ([calculs](doc/calculs.md#gtfs-et-versions)).
@@ -257,7 +255,7 @@ make diagnose               # flux et retards de la veille (DIAGNOSE_ARGS="--dat
 
 Les tests couvrent la collecte (écriture atomique, marqueurs, archivage), la lecture et le dédoublonnage, le rapprochement GTFS, les retards et les durées, les mesures GPS, les courses prévues, les versions du GTFS, les coupures et leur cause, le rattrapage, les alertes, l’import et les migrations, ainsi que les unités de déploiement. Leurs jeux de données reprennent le format réel des API ; ils ne lisent ni `data/` ni le `.env` réel.
 
-**Intégration continue** (`.github/workflows/ci.yml`) : à chaque push, à chaque tag `v*` et sur les pull requests, GitHub lance les tests Python (Python 3.10, version minimale, et 3.14, la plus récente testée) et la vérification du frontend (`npm run lint`, `typecheck` et `build` avec Node 26). Machines hébergées par GitHub, aucun secret, aucun accès au serveur ; le serveur ne déploie qu’un tag dont ce workflow a réussi ([exploitation](doc/exploitation.md)).
+**Intégration continue** (`.github/workflows/ci.yml`) : à chaque push, à chaque tag `v*` et sur les pull requests, GitHub lance les tests Python (Python 3.10, version minimale, et 3.14, la plus récente testée) et la vérification du frontend (lint, types, tests et build avec Node 26). Machines hébergées par GitHub, aucun secret, aucun accès au serveur ; le serveur ne déploie qu’un tag dont ce workflow a réussi ([exploitation](doc/exploitation.md)).
 
 **Outils de diagnostic** :
 

@@ -4538,12 +4538,12 @@ button.slow-segments-name:focus-visible::after {
   }
 }
 
-/* « Comparer deux semaines » (WeekComparison) : replié, à l'accueil et sur la page d'une ligne. */
+/* « Comparer deux semaines » (WeekComparison) : replié, en bas du bloc du réseau. */
 .week-comparison {
-  margin: 0 0 18px;
-  padding: 6px 18px;
+  margin: 12px 0 4px;
+  padding: 0 14px;
   border: 1px solid #e2e8f0;
-  border-radius: 14px;
+  border-radius: 10px;
   background: #fff;
   color: #334155;
   font-size: 0.875rem;
@@ -4552,12 +4552,6 @@ button.slow-segments-name:focus-visible::after {
 .week-comparison > summary {
   min-height: 44px;
   font-size: 0.95rem;
-}
-
-.network-overview .week-comparison {
-  margin: 12px 0 4px;
-  padding: 0 14px;
-  border-radius: 10px;
 }
 
 .week-comparison-choice {
@@ -4620,10 +4614,6 @@ button.slow-segments-name:focus-visible::after {
 .week-comparison .is-rouge { color: #b91c1c; }
 
 @media (max-width: 640px) {
-  .week-comparison {
-    padding: 4px 10px;
-  }
-
   .week-comparison-choice {
     grid-template-columns: minmax(0, 1fr);
   }
