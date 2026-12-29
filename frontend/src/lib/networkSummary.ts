@@ -11,6 +11,8 @@ export const NETWORK_DAYS = 7;
 // Classement : assez d'arrivées connues, et assez de courses suivies pour représenter la ligne.
 export const RANKING_MIN_ARRIVALS = 100;
 export const RANKING_MIN_COVERAGE = 0.5;
+/** Part minimale des arrivées mesurées par GPS : un score fait d'estimations ne se classe pas parmi des mesures. */
+export const RANKING_MIN_GPS_SHARE = 0.5;
 export const RANKING_SIZE = 5;
 // Semaine précédente : au-delà de cet écart entre les parts mesurées par GPS, l'évolution
 // viendrait en partie de la mesure (une arrivée estimée n'a pas la même précision).
@@ -119,8 +121,10 @@ export function rankLines(
   size = RANKING_SIZE,
 ): Pick<NetworkCard, 'best' | 'worst' | 'all'> {
   const ranked = lines
-    .filter(({ plannedTrips, arrivalTrips }) => (
-      arrivalTrips >= RANKING_MIN_ARRIVALS && arrivalTrips >= plannedTrips * RANKING_MIN_COVERAGE))
+    .filter(({ plannedTrips, arrivalTrips, gpsArrivalTrips }) => (
+      arrivalTrips >= RANKING_MIN_ARRIVALS
+      && arrivalTrips >= plannedTrips * RANKING_MIN_COVERAGE
+      && gpsArrivalTrips >= arrivalTrips * RANKING_MIN_GPS_SHARE))
     .sort((a, b) => b.onTimeTrips / b.arrivalTrips - a.onTimeTrips / a.arrivalTrips
       || b.arrivalTrips - a.arrivalTrips)
     .map(({ lineId, arrivalTrips, onTimeTrips, lateTrips, gpsArrivalTrips }) => ({
@@ -207,8 +211,9 @@ export function networkCard(data: NetworkData, kind: NetworkKind = 'all'): Netwo
       : null,
     note: `Journées calculées ${period}${holidays > 0 ? `, dont ${holidays} de vacances scolaires` : ''}. `
       + 'Métro, funiculaires et lignes sans temps réel non compris. '
-      + `Classement : lignes ayant au moins ${RANKING_MIN_ARRIVALS} arrivées connues et `
-      + `${RANKING_MIN_COVERAGE * 100} % de leurs courses suivies jusqu’à l’arrivée. `
+      + `Classement : lignes ayant au moins ${RANKING_MIN_ARRIVALS} arrivées connues, `
+      + `${RANKING_MIN_COVERAGE * 100} % de leurs courses suivies jusqu’à l’arrivée et `
+      + `${RANKING_MIN_GPS_SHARE * 100} % de leurs arrivées mesurées par GPS. `
       + 'Souvent en avance : part des passages mesurés par GPS plus d’une minute avant l’horaire, hors premier et derniers arrêts.',
   };
 }

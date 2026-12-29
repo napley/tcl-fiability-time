@@ -24,6 +24,13 @@ test('rankLines : trop peu d’arrivées ou de courses suivies écartées, jamai
   assert.deepEqual([best[0].status, worst[0].status, best[0].gpsPercent], ['vert', 'rouge', 50]);
 });
 
+test('rankLines : ligne aux arrivées surtout estimées écartée, comme la 230 absente du flux GPS', () => {
+  const estimated = { ...line('230', 198), gpsArrivalTrips: 0 };
+  const mostly = { ...line('115', 196), gpsArrivalTrips: 99 };
+  const { best, worst } = rankLines([...data.lines, estimated, mostly], 2);
+  assert.deepEqual([...best, ...worst].map(({ lineId }) => lineId), ['88', 'T4', '52', 'C3']);
+});
+
 test('networkCard : total, journées et vacances scolaires', () => {
   const card = networkCard(data);
   assert.ok(card);

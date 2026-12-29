@@ -103,7 +103,7 @@ Positions disponibles depuis le 04/12/2026 (V2, [`plan-v2.md`](archives/plan-v2.
 - Datation au milieu des deux relevés qui encadrent le franchissement, erreur au plus de la moitié de l’écart : écart maximal de 3 min au départ (comme `compare_positions`), 5 min à l’arrivée (`MAX_ARRIVAL_GAP`).
 - **Garde-fous** : départ entre −5 et +90 min, arrivée entre −20 et +120 min, départ avant l’arrivée ; sinon l’estimation est gardée (un même véhicule apparaît parfois sous la course suivante).
 - Une course prévue absente du flux des passages mais suivie par GPS devient observée.
-- Les lignes absentes du flux des véhicules (métro, funiculaires, C3, cars 128, 149, 230, 232, 248, C200, C201…) gardent les estimations.
+- Les lignes absentes du flux des véhicules (métro, funiculaires, cars 128, 149, 230, 232, 248, C200, C201…) gardent les estimations.
 
 **Arrivée par relais** (`relayed_arrival`, `VehicleTracks.relays`) : le flux publie parfois un véhicule sous sa course suivante avant qu’il atteigne le rayon du terminus. Si la trace n’entre jamais dans ce rayon, l’arrivée est datée sur les relevés du **même véhicule** (`VehicleRef`) publiés ensuite sous une autre course de la **même ligne** (`route_id`), dans les 30 min et jusqu’au premier relevé d’une autre ligne, avec les mêmes règles et garde-fous. Source `mesure` ; le résumé du pipeline compte ces arrivées à part.
 
