@@ -77,6 +77,8 @@ export type LineFigure = {
   value: string;
   label: string;
   detail?: string;
+  /** Évolution par rapport à la période précédente. */
+  trend?: string;
   tone?: DelayStatus;
 };
 export type LineCard = { lineId: string; lead: string; figures: LineFigure[]; note: string };
