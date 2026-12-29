@@ -38,6 +38,14 @@ Le site appelle « terminus » le `direction_id` des données (ex. « Hôp. Feyz
 - **Classement** : 5 lignes les plus et les moins ponctuelles, jamais la même dans les deux listes (une seule liste, de la plus à la moins ponctuelle, si moins de 10 lignes sont classées, comme les trams) ; au moins 100 arrivées connues et la moitié des courses prévues, sinon la part à l’heure ne représente pas la ligne. Part mesurée par GPS affichée : une arrivée estimée et une arrivée mesurée ne se comparent pas tout à fait. Chaque ligne mène à sa page. Les moins ponctuelles précisent si les arrivées manquées sont surtout en retard ou en avance.
 - **Souvent en avance** (`rankEarlyLines`, « 35 % des passages aux arrêts ») : 5 lignes au plus, dès 5 % de [passages en avance](calculs.md#passages-en-avance) ; pas de liste sans ligne concernée.
 
+### Comparer deux semaines
+
+`WeekComparison`, replié, en bas du bloc du réseau (il suit le filtre choisi) et sous « Où la ligne perd du temps » sur la page d’une ligne. Rien n’est demandé avant l’ouverture ; `/api/weeks`, requêtes dans `lib/network.ts` (gardées une heure en mémoire, par semaine), règles dans `lib/weekComparison.ts` (testées).
+
+- Deux listes de semaines, du lundi au dimanche, pour comparer toujours les mêmes jours ; seulement celles dont les sept journées sont calculées. Par défaut, les deux dernières.
+- Part des arrivées à l’heure de chaque semaine, écart en points, puis jour par jour. Réseau : 5 lignes au plus en progrès et en recul, dès 5 points d’écart et au-delà de ce que le hasard explique (2 écarts types), avec les conditions du classement de l’accueil.
+- **Mises en garde** : nombre différent de jours de vacances scolaires ou de jours fériés, au moins 10 % de courses prévues en plus ou en moins. Parts mesurées par GPS éloignées de plus de 10 points (`COMPARISON_MAX_GPS_GAP`) : les deux parts restent affichées, sans écart, qui viendrait en partie de la mesure.
+
 ### Où la ligne perd du temps
 
 `SlowSegments`, sous le résumé de la ligne et au-dessus des filtres, dont il ne dépend pas (comme le résumé) ; toujours déplié, avec en tête une phrase qui donne le pire ralentissement (`slowdownsHeadline`), sinon le pire retard sur l’horaire (`slowSegmentsHeadline`). `/api/lines/slow-segments` (requête dans `lib/slowSegmentsQuery.ts`, règles dans `lib/slowSegments.ts`, testées). Calculé à la demande depuis `trip_stop_delays`, rien de plus en base ; mesures gardées une heure en mémoire par ligne (`lib/lineCache.ts`).
@@ -304,6 +312,7 @@ Onglet « Carte » (`TripMap.tsx`, V4), chargé au premier clic (`next/dynamic`,
 | `GET /api/lines/summary?line=C13` | Résumé de la ligne sur ses 7 dernières journées (`{ lineId, card }`, même contenu que la page serveur, `card` null sans données) ; 400 si `line` est invalide, erreur 500 générique |
 | `GET /api/lines/slow-segments?line=C13` | Ralentissements et tronçons en retard sur l’horaire, par terminus, avec la période couverte ([détail](#où-la-ligne-perd-du-temps)) ; 400 si `line` est invalide, erreur 500 générique |
 | `GET /api/lines/slow-segments/map?line=C13` | Tracé officiel vers chaque terminus de cet encart, un tronçon par paire d’arrêts avec ses temps réels ; mêmes erreurs |
+| `GET /api/weeks[?line=C13][&week=YYYY-MM-DD&other=YYYY-MM-DD]` | Deux semaines comparées (lundis), pour le réseau par famille de lignes ou pour une ligne, et semaines proposées ([détail](#comparer-deux-semaines)) ; 400 si `line` est invalide ou si une semaine n’est pas proposée, erreur 500 générique |
 | `GET /api/stats?line=T4[&date=…\|&from=…&to=…]` | Statistiques horaires par créneau et terminus, alertes et coupures qui chevauchent les créneaux, offre prévue de la ligne et du réseau ; période comme [ci-dessus](#période-et-comparaison) |
 | `GET /api/trips?line=T4&date=YYYY-MM-DD&hour=8[&direction=…]` | Courses d’un créneau, chargées à l’ouverture du panneau ou de l’heure |
 | `GET /api/trips/stops?line=T1&date=YYYY-MM-DD&trip=<trip_id>` | Arrêts d’une course dans l’ordre (`trip_stop_delays` dépliée par `unnest … WITH ORDINALITY`, noms de `stops`) : rang, horaire prévu, retard (null si inconnu), dérive (retard − retard du dernier arrêt connu, `withDrifts`), `source`, `detours` (écarts au tracé officiel, écart mal formé ignoré) ; `{ "source": null, "stops": [], "detours": [] }` sans retards par arrêt ; erreur 500 générique |

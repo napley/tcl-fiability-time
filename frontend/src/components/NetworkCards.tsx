@@ -5,6 +5,7 @@ import type { EarlyLine, NetworkKind, NetworkView, RankedLine } from '@/lib/netw
 import { linePath } from '@/lib/seo';
 import LineFigures from './LineFigures';
 import MeasuredMark from './MeasuredMark';
+import WeekComparison from './WeekComparison';
 
 function Ranking({ title, lines, showCause = false }: { title: string; lines: (RankedLine | EarlyLine)[]; showCause?: boolean }) {
   return (
@@ -87,6 +88,7 @@ export default function NetworkCards({ views }: { views: NetworkView[] }) {
         </div>
       ) : null}
       <p className="line-summary-note">{card.note}</p>
+      <WeekComparison kind={kind} />
     </>
   );
 }

@@ -71,7 +71,7 @@ export type NetworkCard = {
 };
 
 const SHORT_KINDS: Partial<Record<LineGroupId, string>> = { tramway: 'Tram', 'tb-lines': 'Trolleybus', bus: 'Bus' };
-const shortName = (lineId: string) => `${SHORT_KINDS[getLineGroupId(lineId)] ?? 'Ligne'} ${lineId}`;
+export const shortName = (lineId: string) => `${SHORT_KINDS[getLineGroupId(lineId)] ?? 'Ligne'} ${lineId}`;
 const WEEKDAYS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
 
 const percent = (part: number, total: number) => Math.round((part / total) * 100);
@@ -217,7 +217,7 @@ export function networkCard(data: NetworkData, kind: NetworkKind = 'all'): Netwo
 export type NetworkRow = ArrivalCounts & { lineId: string; date: string };
 export type NetworkView = { kind: NetworkKind; label: string; card: NetworkCard };
 
-function addUp(rows: ArrivalCounts[]): ArrivalCounts {
+export function addUp(rows: ArrivalCounts[]): ArrivalCounts {
   return {
     plannedTrips: total(rows, 'plannedTrips'),
     arrivalTrips: total(rows, 'arrivalTrips'),

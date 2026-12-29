@@ -9,6 +9,7 @@ import LinePresentation from './LinePresentation';
 import LineSelector from './LineSelector';
 import type { LineCard } from '@/lib/lineSummary';
 import SlowSegments from './SlowSegments';
+import WeekComparison from './WeekComparison';
 import {
   DAY_ON_TIME_GREEN_MIN,
   DAY_ON_TIME_ORANGE_MIN,
@@ -481,6 +482,7 @@ export default function Dashboard({ initialSummary = null, overview = null }: Da
       {lineSummary?.card && (!filtersInitialized || selectedLine === lineSummary.lineId)
         ? <LinePresentation card={lineSummary.card} /> : null}
       {filtersInitialized && selectedLine ? <SlowSegments key={selectedLine} lineId={selectedLine} /> : null}
+      {filtersInitialized && selectedLine ? <WeekComparison key={`semaines:${selectedLine}`} lineId={selectedLine} /> : null}
       {/* Sans ligne, ni filtres, ni légende, ni grille : il n'y a encore rien à filtrer. */}
       {shownLine ? (
         <section className="hourly-detail" aria-labelledby="hourly-detail-title">

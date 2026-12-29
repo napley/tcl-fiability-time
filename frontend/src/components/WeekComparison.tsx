@@ -1,0 +1,135 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import type { NetworkKind } from '@/lib/networkSummary';
+import { linePath } from '@/lib/seo';
+import { formatPoints, type LineChange, type WeeksResponse } from '@/lib/weekComparison';
+
+const pointsClass = (points: number | null) => (points === null || points === 0 ? '' : points > 0 ? 'is-vert' : 'is-rouge');
+const percentText = (percent: number | null) => (percent === null ? '—' : `${percent} %`);
+
+function Changes({ title, lines }: { title: string; lines: LineChange[] }) {
+  return (
+    <div className="network-ranking">
+      <h3>{title}</h3>
+      <ol>
+        {lines.map(({ lineId, name, before, after, points }) => (
+          <li key={lineId}>
+            <a href={linePath(lineId)}>
+              <span className="network-ranking-name">{name}</span>
+              <small>{before} % → {after} %</small>
+              <strong className={pointsClass(points)}>{formatPoints(points)}</strong>
+            </a>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+interface WeekComparisonProps {
+  /** Ligne comparée ; absente : tout le réseau. */
+  lineId?: string;
+  /** Famille de lignes choisie à l'accueil. */
+  kind?: NetworkKind;
+}
+
+/** Deux semaines au choix, repliées : rien n'est demandé au serveur avant l'ouverture. */
+export default function WeekComparison({ lineId, kind = 'all' }: WeekComparisonProps) {
+  const [open, setOpen] = useState(false);
+  const [choice, setChoice] = useState<{ week?: string; other?: string }>({});
+  const [data, setData] = useState<WeeksResponse | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({ ...(lineId ? { line: lineId } : {}), ...choice });
+    fetch(`/api/weeks?${params}`, { signal: controller.signal })
+      .then(async (response) => {
+        const body = await response.json() as WeeksResponse & { error?: string };
+        if (!response.ok) throw new Error(body.error);
+        setData(body);
+        setError('');
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError('Impossible de comparer ces semaines.');
+      });
+    return () => controller.abort();
+  }, [open, lineId, choice]);
+
+  const week = choice.week ?? data?.week ?? '';
+  const other = choice.other ?? data?.other ?? '';
+  const pending = data !== null && !error && (week !== data.week || other !== data.other);
+  const comparison = data?.comparisons[kind];
+  const select = (label: string, value: string, taken: string, onChange: (monday: string) => void) => (
+    <label className="field">
+      {label}
+      <select value={value} onChange={(event) => onChange(event.target.value)}>
+        {data?.weeks.map((item) => (
+          <option key={item.monday} value={item.monday} disabled={item.monday === taken}>{item.label}</option>
+        ))}
+      </select>
+    </label>
+  );
+
+  return (
+    <details className="week-comparison panel-disclosure" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Comparer deux semaines</summary>
+      {error ? <p className="status-message status-error" role="alert">{error}</p> : null}
+      {!data && !error ? <p className="status-message" role="status">Chargement des semaines…</p> : null}
+      {data && data.week === null ? (
+        <p className="status-message">Il faut au moins deux semaines entièrement calculées.</p>
+      ) : null}
+      {data && data.week !== null ? (
+        <div className="week-comparison-choice">
+          {select('Semaine', week, other, (monday) => setChoice({ week: monday, other }))}
+          {select('Comparée à la semaine', other, week, (monday) => setChoice({ week, other: monday }))}
+        </div>
+      ) : null}
+      {comparison ? (
+        <div className={pending ? 'is-pending' : undefined} aria-busy={pending}>
+          <p className="week-comparison-lead">
+            {percentText(comparison.week.percent)} des arrivées à l’heure, contre {percentText(comparison.other.percent)}
+            {comparison.points === null ? null : (
+              <> : <strong className={pointsClass(comparison.points)}>{formatPoints(comparison.points)}</strong></>
+            )}
+          </p>
+          {comparison.warnings.length > 0 ? (
+            <div className="week-comparison-warnings">
+              <strong>À savoir avant de comparer</strong>
+              <ul>{comparison.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+            </div>
+          ) : null}
+          <table className="week-comparison-days">
+            <caption className="visually-hidden">Arrivées à l’heure, jour par jour</caption>
+            <thead>
+              <tr>
+                <th scope="col">Jour</th>
+                <th scope="col">Semaine</th>
+                <th scope="col">Comparée à</th>
+                <th scope="col">Écart</th>
+              </tr>
+            </thead>
+            <tbody>
+              {comparison.days.map((day) => (
+                <tr key={day.label}>
+                  <th scope="row">{day.label}</th>
+                  <td>{percentText(day.week)}</td>
+                  <td>{percentText(day.other)}</td>
+                  <td className={pointsClass(day.points)}>{day.points === null ? '—' : formatPoints(day.points)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!lineId && comparison.better.length + comparison.worse.length > 0 ? (
+            <div className="network-rankings">
+              {comparison.better.length > 0 ? <Changes title="En progrès" lines={comparison.better} /> : null}
+              {comparison.worse.length > 0 ? <Changes title="En recul" lines={comparison.worse} /> : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </details>
+  );
+}

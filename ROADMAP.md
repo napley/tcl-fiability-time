@@ -25,11 +25,10 @@ Aucune n’est décidée ; chacune commence par une mesure sur les données rée
 
 1. **Arrêts sautés en milieu de ligne** : les marquer « non desservis », à partir des écarts au tracé relevés par GPS. Les extrémités (demi-tour, départ en cours de route) le sont déjà.
 2. **Portions de ligne sans service** : afficher « service interrompu » au lieu d’une absence de données. TCL ne les décrit que dans le texte des alertes ; [Lyon Pocket](https://github.com/solal3105/alerte-tcl) en tire un fichier `coupures.json` (usage non commercial, source à citer).
-3. **Comparer deux semaines au choix** : pour le réseau et pour chaque ligne, au-delà des 7 jours précédents déjà comparés à l’accueil. Utile une fois plusieurs semaines d’école normales en base ; reprendre les garde-fous de l’accueil (semaines complètes, part mesurée par GPS proche, vacances signalées) et dire pourquoi deux semaines ne se comparent pas.
-4. **Contenu propre à chaque ligne** : quelques phrases de plus que le résumé actuel, utiles au lecteur et au référencement.
-5. **Navettes de remplacement** (course absente du GTFS) : les rattacher à leur ligne et à l’heure de départ observée.
-6. **Recalcul demandé depuis le site**, seulement si les recalculs deviennent fréquents : le site écrit une demande en base, un service du serveur la valide et l’exécute. Page authentifiée, hors d’Internet ; jamais de `sudo` ni d’accès à Docker pour le site.
-7. **Archive des captures en `.jsonl`** : un fichier par jour en ajout continu, plus robuste à un arrêt brutal que des JSON séparés.
+3. **Contenu propre à chaque ligne** : quelques phrases de plus que le résumé actuel, utiles au lecteur et au référencement.
+4. **Navettes de remplacement** (course absente du GTFS) : les rattacher à leur ligne et à l’heure de départ observée.
+5. **Recalcul demandé depuis le site**, seulement si les recalculs deviennent fréquents : le site écrit une demande en base, un service du serveur la valide et l’exécute. Page authentifiée, hors d’Internet ; jamais de `sudo` ni d’accès à Docker pour le site.
+6. **Archive des captures en `.jsonl`** : un fichier par jour en ajout continu, plus robuste à un arrêt brutal que des JSON séparés.
 
 ## Écarté, et pourquoi
 

@@ -395,6 +395,7 @@ h1 {
 
 /* Toutes les commandes des filtres : même hauteur, même bordure, même typographie. */
 .toolbar > label.field > select,
+.week-comparison .field > select,
 .filter-controls > select,
 .filter-controls > input,
 .toolbar .end-date-trigger {
@@ -4534,5 +4535,96 @@ button.slow-segments-name:focus-visible::after {
   .network-ranking.has-cause strong {
     grid-row: 1 / span 2;
     grid-column: 2;
+  }
+}
+
+/* « Comparer deux semaines » (WeekComparison) : replié, à l'accueil et sur la page d'une ligne. */
+.week-comparison {
+  margin: 0 0 18px;
+  padding: 6px 18px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #fff;
+  color: #334155;
+  font-size: 0.875rem;
+}
+
+.week-comparison > summary {
+  min-height: 44px;
+  font-size: 0.95rem;
+}
+
+.network-overview .week-comparison {
+  margin: 12px 0 4px;
+  padding: 0 14px;
+  border-radius: 10px;
+}
+
+.week-comparison-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 320px));
+  gap: 10px 14px;
+  margin: 4px 0 12px;
+}
+
+.week-comparison .is-pending {
+  opacity: 0.5;
+}
+
+.week-comparison p.week-comparison-lead {
+  margin: 0 0 10px;
+  color: #10233f;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.week-comparison-warnings {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-left: 3px solid #f59e0b;
+  background: #fffbeb;
+  font-size: 0.8rem;
+}
+
+.week-comparison-warnings ul {
+  margin: 2px 0 0;
+  padding-left: 18px;
+}
+
+.week-comparison-days {
+  width: 100%;
+  max-width: 654px;
+  margin-bottom: 12px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-comparison-days th,
+.week-comparison-days td {
+  padding: 6px 4px;
+  border-top: 1px solid #eef2f7;
+  text-align: right;
+}
+
+.week-comparison-days th:first-child {
+  text-align: left;
+}
+
+.week-comparison-days thead th {
+  border-top: 0;
+  color: #64748b;
+  font-size: 0.75rem;
+}
+
+.week-comparison .is-vert { color: #15803d; }
+.week-comparison .is-rouge { color: #b91c1c; }
+
+@media (max-width: 640px) {
+  .week-comparison {
+    padding: 4px 10px;
+  }
+
+  .week-comparison-choice {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
