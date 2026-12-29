@@ -22,9 +22,9 @@ const base: LineSummaryData = {
   medianEndDelaySec: 72,
   early: { passages: 0, earlyPassages: 0 },
   directions: [
-    { directionId: 'Grange Blanche', plannedTrips: 700, route: { stopCount: 29, scheduledSec: 2820, measuredSec: 3010, measuredTrips: 300 } },
-    { directionId: 'Montessuy Gutenberg', plannedTrips: 690, route: { stopCount: 28, scheduledSec: 2700, measuredSec: 2890, measuredTrips: 280 } },
-    { directionId: 'Gare Part-Dieu', plannedTrips: 60, route: null },
+    { directionId: 'Grange Blanche', plannedTrips: 700, arrivalTrips: 590, route: { stopCount: 29, scheduledSec: 2820, measuredSec: 3010, measuredTrips: 300 } },
+    { directionId: 'Montessuy Gutenberg', plannedTrips: 690, arrivalTrips: 580, route: { stopCount: 28, scheduledSec: 2700, measuredSec: 2890, measuredTrips: 280 } },
+    { directionId: 'Gare Part-Dieu', plannedTrips: 60, arrivalTrips: 30, route: null },
   ],
 };
 
@@ -100,6 +100,19 @@ test('lineCard : sans arrivées ni terminus', () => {
 test('summaryDescription', () => {
   assert.equal(summaryDescription(base), '87 % des arrivées à l’heure, à 5 min près, sur les 7 dernières journées.');
   assert.equal(summaryDescription({ ...base, arrivalTrips: 5 }), null);
+});
+
+test('lineCard : terminus aux arrivées presque inconnues, comme Debourg sur le T6', () => {
+  const [a, b, partial] = base.directions;
+  const card = (first: number, second: number) => (
+    lineCard({ ...base, directions: [{ ...a, arrivalTrips: first }, { ...b, arrivalTrips: second }, partial] }));
+  assert.equal(card(77, 680).caution,
+    'Ponctualité connue surtout vers Montessuy Gutenberg : vers Grange Blanche, seulement 11 % des arrivées sont connues.');
+  assert.match(card(0, 680).caution ?? '', / : vers Grange Blanche, presque aucune arrivée n’est connue\.$/);
+  // Tous les terminus bien suivis, ou aucun : pas de déséquilibre à signaler.
+  assert.equal(card(350, 680).caution, undefined);
+  assert.equal(card(100, 100).caution, undefined);
+  assert.match(summaryDescription({ ...base, directions: [{ ...a, arrivalTrips: 77 }, b] }) ?? '', /^87 % des arrivées connues à l’heure/);
 });
 
 test('lineCard : passages en avance, signalés dès 5 %', () => {

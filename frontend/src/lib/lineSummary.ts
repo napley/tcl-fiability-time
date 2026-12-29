@@ -12,11 +12,14 @@ export const SUMMARY_MIN_MEASURED_RUNS = 20;
 // Part des courses à partir de laquelle un terminus est un bout de la ligne, et non celui de courses partielles.
 const MAIN_TERMINUS_MIN_SHARE = 0.2;
 const MAX_LISTED_TERMINUS = 4;
+// Part d'arrivées connues en dessous de laquelle la ponctualité ne dit presque rien d'un terminus.
+const DIRECTION_MIN_COVERAGE = 0.5;
 
 /** Courses vers un terminus, et leur trajet le plus courant (null sans course suivie). */
 export type LineDirectionSummary = {
   directionId: string;
   plannedTrips: number;
+  arrivalTrips: number; // arrivées connues
   route: {
     stopCount: number;
     scheduledSec: number | null; // médiane
@@ -81,7 +84,14 @@ export type LineFigure = {
   trend?: string;
   tone?: DelayStatus;
 };
-export type LineCard = { lineId: string; lead: string; figures: LineFigure[]; note: string };
+export type LineCard = {
+  lineId: string;
+  lead: string;
+  /** Mise en garde : ponctualité connue pour certains terminus seulement. */
+  caution?: string;
+  figures: LineFigure[];
+  note: string;
+};
 
 const LINE_KINDS: Partial<Record<LineGroupId, string>> = {
   tramway: 'Le tramway',
@@ -115,6 +125,24 @@ function punctualityClause(share: number): string {
   if (share >= DAY_ON_TIME_GREEN_MIN) return 'arrive presque toujours à l’heure';
   if (share >= DAY_ON_TIME_ORANGE_MIN) return 'arrive le plus souvent à l’heure';
   return share >= 0.5 ? 'n’arrive pas toujours à l’heure' : 'arrive rarement à l’heure';
+}
+
+/** Terminus principaux aux arrivées bien connues ou non ; `weak` vide s'ils sont tous dans le même cas. */
+function coverage(main: LineDirectionSummary[]) {
+  const isKnown = ({ arrivalTrips, plannedTrips }: LineDirectionSummary) => arrivalTrips >= plannedTrips * DIRECTION_MIN_COVERAGE;
+  const strong = main.filter(isKnown);
+  return { strong, weak: strong.length === 0 ? [] : main.filter((direction) => !isKnown(direction)) };
+}
+
+/** « Ponctualité connue surtout vers A : vers B, seulement 11 % des arrivées sont connues. » */
+function coverageCaution(main: LineDirectionSummary[]): string | null {
+  const { strong, weak } = coverage(main);
+  if (weak.length === 0) return null;
+  const names = (directions: LineDirectionSummary[]) => joinNames(directions.map(({ directionId }) => directionId));
+  const sum = (key: 'arrivalTrips' | 'plannedTrips') => weak.reduce((total, direction) => total + direction[key], 0);
+  const share = Math.round((sum('arrivalTrips') / sum('plannedTrips')) * 100);
+  return `Ponctualité connue surtout vers ${names(strong)} : vers ${names(weak)}, `
+    + (share === 0 ? 'presque aucune arrivée n’est connue.' : `seulement ${share} % des arrivées sont connues.`);
 }
 
 /** « Le bus 88 relie A et B, et arrive presque toujours à l'heure. » */
@@ -194,7 +222,8 @@ export function lineCard(data: LineSummaryData): LineCard {
   else if (others.length > 0) note += ` Autres terminus de certaines courses : ${joinNames(others.map(({ directionId }) => directionId))}.`;
   const warning = early !== null && early >= EARLY_SHARE_ORANGE
     ? ` Attention, environ un passage sur ${Math.round(1 / early)} est en avance.` : '';
-  return { lineId: data.lineId, lead: `${leadSentence(data, main)}${warning}`, figures, note };
+  const caution = share === null ? null : coverageCaution(main);
+  return { lineId: data.lineId, lead: `${leadSentence(data, main)}${warning}`, ...(caution ? { caution } : {}), figures, note };
 }
 
 /** Ponctualité dans la meta description d'une ligne, ou null si elle est inconnue. */
@@ -202,5 +231,6 @@ export function summaryDescription(data: LineSummaryData): string | null {
   const share = onTimeShare(data);
   if (share === null) return null;
   const days = data.dayCount > 1 ? `les ${data.dayCount} dernières journées` : 'la dernière journée';
-  return `${Math.round(share * 100)} % des arrivées à l’heure, à ${ON_TIME_MAX_SEC / 60} min près, sur ${days}.`;
+  const partial = coverage(terminusGroups(data).main).weak.length > 0;
+  return `${Math.round(share * 100)} % des arrivées ${partial ? 'connues ' : ''}à l’heure, à ${ON_TIME_MAX_SEC / 60} min près, sur ${days}.`;
 }

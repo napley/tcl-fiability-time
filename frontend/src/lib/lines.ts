@@ -72,6 +72,7 @@ type SummaryRow = {
 type DirectionRow = {
   direction_id: string;
   planned_trips: number;
+  arrival_trips: number;
   stop_count: number | null;
   scheduled_sec: number | null;
   measured_sec: number | null;
@@ -93,7 +94,8 @@ const RECENT_DAYS_SQL = `
 const DIRECTIONS_SQL = `
   WITH recent AS (${RECENT_DAYS_SQL}
   ), totaux AS (
-    SELECT direction_id, count(*)::int AS planned_trips
+    SELECT direction_id, count(*)::int AS planned_trips,
+           count(end_delay_sec) FILTER (WHERE NOT is_suspect)::int AS arrival_trips
     FROM trip_journeys
     WHERE line_id = $1 AND service_date IN (SELECT service_date FROM recent)
     GROUP BY direction_id
@@ -120,7 +122,7 @@ const DIRECTIONS_SQL = `
     FROM motifs
     ORDER BY direction_id, trip_count DESC, cardinality(stop_ids) DESC
   )
-  SELECT totaux.direction_id, planned_trips, stop_count, scheduled_sec, measured_sec, measured_trips
+  SELECT totaux.direction_id, planned_trips, arrival_trips, stop_count, scheduled_sec, measured_sec, measured_trips
   FROM totaux
   LEFT JOIN principaux ON principaux.direction_id = totaux.direction_id
   ORDER BY planned_trips DESC, totaux.direction_id`;
@@ -172,6 +174,7 @@ export const loadLineSummary = cache(async (lineId: string): Promise<LineSummary
     directions: directions.rows.map((direction) => ({
       directionId: direction.direction_id,
       plannedTrips: direction.planned_trips,
+      arrivalTrips: direction.arrival_trips,
       route: direction.stop_count === null ? null : {
         stopCount: direction.stop_count,
         scheduledSec: direction.scheduled_sec,
