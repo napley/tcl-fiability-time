@@ -215,25 +215,92 @@ h1 {
   box-shadow: 0 10px 30px rgb(23 32 51 / 5%);
 }
 
+/* Présentation de la ligne : une phrase, puis les chiffres clés en tuiles. */
 .line-summary {
   margin: 0 0 18px;
-  padding: 12px 16px;
-  border-left: 3px solid #2563eb;
-  border-radius: 8px;
-  background: #f8fafc;
+  padding: 18px 20px 14px;
+  border: 1px solid #dbe7f5;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #eef5ff 0%, #f8fbff 100%);
   color: #334155;
-  font-size: 0.95rem;
-  line-height: 1.5;
 }
 
 .line-summary h2 {
-  margin: 0 0 4px;
-  font-size: 1.05rem;
-  color: #172033;
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 0.9rem;
 }
 
 .line-summary p {
   margin: 0;
+}
+
+.line-summary .line-summary-lead {
+  max-width: 60ch;
+  color: #10233f;
+  font-size: clamp(1.05rem, 2vw, 1.25rem);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.line-summary-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 14px 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.line-summary-figures li {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 14px;
+  border: 1px solid #e2e8f0;
+  border-top: 3px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
+.line-summary-figures strong {
+  color: #10233f;
+  font-size: 1.35rem;
+  line-height: 1.25;
+}
+
+.line-summary-figures small {
+  margin-top: 3px;
+  color: #64748b;
+  font-size: 0.75rem;
+}
+
+.line-summary-figures .is-vert { border-top-color: #22c55e; }
+.line-summary-figures .is-vert strong { color: #15803d; }
+.line-summary-figures .is-orange { border-top-color: #f97316; }
+.line-summary-figures .is-orange strong { color: #c2410c; }
+.line-summary-figures .is-rouge { border-top-color: #ef4444; }
+.line-summary-figures .is-rouge strong { color: #b91c1c; }
+
+.line-summary .line-summary-note {
+  color: #64748b;
+  font-size: 0.78rem;
+}
+
+@media (max-width: 640px) {
+  .line-summary {
+    padding: 14px 14px 12px;
+  }
+
+  .line-summary-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
 }
 
 .toolbar {
@@ -580,10 +647,32 @@ h1 {
   font-weight: 600;
 }
 
-.detail-title {
-  margin: 0 0 10px;
+/* Détail heure par heure : filtres, légende et grille dans un même bloc, après une introduction. */
+.hourly-detail {
+  padding: 16px 18px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+}
+
+.hourly-detail > h2 {
+  margin: 0 0 4px;
   color: #172033;
-  font-size: 1.05rem;
+  font-size: 1.15rem;
+}
+
+.hourly-detail-intro {
+  max-width: 90ch;
+  margin: 0 0 16px;
+  color: #475569;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+/* Mobile : marges réduites, la grille garde sa largeur. */
+@media (max-width: 640px) {
+  .hourly-detail {
+    padding: 14px 8px;
+  }
 }
 
 .line-selector-trigger:disabled {
@@ -3737,23 +3826,19 @@ h1 {
 /* « Où la ligne perd du temps » (SlowSegments), sous le résumé de la ligne : une phrase, un bloc par terminus. */
 .slow-segments {
   margin: 0 0 18px;
-  padding: 8px 16px;
+  padding: 12px 18px;
   border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  border-radius: 14px;
   background: #f8fafc;
   color: #334155;
   font-size: 0.875rem;
   line-height: 1.4;
 }
 
-.line-summary + .slow-segments {
-  margin-top: -8px;
-}
-
 .slow-segments h2 {
   margin: 4px 0 2px;
   color: #172033;
-  font-size: 1.05rem;
+  font-size: 1.15rem;
 }
 
 .slow-segments .slow-segments-headline {
@@ -3810,13 +3895,22 @@ h1 {
 .slow-segments-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  padding: 7px 0;
+  align-items: flex-start;
+  gap: 6px 12px;
+  padding: 9px 8px;
 }
 
 li.slow-segments-row {
   border-top: 1px solid #eef2f7;
+  transition: background 120ms ease;
+}
+
+li.slow-segments-row:hover {
+  background: #f8fafc;
+}
+
+li.slow-segments-row.is-selected {
+  background: #eff6ff;
 }
 
 .slow-segments-name {
@@ -3836,40 +3930,58 @@ li.slow-segments-row {
   flex: 1 0 246px;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
-  text-align: center;
+  text-align: right;
 }
 
 .slow-segments-row.is-head {
+  align-items: flex-end;
+  padding-bottom: 6px;
   color: #64748b;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
+}
+
+.slow-segments-row.is-head .slow-segments-name,
+.slow-segments-row.is-head b {
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.slow-segments-row.is-head b {
+  display: block;
 }
 
 .slow-segments-value {
-  padding: 3px 0;
-  border-radius: 6px;
-  color: #64748b;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  color: #172033;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.slow-segments-value small {
-  display: block;
-  font-size: 0.72rem;
+/* Temps perdu : seule partie colorée du tableau. */
+.slow-segments-pill {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
 }
 
-.slow-segments-value.is-slow {
+.slow-segments-pill.is-slow {
   background: #ffedd5;
   color: #9a3412;
-  font-weight: 700;
 }
 
-.slow-segments-value.is-bad {
+.slow-segments-pill.is-bad {
   background: #fee2e2;
   color: #991b1b;
-  font-weight: 700;
 }
 
 button.slow-segments-name {
+  display: grid;
+  gap: 2px;
   padding: 0;
   border: 0;
   background: none;
@@ -3879,10 +3991,14 @@ button.slow-segments-name {
   text-align: left;
 }
 
-button.slow-segments-name:hover,
-.slow-segments-row.is-selected .slow-segments-name {
+button.slow-segments-name > span:first-child {
+  color: #172033;
+  font-weight: 600;
+}
+
+button.slow-segments-name:hover > span,
+.slow-segments-row.is-selected .slow-segments-name > span {
   color: #1d4ed8;
-  text-decoration: underline;
 }
 
 .slow-segments .slow-segments-empty {

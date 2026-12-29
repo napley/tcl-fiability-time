@@ -1,6 +1,6 @@
 // Présentation d'une ligne rendue côté serveur (référencement) : terminus, arrêts, temps de trajet,
 // ponctualité et suivi sur les dernières journées calculées ; chaque page de ligne a un contenu propre.
-import { ON_TIME_MAX_SEC } from './delays.ts';
+import { DAY_ON_TIME_GREEN_MIN, DAY_ON_TIME_ORANGE_MIN, onTimeShareStatus, ON_TIME_MAX_SEC, type DelayStatus } from './delays.ts';
 import { getLineGroupId, type LineGroupId } from './lineGroups.ts';
 
 export const SUMMARY_DAYS = 7;
@@ -70,12 +70,21 @@ export function summaryPeriod(data: Pick<LineSummaryData, 'firstDate' | 'lastDat
   return `du ${start} au ${last}`;
 }
 
+/** Présentation affichée : une phrase d'accroche, des chiffres clés, une ligne de précisions. */
+export type LineFigure = {
+  value: string;
+  label: string;
+  detail?: string;
+  tone?: DelayStatus;
+};
+export type LineCard = { lineId: string; lead: string; figures: LineFigure[]; note: string };
+
 const LINE_KINDS: Partial<Record<LineGroupId, string>> = {
-  tramway: 'de tramway ',
-  'tb-lines': 'de trolleybus ',
-  bus: 'de bus ',
-  metro: 'de métro ',
-  funicular: 'de funiculaire ',
+  tramway: 'Le tramway',
+  'tb-lines': 'Le trolleybus',
+  bus: 'Le bus',
+  metro: 'Le métro',
+  funicular: 'Le funiculaire',
 };
 
 const joinNames = (names: string[]) => (
@@ -88,67 +97,89 @@ function range(values: number[]): string {
   return min === max ? integer(min) : `${integer(min)} à ${integer(max)}`;
 }
 
-const inMinutes = (seconds: number[]) => range(seconds.map((value) => Math.round(value / 60)));
+const inMinutes = (seconds: number[]) => `${range(seconds.map((value) => Math.round(value / 60)))} min`;
 
-/** Terminus, arrêts, temps de trajet, nombre de courses. */
-function presentation(data: LineSummaryData): string {
-  const name = `La ligne ${LINE_KINDS[getLineGroupId(data.lineId)] ?? ''}${data.lineId}`;
+/** Bouts de la ligne et terminus des courses partielles, les plus desservis d'abord. */
+function terminusGroups(data: LineSummaryData) {
   const directions = [...data.directions].sort((a, b) => b.plannedTrips - a.plannedTrips);
   const frequent = directions.filter(({ plannedTrips }) => plannedTrips >= data.plannedTrips * MAIN_TERMINUS_MIN_SHARE);
   const main = frequent.length > 0 ? frequent : directions;
-  const others = directions.filter((direction) => !main.includes(direction));
-  const names = main.map(({ directionId }) => directionId);
-  const sentences: string[] = [];
-  if (names.length === 2) sentences.push(`${name} relie ${joinNames(names)}.`);
-  else if (names.length > 0) sentences.push(`${name} a pour terminus ${joinNames(names)}.`);
+  return { main, others: directions.filter((direction) => !main.includes(direction)) };
+}
 
-  // Tous les bouts de la ligne ou rien : une valeur d'un seul sens passerait pour celle de la ligne.
+function punctualityClause(share: number): string {
+  if (share >= DAY_ON_TIME_GREEN_MIN) return 'arrive presque toujours à l’heure';
+  if (share >= DAY_ON_TIME_ORANGE_MIN) return 'arrive le plus souvent à l’heure';
+  return share >= 0.5 ? 'n’arrive pas toujours à l’heure' : 'arrive rarement à l’heure';
+}
+
+/** « Le bus 88 relie A et B, et arrive presque toujours à l'heure. » */
+function leadSentence(data: LineSummaryData, main: LineDirectionSummary[]): string {
+  const name = `${LINE_KINDS[getLineGroupId(data.lineId)] ?? 'La ligne'} ${data.lineId}`;
+  const names = main.map(({ directionId }) => directionId);
+  const share = onTimeShare(data);
+  const clause = share === null ? null : punctualityClause(share);
+  if (names.length === 0) return clause ? `${name} ${clause}.` : `${name}.`;
+  const route = `${name} ${names.length === 2 ? 'relie' : 'dessert'} ${joinNames(names)}`;
+  if (share === null || !clause) return `${route}.`;
+  return `${route}${share >= DAY_ON_TIME_ORANGE_MIN ? ', et' : ', mais'} ${clause}.`;
+}
+
+/** Durée et arrêts : tous les bouts de la ligne ou rien, un seul sens passerait pour la ligne entière. */
+function routeFigures(main: LineDirectionSummary[]): LineFigure[] {
   const routes = main.flatMap(({ route }) => (route ? [route] : []));
-  if (routes.length > 0 && routes.length === main.length) {
-    const stops = range(routes.map(({ stopCount }) => stopCount));
-    const scheduled = routes.flatMap(({ scheduledSec }) => (scheduledSec === null ? [] : [scheduledSec]));
-    const measured = routes.flatMap(({ measuredSec, measuredTrips }) => (
-      measuredSec === null || measuredTrips < SUMMARY_MIN_MEASURED_RUNS ? [] : [measuredSec]
-    ));
-    let text = `Un trajet dessert ${stops} arrêts`;
-    if (scheduled.length === routes.length) {
-      text += measured.length === routes.length
-        ? ` et dure ${inMinutes(measured)} min en réalité, pour ${inMinutes(scheduled)} min prévues`
-        : ` et dure ${inMinutes(scheduled)} min d’après l’horaire`;
-    }
-    sentences.push(`${text}.`);
+  if (routes.length === 0 || routes.length < main.length) return [];
+  const scheduled = routes.flatMap(({ scheduledSec }) => (scheduledSec === null ? [] : [scheduledSec]));
+  const measured = routes.flatMap(({ measuredSec, measuredTrips }) => (
+    measuredSec === null || measuredTrips < SUMMARY_MIN_MEASURED_RUNS ? [] : [measuredSec]
+  ));
+  const figures: LineFigure[] = [];
+  if (scheduled.length === routes.length) {
+    figures.push({
+      value: inMinutes(scheduled),
+      label: 'de trajet prévu',
+      detail: measured.length === routes.length
+        ? `${inMinutes(measured)} au GPS, hors abords des terminus` : undefined,
+    });
+  }
+  figures.push({ value: range(routes.map(({ stopCount }) => stopCount)), label: 'arrêts par trajet' });
+  return figures;
+}
+
+export function lineCard(data: LineSummaryData): LineCard {
+  const { main, others } = terminusGroups(data);
+  const share = onTimeShare(data);
+  const figures: LineFigure[] = [];
+  if (share !== null) {
+    const median = data.medianEndDelaySec === null ? '' : `, ${formatMedianDelay(data.medianEndDelaySec)} en médiane`;
+    figures.push({
+      value: `${Math.round(share * 100)} %`,
+      label: 'des arrivées à l’heure',
+      detail: `à ${ON_TIME_MAX_SEC / 60} min près${median}`,
+      tone: onTimeShareStatus(share),
+    });
+  }
+  figures.push(...routeFigures(main));
+  const perDay = Math.round(data.plannedTrips / data.dayCount);
+  figures.push({ value: integer(perDay), label: perDay > 1 ? 'courses par jour' : 'course par jour', detail: 'en moyenne' });
+  if (data.arrivalTrips > 0) {
+    figures.push({
+      value: `${Math.round((data.gpsArrivalTrips / data.arrivalTrips) * 100)} %`,
+      label: 'des arrivées mesurées par GPS',
+      detail: data.gpsArrivalTrips < data.arrivalTrips ? 'les autres sont estimées' : undefined,
+    });
   }
 
-  const perDay = Math.round(data.plannedTrips / data.dayCount);
-  let trips = `${sentences.length > 0 ? 'Elle' : name} compte ${integer(perDay)} course${perDay > 1 ? 's' : ''} par jour en moyenne`;
-  if (others.length > MAX_LISTED_TERMINUS) trips += ', dont certaines vers d’autres terminus';
-  else if (others.length > 0) trips += `, dont certaines vers ${joinNames(others.map(({ directionId }) => directionId))}`;
-  sentences.push(`${trips}.`);
-  return sentences.join(' ');
-}
-
-function punctuality(data: LineSummaryData): string {
   const days = data.dayCount > 1
-    ? `Sur les ${data.dayCount} dernières journées calculées`
-    : 'Sur la dernière journée calculée';
-  const share = onTimeShare(data);
-  const start = `${days} (${summaryPeriod(data)})`;
-  if (share === null) return `${start}, trop peu d’arrivées sont connues pour donner une ponctualité.`;
-  const median = data.medianEndDelaySec === null ? '' : ` ; en médiane, ${formatMedianDelay(data.medianEndDelaySec)}`;
-  return `${start}, ${Math.round(share * 100)} % des arrivées sont à l’heure, à ${ON_TIME_MAX_SEC / 60} min près${median}.`;
-}
-
-function tracking(data: LineSummaryData): string | null {
-  if (data.arrivalTrips === 0) return null;
-  const known = `${integer(data.arrivalTrips)} arrivées connues pour ${integer(data.plannedTrips)} courses prévues`;
-  if (data.gpsArrivalTrips === 0) return `Pas de suivi GPS sur cette période : ${known}, toutes estimées d’après le temps réel.`;
-  const share = Math.round((data.gpsArrivalTrips / data.arrivalTrips) * 100);
-  return `Ligne suivie par GPS : ${known}, dont ${share} % mesurées par GPS${share < 100 ? ' et les autres estimées' : ''}.`;
-}
-
-/** Phrases de la présentation, dans l'ordre d'affichage : la ligne, sa ponctualité, son suivi. */
-export function lineSummarySentences(data: LineSummaryData): string[] {
-  return [presentation(data), punctuality(data), tracking(data)].filter((text) => text !== null);
+    ? `Sur les ${data.dayCount} dernières journées calculées, ${summaryPeriod(data)}`
+    : `Sur la dernière journée calculée, ${summaryPeriod(data)}`;
+  const known = share === null
+    ? 'trop peu d’arrivées connues pour donner une ponctualité'
+    : `${integer(data.arrivalTrips)} arrivées connues pour ${integer(data.plannedTrips)} courses prévues`;
+  let note = `${days} : ${known}.`;
+  if (others.length > MAX_LISTED_TERMINUS) note += ' Certaines courses ont un autre terminus.';
+  else if (others.length > 0) note += ` Autres terminus de certaines courses : ${joinNames(others.map(({ directionId }) => directionId))}.`;
+  return { lineId: data.lineId, lead: leadSentence(data, main), figures, note };
 }
 
 /** Fin de la meta description d'une ligne, ou null sans ponctualité. */

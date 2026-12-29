@@ -1,6 +1,6 @@
 /** Réglages communs aux cartes du site (`TripMap`, `SlowSegmentsMap`) ; navigateur seulement. */
 import { Marker, type ExpressionSpecification, type FilterSpecification, type Map as MapLibreMap } from 'maplibre-gl';
-import { bestLabelCorner, LABEL_GAP_PX, labelBox, type ScreenBox } from '@/lib/slowSegmentsMap';
+import { bestLabelCorner, densify, LABEL_GAP_PX, labelBox, type ScreenBox } from '@/lib/slowSegmentsMap';
 import type { LineMapEnd } from '@/types';
 
 // Fond de carte (doc/archives/plan-v4.md, § 4) : plan OpenFreeMap, gratuit et sans clé. Attributions
@@ -99,8 +99,8 @@ function buttonBoxes(width: number): ScreenBox[] {
 interface EndLabels {
   start: LineMapEnd | null;
   end: LineMapEnd | null;
-  /** Points du tracé, que les étiquettes évitent de couvrir. */
-  route: [number, number][];
+  /** Traits du tracé, que les étiquettes évitent de couvrir. */
+  route: [number, number][][];
   /** Point posé sur chaque bout ; inutile si la carte y a déjà une pastille d'arrêt. */
   dots: boolean;
 }
@@ -112,7 +112,7 @@ interface EndLabels {
  */
 export function addEndLabels(map: MapLibreMap, { start, end, route, dots }: EndLabels) {
   const { clientWidth: width, clientHeight: height } = map.getContainer();
-  const onScreen = route.map((point) => map.project(point));
+  const onScreen = route.flatMap((line) => densify(line.map((point) => map.project(point))));
   const reserved = buttonBoxes(width);
   for (const [kind, place] of [['Départ', start], ['Arrivée', end]] as const) {
     if (!place) continue;

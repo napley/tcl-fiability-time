@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import {
   formatMedianDelay,
   frenchDate,
-  lineSummarySentences,
+  lineCard,
   onTimeShare,
   summaryDescription,
   summaryPeriod,
@@ -53,39 +53,47 @@ test('onTimeShare : seuil minimal d’arrivées', () => {
   assert.equal(onTimeShare({ ...base, arrivalTrips: 19, onTimeTrips: 19 }), null);
 });
 
-test('lineSummarySentences : ligne suivie', () => {
-  assert.deepEqual(lineSummarySentences(base), [
-    'La ligne C13 relie Grange Blanche et Montessuy Gutenberg. Un trajet dessert 28 à 29 arrêts et dure '
-      + '48 à 50 min en réalité, pour 45 à 47 min prévues. Elle compte 207 courses par jour en moyenne, '
-      + 'dont certaines vers Gare Part-Dieu.',
-    'Sur les 7 dernières journées calculées (du 9 au 15 décembre 2026), 87 % des arrivées sont à l’heure, '
-      + 'à 5 min près ; en médiane, 1,2 min de retard.',
-    'Ligne suivie par GPS : 1 200 arrivées connues pour 1 450 courses prévues, dont 80 % mesurées par GPS et les autres estimées.',
-  ]);
+test('lineCard : accroche, chiffres clés et précisions', () => {
+  assert.deepEqual(lineCard(base), {
+    lineId: 'C13',
+    lead: 'La ligne C13 relie Grange Blanche et Montessuy Gutenberg, et arrive le plus souvent à l’heure.',
+    figures: [
+      { value: '87 %', label: 'des arrivées à l’heure', detail: 'à 5 min près, 1,2 min de retard en médiane', tone: 'orange' },
+      { value: '45 à 47 min', label: 'de trajet prévu', detail: '48 à 50 min au GPS, hors abords des terminus' },
+      { value: '28 à 29', label: 'arrêts par trajet' },
+      { value: '207', label: 'courses par jour', detail: 'en moyenne' },
+      { value: '80 %', label: 'des arrivées mesurées par GPS', detail: 'les autres sont estimées' },
+    ],
+    note: 'Sur les 7 dernières journées calculées, du 9 au 15 décembre 2026 : 1 200 arrivées connues pour '
+      + '1 450 courses prévues. Autres terminus de certaines courses : Gare Part-Dieu.',
+  });
 });
 
-test('lineSummarySentences : trop peu de trajets mesurés, horaire seul ; mode de transport', () => {
-  const directions = base.directions.slice(0, 2).map((direction) => ({
-    ...direction, route: { stopCount: 29, scheduledSec: 2820, measuredSec: 3010, measuredTrips: 19 },
-  }));
-  const [line, , tracking] = lineSummarySentences({ ...base, lineId: 'T1', gpsArrivalTrips: 0, directions });
-  assert.match(line, /^La ligne de tramway T1 relie .* Un trajet dessert 29 arrêts et dure 47 min d’après l’horaire\./);
-  assert.match(tracking, /^Pas de suivi GPS sur cette période : /);
+test('lineCard : accroche selon la ponctualité et le mode', () => {
+  const lead = (lineId: string, onTimeTrips: number) => lineCard({ ...base, lineId, onTimeTrips }).lead;
+  assert.match(lead('88', 1104), /^Le bus 88 relie .*, et arrive presque toujours à l’heure\.$/);
+  assert.match(lead('T1', 888), /^Le tramway T1 relie .*, mais n’arrive pas toujours à l’heure\.$/);
+  assert.match(lead('T1', 400), /, mais arrive rarement à l’heure\.$/);
 });
 
-test('lineSummarySentences : trajet connu dans un seul sens, ni arrêts ni durée', () => {
-  const directions = [base.directions[0], { ...base.directions[1], route: null }];
-  assert.doesNotMatch(lineSummarySentences({ ...base, directions })[0], /arrêts/);
+test('lineCard : trop peu de trajets mesurés, durée prévue seule ; un sens inconnu, ni durée ni arrêts', () => {
+  const route = { stopCount: 29, scheduledSec: 2820, measuredSec: 3010, measuredTrips: 19 };
+  const [a, b] = base.directions;
+  const figures = (directions: typeof base.directions) => lineCard({ ...base, directions }).figures;
+  assert.deepEqual(figures([{ ...a, route }, { ...b, route }])[1], { value: '47 min', label: 'de trajet prévu', detail: undefined });
+  assert.equal(figures([a, { ...b, route: null }]).some(({ label }) => /trajet/.test(label)), false);
 });
 
-test('lineSummarySentences : sans arrivées ni terminus', () => {
-  assert.deepEqual(lineSummarySentences({
+test('lineCard : sans arrivées ni terminus', () => {
+  assert.deepEqual(lineCard({
     ...base, dayCount: 1, firstDate: '2026-12-15', arrivalTrips: 0, onTimeTrips: 0,
     gpsArrivalTrips: 0, medianEndDelaySec: null, directions: [],
-  }), [
-    'La ligne C13 compte 1 450 courses par jour en moyenne.',
-    'Sur la dernière journée calculée (le 15 décembre 2026), trop peu d’arrivées sont connues pour donner une ponctualité.',
-  ]);
+  }), {
+    lineId: 'C13',
+    lead: 'La ligne C13.',
+    figures: [{ value: '1 450', label: 'courses par jour', detail: 'en moyenne' }],
+    note: 'Sur la dernière journée calculée, le 15 décembre 2026 : trop peu d’arrivées connues pour donner une ponctualité.',
+  });
 });
 
 test('summaryDescription', () => {

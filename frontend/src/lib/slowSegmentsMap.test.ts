@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   bestLabelCorner,
+  densify,
   labelBox,
   lineLength,
   lineMapEnds,
@@ -67,6 +68,17 @@ test('bestLabelCorner : hors des boutons, dans la carte et à côté du tracé',
   assert.equal(bestLabelCorner({ x: 30, y: 310 }, size, canvas, below, []), 'bottom-left');
   assert.equal(bestLabelCorner({ x: 30, y: 310 }, size, canvas, above, []), 'top-left');
   assert.deepEqual(labelBox({ x: 30, y: 310 }, size, 'top-left'), { left: 30, top: 320, right: 170, bottom: 342 });
+});
+
+test('densify : un long trait droit sous l’étiquette est vu', () => {
+  assert.deepEqual(densify([{ x: 0, y: 0 }, { x: 12, y: 0 }]), [{ x: 0, y: 0 }, { x: 6, y: 0 }, { x: 12, y: 0 }]);
+  assert.deepEqual(densify([]), []);
+  // Trait vertical qui passe au-dessus à droite du bout, sans sommet sous l'étiquette.
+  const route = [{ x: 260, y: 100 }, { x: 260, y: 300 }];
+  const corner = (points: typeof route) => bestLabelCorner(
+    { x: 200, y: 200 }, { width: 140, height: 22 }, { width: 660, height: 380 }, points, []);
+  assert.equal(corner(route), 'bottom-left');
+  assert.equal(corner(densify(route)), 'bottom-right');
 });
 
 test('slowMapData : couleur de la pire moyenne, pire tronçon au-dessus, tronçon sans tracé omis', () => {

@@ -8,9 +8,10 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 
 - **Choix de la ligne** : flèche du champ centrée, menu ouvert ou fermé, et plus de vide sous le champ tant qu’aucune ligne n’est choisie ; police plus lisible (Inter), servie par le site.
 - **Accueil** : le bandeau, les trois étapes et « Comment lire ces chiffres » présentent aussi le résumé de la ligne, ses ralentissements et la carte des vitesses.
-- **Présentation de la ligne** : terminus, nombre d’arrêts, temps de trajet réel et prévu, courses par jour, puis ponctualité et suivi GPS (doc/site.md, « Référencement »).
+- **Présentation de la ligne** : une phrase d’accroche et des chiffres clés en tuiles ; ponctualité, terminus, nombre d’arrêts, temps de trajet prévu et mesuré par GPS (hors abords des terminus), courses par jour et suivi GPS (doc/site.md, « Référencement »).
+- **Détail heure par heure** : dans son propre bloc, avec une introduction qui explique les barres.
 - **Cartes** : flèches de sens de circulation et étiquettes « Départ » et « Arrivée » aussi sur la carte d’une course ; sur celles de la ligne, un point marque l’endroit exact du départ et de l’arrivée (doc/site.md, « Carte »).
-- **Où la ligne perd du temps** : encart toujours déplié ; unités écrites partout (« 3 min 50 s », km/h), temps en plus sous chaque temps ralenti, couleurs des tableaux et des cartes expliquées séparément ; dans chaque bloc, les tronçons ralentis passent avant la carte ; choix du moment (heures calmes, matin, soir) commun à toutes les cartes, légende et crédits affichés une seule fois.
+- **Où la ligne perd du temps** : encart toujours déplié ; unités écrites partout (« 3 min 50 s », km/h), temps en plus en pastille sous chaque temps ralenti, couleurs des tableaux et des cartes expliquées séparément ; dans chaque bloc, les tronçons ralentis passent avant la carte ; choix du moment (heures calmes, matin, soir) commun à toutes les cartes, légende et crédits affichés une seule fois.
 
 ## 28/12/2026
 

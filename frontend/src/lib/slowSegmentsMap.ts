@@ -133,6 +133,22 @@ export function labelBox(point: { x: number; y: number }, size: { width: number;
 }
 
 /**
+ * Tracé à l'écran avec un point tous les `step` pixels au plus : un long trait droit n'a que ses
+ * deux bouts, et une étiquette posée en son milieu passerait pour dégagée.
+ */
+export function densify(line: { x: number; y: number }[], step = 6): { x: number; y: number }[] {
+  return line.flatMap((point, index) => {
+    const next = line[index + 1];
+    if (!next) return [point];
+    const count = Math.max(1, Math.ceil(Math.hypot(next.x - point.x, next.y - point.y) / step));
+    return Array.from({ length: count }, (_, rank) => ({
+      x: point.x + ((next.x - point.x) * rank) / count,
+      y: point.y + ((next.y - point.y) * rank) / count,
+    }));
+  });
+}
+
+/**
  * Côté le plus dégagé pour l'étiquette d'un bout de ligne : dans la carte, hors des boutons et
  * de l'autre étiquette (`reserved`), puis en couvrant le moins possible du tracé.
  */

@@ -145,7 +145,7 @@ export default function TripMap({
     addEndLabels(map, {
       start: tripEnd(stops[range.first]),
       end: tripEnd(stops[range.last]),
-      route: data.lines.features.flatMap((line) => line.geometry.coordinates),
+      route: data.lines.features.map((line) => line.geometry.coordinates),
       dots: false,
     });
     // Geste du lecteur (déplacement, zoom, boutons ±) : son cadrage n'est plus modifié.

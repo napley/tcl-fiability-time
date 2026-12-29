@@ -53,18 +53,28 @@ const VIEW_LABELS: Record<SlowView, string> = {
   schedule: 'Retard sur l’horaire',
 };
 
+interface CardValue {
+  label: string;
+  text: string;
+  /** Couleur : du temps en plus (`extra`) s'il y en a un, sinon de la valeur elle-même. */
+  className: string;
+  /** Temps en plus qu'aux heures calmes, sous un temps de trajet ralenti. */
+  extra?: string;
+}
+
 interface CardRow {
   key: string;
-  name: string;
-  /** `extra` : temps en plus qu'aux heures calmes, sous un temps de trajet ralenti. */
-  values: { label: string; text: string; className: string; extra?: string }[];
+  from: string;
+  to: string;
+  values: CardValue[];
 }
 
 /** Lignes d'un bloc : temps de parcours réels, ou temps perdu sur l'horaire. */
 function slowdownRows(group: SlowdownGroup): CardRow[] {
   return group.segments.map((segment) => ({
     key: sectionKey(segment),
-    name: `${segment.from_name} → ${segment.to_name}`,
+    from: segment.from_name,
+    to: segment.to_name,
     values: [
       { label: CALM_LABEL, text: formatRunTime(segment.calm_sec), className: '' },
       ...([[MORNING_LABEL, segment.morning_sec], [EVENING_LABEL, segment.evening_sec]] as const).map(([label, seconds]) => {
@@ -84,17 +94,36 @@ function slowdownRows(group: SlowdownGroup): CardRow[] {
 function scheduleRows(group: SlowSegmentGroup): CardRow[] {
   return group.segments.map((segment) => ({
     key: sectionKey(segment),
-    name: `${segment.from_name} → ${segment.to_name}`,
+    from: segment.from_name,
+    to: segment.to_name,
     values: ([
       ['Journée', segment.mean_sec], [MORNING_LABEL, segment.morning_sec], [EVENING_LABEL, segment.evening_sec],
     ] as const).map(([label, seconds]) => ({ label, text: formatLostTime(seconds), className: driftClass(seconds) })),
   }));
 }
 
-const HEADINGS: Record<SlowView, string[]> = {
-  slowdown: [CALM_LABEL, MORNING_LABEL, EVENING_LABEL],
-  schedule: ['Journée', MORNING_LABEL, EVENING_LABEL],
+const hours = ({ from, to }: { from: number; to: number }) => `${from}\u00a0h–${to}\u00a0h`;
+const PEAK_HEADINGS = [
+  { name: 'Matin', detail: hours(MORNING_PEAK) },
+  { name: 'Soir', detail: hours(EVENING_PEAK) },
+];
+/** En-têtes sur deux lignes : le moment, puis ses heures. */
+const HEADINGS: Record<SlowView, { name: string; detail: string }[]> = {
+  slowdown: [{ name: 'Calme', detail: 'hors pointe' }, ...PEAK_HEADINGS],
+  schedule: [{ name: 'Journée', detail: 'moyenne' }, ...PEAK_HEADINGS],
 };
+
+/** Valeur d'un tronçon : la couleur ne porte que sur le temps perdu, en pastille. */
+function SegmentValue({ label, text, className, extra }: CardValue) {
+  const pill = className === 'is-slow' || className === 'is-bad' ? `slow-segments-pill ${className}` : undefined;
+  return (
+    <span className="slow-segments-value">
+      <span className="visually-hidden">{label} : </span>
+      <span className={extra ? undefined : pill}>{text}</span>
+      {extra ? <span className={pill}>{extra}</span> : null}
+    </span>
+  );
+}
 
 const LIST_TITLES: Record<SlowView, string> = {
   slowdown: 'Tronçons ralentis',
@@ -203,7 +232,7 @@ function GroupCard({ lineId, view, group, rows, moment }: GroupCardProps) {
           <div className="slow-segments-row is-head" aria-hidden="true">
             <span className="slow-segments-name">{LIST_TITLES[view]}</span>
             <div className="slow-segments-values">
-              {HEADINGS[view].map((label) => <span key={label}>{label}</span>)}
+              {HEADINGS[view].map(({ name, detail }) => <span key={name}><b>{name}</b>{detail}</span>)}
             </div>
           </div>
         ) : null}
@@ -217,16 +246,11 @@ function GroupCard({ lineId, view, group, rows, moment }: GroupCardProps) {
                 title="Voir ce tronçon sur la carte"
                 onClick={() => showOnMap(row.key)}
               >
-                {row.name}
+                <span>{row.from}</span>
+                <span><span aria-hidden="true">→ </span><span className="visually-hidden">vers </span>{row.to}</span>
               </button>
               <div className="slow-segments-values">
-                {row.values.map(({ label, text, className, extra }) => (
-                  <span key={label} className={`slow-segments-value ${className}`}>
-                    <span className="visually-hidden">{label} : </span>
-                    {text}
-                    {extra ? <small>{extra}</small> : null}
-                  </span>
-                ))}
+                {row.values.map((value) => <SegmentValue key={value.label} {...value} />)}
               </div>
             </li>
           ))}

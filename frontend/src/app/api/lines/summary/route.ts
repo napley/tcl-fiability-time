@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import { loadLineSummary } from '@/lib/lines';
-import { lineSummarySentences } from '@/lib/lineSummary';
+import { lineCard } from '@/lib/lineSummary';
 import { lineParam } from '@/lib/seo';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-// Résumé d'une ligne (mêmes phrases que la page rendue côté serveur), pour l'afficher
+// Résumé d'une ligne (même contenu que la page rendue côté serveur), pour l'afficher
 // quand on change de ligne sans recharger la page.
 export async function GET(request: Request) {
   const lineId = lineParam(new URL(request.url).searchParams.get('line') ?? undefined);
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   }
   try {
     const summary = await loadLineSummary(lineId);
-    return NextResponse.json({ lineId, sentences: summary ? lineSummarySentences(summary) : [] });
+    return NextResponse.json({ lineId, card: summary ? lineCard(summary) : null });
   } catch (error) {
     console.error('Failed to load line summary:', error);
     return NextResponse.json({ error: 'Impossible de charger le résumé de la ligne.' }, { status: 500 });

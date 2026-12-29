@@ -140,7 +140,7 @@ export default function SlowSegmentsMap({ lineId, view, group, moment, selected,
     map.addControl(new FullscreenControl({ container: frameRef.current ?? container }), 'top-right');
 
     const { start, end } = direction ?? { start: null, end: null };
-    addEndLabels(map, { start, end, route: (sections ?? []).flatMap((section) => section.coordinates), dots: true });
+    addEndLabels(map, { start, end, route: (sections ?? []).map((section) => section.coordinates), dots: true });
 
     map.on('load', () => {
       const round = { 'line-cap': 'round', 'line-join': 'round' } as const;

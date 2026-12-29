@@ -5,7 +5,9 @@ import HourlyGrid from './HourlyGrid';
 import DayPanel, { type DayPanelTarget } from './DayPanel';
 import TripsPanel, { type TripsPanelTarget } from './TripsPanel';
 import EndDatePicker from './EndDatePicker';
+import LinePresentation from './LinePresentation';
 import LineSelector from './LineSelector';
+import type { LineCard } from '@/lib/lineSummary';
 import SlowSegments from './SlowSegments';
 import {
   DAY_ON_TIME_GREEN_MIN,
@@ -136,7 +138,7 @@ function updateFiltersInUrl(
 
 // Résumé de la ligne de l'URL, rendu côté serveur (référencement, `app/page.tsx`) : affiché
 // tant que la ligne choisie est celle-là, masqué dès qu'on en change sans recharger la page.
-export type InitialLineSummary = { lineId: string; sentences: string[] };
+export type InitialLineSummary = { lineId: string; card: LineCard | null };
 
 export default function Dashboard({ initialSummary = null }: { initialSummary?: InitialLineSummary | null }) {
   const [lines, setLines] = useState<LineOption[]>([]);
@@ -174,7 +176,7 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
   // Lien vers une course, lu une fois au chargement : ouvert dès que la ligne est choisie.
   const [linkedTrip, setLinkedTrip] = useState<ReturnType<typeof getLinkedTrip>>(null);
   // Résumé de la ligne : rendu par le serveur pour la ligne de l'URL, rechargé par
-  // /api/lines/summary quand on change de ligne (phrases vides : pas assez de données).
+  // /api/lines/summary quand on change de ligne (`card` null : pas de données).
   const [lineSummary, setLineSummary] = useState<InitialLineSummary | null>(initialSummary);
 
   useEffect(() => {
@@ -469,18 +471,18 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
         <p className="status-message">Aucune ligne disponible. Importez d’abord des statistiques dans PostgreSQL.</p>
       ) : null}
 
-      {lineSummary && lineSummary.sentences.length > 0
-        && (!filtersInitialized || selectedLine === lineSummary.lineId) && (
-        <div className="line-summary">
-          <h2>Ligne {lineSummary.lineId}</h2>
-          {lineSummary.sentences.map((sentence) => <p key={sentence}>{sentence}</p>)}
-        </div>
-      )}
+      {lineSummary?.card && (!filtersInitialized || selectedLine === lineSummary.lineId)
+        ? <LinePresentation card={lineSummary.card} /> : null}
       {filtersInitialized && selectedLine ? <SlowSegments key={selectedLine} lineId={selectedLine} /> : null}
       {/* Sans ligne, ni filtres, ni légende, ni grille : il n'y a encore rien à filtrer. */}
       {shownLine ? (
-        <>
-        <h2 className="detail-title">Détail heure par heure</h2>
+        <section className="hourly-detail" aria-labelledby="hourly-detail-title">
+        <h2 id="hourly-detail-title">Détail heure par heure</h2>
+        <p className="hourly-detail-intro">
+          Comment la ligne a-t-elle roulé, jour après jour ? Chaque barre est une heure de la journée : plus
+          elle est large, plus il y a de courses, et sa couleur dit si elles sont arrivées à l’heure.
+          Choisissez une barre pour voir ses courses, ou un jour pour la journée entière.
+        </p>
         <div className={`toolbar${moreFiltersOpen ? ' is-more-open' : ''}`}>
           <button
             className="reset-filters-button"
@@ -754,7 +756,7 @@ export default function Dashboard({ initialSummary = null }: { initialSummary?: 
           compareLoading={loadingCompare}
           removedDays={removedDays}
         />
-        </>
+        </section>
       ) : null}
       {tripsPanel ? (
         <TripsPanel

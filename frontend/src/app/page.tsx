@@ -6,7 +6,7 @@ import StatusInfo from '@/components/StatusInfo';
 import { DAY_ON_TIME_GREEN_MIN, DAY_ON_TIME_ORANGE_MIN, ON_TIME_MAX_SEC, PARTIAL_ARRIVAL_COVERAGE } from '@/lib/delays';
 import type { Metadata } from 'next';
 import { lineExists, loadLineSummary } from '@/lib/lines';
-import { lineSummarySentences, SUMMARY_DAYS, summaryDescription, type LineSummaryData } from '@/lib/lineSummary';
+import { lineCard, SUMMARY_DAYS, summaryDescription, type LineSummaryData } from '@/lib/lineSummary';
 import { SITE_DESCRIPTION, SITE_NAME, lineDescription, lineParam, linePath, lineTitle, siteUrl } from '@/lib/seo';
 
 type PageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -145,7 +145,7 @@ export default async function HomePage({ searchParams }: PageProps) {
         </details>
       </header>
       <Dashboard
-        initialSummary={summary ? { lineId: summary.lineId, sentences: lineSummarySentences(summary) } : null}
+        initialSummary={summary ? { lineId: summary.lineId, card: lineCard(summary) } : null}
       />
       <StatusInfo />
       <ProjectInfo />
