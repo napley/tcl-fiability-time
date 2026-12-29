@@ -13,9 +13,9 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import MapCredits from './MapCredits';
 import { formatCompactDelta } from '@/lib/journeys';
-import { FIT_OPTIONS, FRENCH_LOCALE, MAP_STYLE_URL, NO_WEBGL, sizeByZoom, webglAvailable } from '@/lib/mapBase';
+import { addDirectionArrows, addEndLabels, FIT_OPTIONS, FRENCH_LOCALE, MAP_STYLE_URL, NO_WEBGL, sizeByZoom, webglAvailable } from '@/lib/mapBase';
 import type { DriftClass } from '@/lib/tripStops';
-import { DETOUR_COLOR, tripMapData } from '@/lib/tripShape';
+import { DETOUR_COLOR, DRIFT_COLORS, tripMapData } from '@/lib/tripShape';
 import type { TripDetour, TripShapeResponse, TripStop } from '@/types';
 
 // Rayon de sélection d'un arrêt autour du clic ou du toucher, en pixels.
@@ -26,6 +26,13 @@ const STOP_ZOOM = 13.5;
 /** Valeur selon l'importance de l'arrêt (`TripMapStopRank`). */
 function byRank(terminus: number, late: number, minor: number): ExpressionSpecification {
   return ['match', ['get', 'rank'], 'terminus', terminus, 'late', late, minor];
+}
+
+/** Bout desservi de la course, pour son étiquette ; null sans coordonnées. */
+function tripEnd(stop: TripStop | undefined) {
+  return !stop || stop.stop_lat === null || stop.stop_lon === null
+    ? null
+    : { name: stop.stop_name, coordinates: [stop.stop_lon, stop.stop_lat] as [number, number] };
 }
 
 setWorkerUrl(`/api/map-worker?v=${getVersion()}`);
@@ -134,6 +141,13 @@ export default function TripMap({
     map.keyboard.disableRotation();
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new FullscreenControl({ container: frameRef.current ?? container }), 'top-right');
+    // Trajet modifié : bouts de la partie desservie. Les pastilles d'arrêt marquent déjà l'endroit.
+    addEndLabels(map, {
+      start: tripEnd(stops[range.first]),
+      end: tripEnd(stops[range.last]),
+      route: data.lines.features.flatMap((line) => line.geometry.coordinates),
+      dots: false,
+    });
     // Geste du lecteur (déplacement, zoom, boutons ±) : son cadrage n'est plus modifié.
     map.on('movestart', (event) => {
       if (event.originalEvent) wholeTripRef.current = false;
@@ -219,6 +233,9 @@ export default function TripMap({
           'circle-stroke-color': '#ffffff',
         },
       });
+      // Sens de circulation, sous les arrêts ; pas sur les tronçons non desservis ou non suivis.
+      addDirectionArrows(map, 'trip-lines', { filter: ['!=', ['get', 'color'], DRIFT_COLORS['is-unserved']] });
+      addDirectionArrows(map, 'trip-detours');
       const known: ExpressionSpecification = ['==', ['get', 'state'], 'known'];
       map.addLayer({
         id: 'trip-stops',
@@ -303,6 +320,7 @@ export default function TripMap({
           </p>
         ) : null}
       </div>
+      <p className="trip-map-note"><b aria-hidden="true">➤</b> Sens de circulation</p>
       {data.approximate ? (
         <p className="trip-map-note">
           {shape?.route === 'wfs' || data.gpsRouted

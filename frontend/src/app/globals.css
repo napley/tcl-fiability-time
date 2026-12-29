@@ -133,8 +133,14 @@ h1 {
   outline-offset: 2px;
 }
 
+.page-help h2 {
+  margin: 12px 0 0;
+  color: #334155;
+  font-size: 0.85rem;
+}
+
 .page-help ul {
-  margin: 8px 0 0;
+  margin: 4px 0 0;
   padding-left: 18px;
   line-height: 1.45;
 }
@@ -519,6 +525,7 @@ h1 {
 /* Choix de la ligne : grand champ en tête de page, tout le reste en dépend. */
 .line-selector {
   position: relative;
+  font-family: 'Inter Variable', Arial, Helvetica, sans-serif;
   max-width: 560px;
   margin-bottom: 18px;
 }
@@ -540,8 +547,8 @@ h1 {
   background: #fff;
   color: #172033;
   font: inherit;
-  font-size: 1.2rem;
-  font-weight: 700;
+  font-size: 1.125rem;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
@@ -709,8 +716,8 @@ h1 {
   gap: 12px;
   padding: 10px 9px;
   color: #334155;
-  font-size: 0.84rem;
-  font-weight: 700;
+  font-size: 0.875rem;
+  font-weight: 600;
   list-style: none;
   cursor: pointer;
 }
@@ -756,6 +763,8 @@ h1 {
   border-radius: 7px;
   background: transparent;
   color: #334155;
+  font-size: 0.9375rem;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
 }
@@ -3725,7 +3734,7 @@ h1 {
   cursor: pointer;
 }
 
-/* « Où la ligne perd du temps » (SlowSegments), sous le résumé de la ligne : une phrase, un bloc par terminus une fois déplié. */
+/* « Où la ligne perd du temps » (SlowSegments), sous le résumé de la ligne : une phrase, un bloc par terminus. */
 .slow-segments {
   margin: 0 0 18px;
   padding: 8px 16px;
@@ -3741,17 +3750,15 @@ h1 {
   margin-top: -8px;
 }
 
-.slow-segments summary {
-  cursor: pointer;
+.slow-segments h2 {
+  margin: 4px 0 2px;
+  color: #172033;
+  font-size: 1.05rem;
 }
 
-.slow-segments summary:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 2px;
-}
-
-.slow-segments[open] summary {
-  margin-bottom: 8px;
+.slow-segments .slow-segments-headline {
+  margin-bottom: 10px;
+  font-size: 0.95rem;
 }
 
 .slow-segments strong {
@@ -3776,11 +3783,16 @@ h1 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
   gap: 12px;
-  align-items: start;
   margin: 10px 0;
 }
 
+/* Titre, tronçons, carte : trois rangées partagées, pour que les cartes voisines s'alignent. */
 .slow-segments-group {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  min-width: 0;
   max-width: 720px;
   padding: 4px 14px;
   border: 1px solid #e2e8f0;
@@ -3814,9 +3826,9 @@ li.slow-segments-row {
 }
 
 .slow-segments-group h3 {
-  margin: 8px 0;
+  margin: 8px 0 4px;
   color: #172033;
-  font-size: 0.9rem;
+  font-size: 1.05rem;
 }
 
 .slow-segments-values {
@@ -3838,6 +3850,11 @@ li.slow-segments-row {
   color: #64748b;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.slow-segments-value small {
+  display: block;
+  font-size: 0.72rem;
 }
 
 .slow-segments-value.is-slow {
@@ -3879,7 +3896,12 @@ button.slow-segments-name:focus-visible {
 }
 
 .slow-segments-map {
-  margin-bottom: 10px;
+  margin: 8px 0 10px;
+}
+
+/* Place de la carte gardée avant son chargement. */
+.slow-segments-map-place {
+  min-height: 398px;
 }
 
 .slow-segments-map .trip-map-canvas {
@@ -3892,14 +3914,41 @@ button.slow-segments-name:focus-visible {
   max-width: calc(100% - 20px);
 }
 
+/* Réglage et légende communs à toutes les cartes, au-dessus des blocs. */
+.slow-segments-settings {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.slow-segments-moment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: #172033;
+  font-weight: 600;
+}
+
+.slow-segments .slow-segments-moment .trip-view-tabs {
+  max-width: 100%;
+  margin: 0;
+}
+
 .slow-segments-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 14px;
+  color: #475569;
+  font-size: 0.8rem;
 }
 
 .slow-segments .slow-segments-map .trip-map-note {
   margin: 0;
+}
+
+.slow-segments > .trip-map-credits {
+  margin-top: 4px;
 }
 
 .slow-segments-legend i {
@@ -3914,26 +3963,29 @@ button.slow-segments-name:focus-visible {
 .slow-segments-legend .is-route { height: 3px; background: #475569; }
 .slow-segments-legend .is-slow { background: #f97316; }
 .slow-segments-legend .is-bad { background: #ef4444; }
+.slow-segments-legend .is-cell { height: 13px; border: 1px solid; }
+.slow-segments-legend .is-cell.is-slow { border-color: #fdba74; background: #ffedd5; }
+.slow-segments-legend .is-cell.is-bad { border-color: #fca5a5; background: #fee2e2; }
 .slow-segments-legend .is-outlined { height: 7px; border: 2px solid #0f172a; }
 
 @media (max-width: 640px) {
+  .slow-segments-map-place {
+    min-height: 338px;
+  }
+
   .slow-segments-map .trip-map-canvas {
     height: 320px;
   }
 }
 
 @media (pointer: coarse) {
-  .slow-segments summary {
-    padding: 11px 0;
-  }
-
   button.slow-segments-name {
     min-height: 40px;
   }
 }
 
-/* Bouts de la ligne sur la carte d'un terminus : départ en clair, arrivée en foncé. */
-.slow-segments-end {
+/* Bouts du trajet sur les cartes : départ en clair, arrivée en foncé. */
+.map-end-label {
   max-width: 260px;
   padding: 2px 7px;
   border: 1px solid #0f172a;
@@ -3946,7 +3998,21 @@ button.slow-segments-name:focus-visible {
   pointer-events: none;
 }
 
-.slow-segments-end.is-arrival {
+.map-end-label.is-arrival {
   background: #0f172a;
   color: #fff;
+}
+
+.map-end-dot {
+  width: 13px;
+  height: 13px;
+  border: 3px solid #0f172a;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1.5px #fff;
+  pointer-events: none;
+}
+
+.map-end-dot.is-arrival {
+  background: #0f172a;
 }

@@ -1,5 +1,7 @@
 /** Réglages communs aux cartes du site (`TripMap`, `SlowSegmentsMap`) ; navigateur seulement. */
-import type { ExpressionSpecification } from 'maplibre-gl';
+import { Marker, type ExpressionSpecification, type FilterSpecification, type Map as MapLibreMap } from 'maplibre-gl';
+import { bestLabelCorner, LABEL_GAP_PX, labelBox, type ScreenBox } from '@/lib/slowSegmentsMap';
+import type { LineMapEnd } from '@/types';
 
 // Fond de carte (doc/archives/plan-v4.md, § 4) : plan OpenFreeMap, gratuit et sans clé. Attributions
 // (OpenFreeMap, OpenMapTiles, OpenStreetMap, tracés SYTRAL) en légende sous la carte plutôt
@@ -45,7 +47,7 @@ export const FRENCH_LOCALE = {
 const ARROW_PX = 32;
 
 /** Flèche de sens de circulation, pointe à droite (sens de la ligne) : noire, bordée de blanc. */
-export function directionArrow(): ImageData {
+function directionArrow(): ImageData {
   const canvas = document.createElement('canvas');
   canvas.width = ARROW_PX;
   canvas.height = ARROW_PX;
@@ -63,4 +65,76 @@ export function directionArrow(): ImageData {
   context.fillStyle = '#0f172a';
   context.fill();
   return context.getImageData(0, 0, ARROW_PX, ARROW_PX);
+}
+
+/**
+ * Une flèche au milieu de chaque trait de `source`, dans le sens de circulation ; dézoomée, la
+ * carte n'en garde que ce qui tient sans se chevaucher. Une source par appel.
+ */
+export function addDirectionArrows(
+  map: MapLibreMap,
+  source: string,
+  { filter, beforeId }: { filter?: FilterSpecification; beforeId?: string } = {},
+) {
+  if (!map.hasImage('direction-arrow')) map.addImage('direction-arrow', directionArrow(), { pixelRatio: 2 });
+  map.addLayer({
+    id: `${source}-arrows`,
+    type: 'symbol',
+    source,
+    ...(filter ? { filter } : {}),
+    layout: {
+      'symbol-placement': 'line-center',
+      'icon-image': 'direction-arrow',
+      'icon-rotation-alignment': 'map',
+      'icon-padding': 12,
+    },
+  }, beforeId);
+}
+
+/** Boutons posés sur la carte : cadrage à gauche, zoom et plein écran à droite. */
+function buttonBoxes(width: number): ScreenBox[] {
+  return [{ left: 0, top: 0, right: 115, bottom: 48 }, { left: width - 52, top: 0, right: width, bottom: 125 }];
+}
+
+interface EndLabels {
+  start: LineMapEnd | null;
+  end: LineMapEnd | null;
+  /** Points du tracé, que les étiquettes évitent de couvrir. */
+  route: [number, number][];
+  /** Point posé sur chaque bout ; inutile si la carte y a déjà une pastille d'arrêt. */
+  dots: boolean;
+}
+
+/**
+ * Étiquettes « Départ » (claire) et « Arrivée » (foncée), chacune du côté le plus dégagé pour le
+ * cadrage de départ, avec un point sur l'endroit exact : l'étiquette seule, au-dessus du trait,
+ * laisserait croire que la ligne part de son autre bout.
+ */
+export function addEndLabels(map: MapLibreMap, { start, end, route, dots }: EndLabels) {
+  const { clientWidth: width, clientHeight: height } = map.getContainer();
+  const onScreen = route.map((point) => map.project(point));
+  const reserved = buttonBoxes(width);
+  for (const [kind, place] of [['Départ', start], ['Arrivée', end]] as const) {
+    if (!place) continue;
+    const { name, coordinates } = place;
+    const arrival = kind === 'Arrivée' ? ' is-arrival' : '';
+    if (dots) {
+      const dot = document.createElement('div');
+      dot.className = `map-end-dot${arrival}`;
+      new Marker({ element: dot }).setLngLat(coordinates).addTo(map);
+    }
+    const element = document.createElement('div');
+    element.className = `map-end-label${arrival}`;
+    element.textContent = `${kind} : ${name}`;
+    const marker = new Marker({ element }).setLngLat(coordinates).addTo(map);
+    // Mesurée une fois dans la page, puis reposée du bon côté.
+    const size = { width: element.offsetWidth, height: element.offsetHeight };
+    marker.remove();
+    const point = map.project(coordinates);
+    const corner = bestLabelCorner(point, size, { width, height }, onScreen, reserved);
+    reserved.push(labelBox(point, size, corner));
+    new Marker({ element, anchor: corner, offset: [0, corner.startsWith('bottom') ? -LABEL_GAP_PX : LABEL_GAP_PX] })
+      .setLngLat(coordinates)
+      .addTo(map);
+  }
 }

@@ -5,31 +5,24 @@ import {
   FullscreenControl,
   getVersion,
   Map as MapLibreMap,
-  Marker,
   NavigationControl,
   setWorkerUrl,
   type ExpressionSpecification,
   type LineLayerSpecification,
 } from 'maplibre-gl';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import MapCredits from './MapCredits';
-import { directionArrow, FIT_OPTIONS, FRENCH_LOCALE, MAP_STYLE_URL, NO_WEBGL, sizeByZoom, webglAvailable } from '@/lib/mapBase';
-import { CALM_HOURS, EVENING_PEAK, formatLostTime, formatRunTime, MORNING_PEAK, worstMean } from '@/lib/slowSegments';
+import { addDirectionArrows, addEndLabels, FIT_OPTIONS, FRENCH_LOCALE, MAP_STYLE_URL, NO_WEBGL, sizeByZoom, webglAvailable } from '@/lib/mapBase';
+import { formatLostTime, formatRunTime, worstMean } from '@/lib/slowSegments';
 import {
-  bestLabelCorner,
-  labelBox,
-  NO_SPEED_COLOR,
   sectionBounds,
   sectionKey,
   sectionSpeed,
   slowMapData,
-  SPEED_CLASSES,
   speedMapData,
-  type ScreenBox,
   type SpeedMoment,
 } from '@/lib/slowSegmentsMap';
 import type { SlowView } from './SlowSegments';
-import type { LineMapDirection, LineMapEnd, LineMapResponse, LineMapSection, SlowdownGroup, SlowSegment, SlowSegmentGroup } from '@/types';
+import type { LineMapDirection, LineMapResponse, LineMapSection, SlowdownGroup, SlowSegment, SlowSegmentGroup } from '@/types';
 
 setWorkerUrl(`/api/map-worker?v=${getVersion()}`);
 
@@ -37,39 +30,6 @@ const PICK_RADIUS_PX = 12;
 // Place des étiquettes de départ et d'arrivée, et des boutons de zoom à droite.
 const LINE_PADDING = { top: 56, bottom: 44, left: 28, right: 62 };
 const ROUTE_COLOR = '#475569';
-
-const MOMENTS: { value: SpeedMoment; label: string; title: string }[] = [
-  { value: 'calm', label: 'Calme', title: `Avant ${CALM_HOURS.before} h et après ${CALM_HOURS.from} h` },
-  { value: 'morning', label: `${MORNING_PEAK.from} h–${MORNING_PEAK.to} h`, title: 'Pointe du matin' },
-  { value: 'evening', label: `${EVENING_PEAK.from} h–${EVENING_PEAK.to} h`, title: 'Pointe du soir' },
-];
-
-/** Boutons posés sur la carte : « Ligne entière » à gauche, zoom et plein écran à droite. */
-function buttonBoxes(width: number): ScreenBox[] {
-  return [{ left: 0, top: 0, right: 115, bottom: 48 }, { left: width - 52, top: 0, right: width, bottom: 125 }];
-}
-
-/** Étiquettes de départ et d'arrivée, chacune du côté le plus dégagé pour la ligne entière. */
-function addEndLabels(map: MapLibreMap, start: LineMapEnd, end: LineMapEnd, sections: LineMapSection[]) {
-  const { clientWidth: width, clientHeight: height } = map.getContainer();
-  const route = sections.flatMap((section) => section.coordinates.map((point) => map.project(point)));
-  const reserved = buttonBoxes(width);
-  for (const [kind, { name, coordinates }] of [['Départ', start], ['Arrivée', end]] as const) {
-    const element = document.createElement('div');
-    element.className = `slow-segments-end${kind === 'Arrivée' ? ' is-arrival' : ''}`;
-    element.textContent = `${kind} : ${name}`;
-    const marker = new Marker({ element }).setLngLat(coordinates).addTo(map);
-    // Mesurée une fois dans la page, puis reposée du bon côté.
-    const size = { width: element.offsetWidth, height: element.offsetHeight };
-    marker.remove();
-    const point = map.project(coordinates);
-    const corner = bestLabelCorner(point, size, { width, height }, route, reserved);
-    reserved.push(labelBox(point, size, corner));
-    new Marker({ element, anchor: corner, offset: [0, corner.startsWith('bottom') ? -7 : 7] })
-      .setLngLat(coordinates)
-      .addTo(map);
-  }
-}
 
 /** Tronçon choisi sur la carte des vitesses : « A → B : 4 km/h (7 min 30) ». */
 function speedCaption(section: LineMapSection | undefined, moment: SpeedMoment): string | null {
@@ -93,6 +53,8 @@ interface SlowSegmentsMapProps {
   /** `slowdown` : vitesse réelle de toute la ligne ; `schedule` : tronçons en retard sur l'horaire. */
   view: SlowView;
   group: SlowSegmentGroup | SlowdownGroup;
+  /** Moment dont la vitesse est affichée, commun à toutes les cartes (`slowdown`). */
+  moment: SpeedMoment;
   /** Tronçon choisi dans la liste ou sur la carte (`sectionKey`). */
   selected: string | null;
   onSelect: (key: string | null) => void;
@@ -101,16 +63,15 @@ interface SlowSegmentsMapProps {
 /**
  * Carte de la ligne vers un terminus, sur le tracé officiel de ce sens : chaque tronçon coloré par
  * sa vitesse réelle, ceux de la liste cerclés de noir ; ou tracé gris et tronçons en retard en
- * couleur. Chargée à l'ouverture de l'encart : ni MapLibre ni le fond de carte ne sont demandés avant.
+ * couleur. Chargée quand son bloc approche de l'écran (SlowSegments).
  */
-export default function SlowSegmentsMap({ lineId, view, group, selected, onSelect }: SlowSegmentsMapProps) {
+export default function SlowSegmentsMap({ lineId, view, group, moment, selected, onSelect }: SlowSegmentsMapProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [failure, setFailure] = useState(() => (webglAvailable() ? '' : NO_WEBGL));
   const [direction, setDirection] = useState<Omit<LineMapDirection, 'direction_id'> | null>(null);
   const sections = direction?.sections ?? null;
-  const [moment, setMoment] = useState<SpeedMoment>('evening');
   const momentRef = useRef(moment);
   const onSelectRef = useRef(onSelect);
   const selectedRef = useRef(selected);
@@ -179,7 +140,7 @@ export default function SlowSegmentsMap({ lineId, view, group, selected, onSelec
     map.addControl(new FullscreenControl({ container: frameRef.current ?? container }), 'top-right');
 
     const { start, end } = direction ?? { start: null, end: null };
-    if (start && end) addEndLabels(map, start, end, sections ?? []);
+    addEndLabels(map, { start, end, route: (sections ?? []).flatMap((section) => section.coordinates), dots: true });
 
     map.on('load', () => {
       const round = { 'line-cap': 'round', 'line-join': 'round' } as const;
@@ -234,18 +195,7 @@ export default function SlowSegmentsMap({ lineId, view, group, selected, onSelec
           },
         });
       }
-      // Une flèche au milieu de chaque tronçon, dans le sens de circulation ; dézoomée, la carte
-      // n'en garde que ce qui tient sans se chevaucher.
-      map.addImage('direction-arrow', directionArrow(), { pixelRatio: 2 });
-      map.addLayer({
-        id: 'line-arrows', type: 'symbol', source: 'line-route',
-        layout: {
-          'symbol-placement': 'line-center',
-          'icon-image': 'direction-arrow',
-          'icon-rotation-alignment': 'map',
-          'icon-padding': 12,
-        },
-      });
+      addDirectionArrows(map, 'line-route');
       if (selectedRef.current) frame(map, selectedRef.current, 0);
     });
 
@@ -297,22 +247,6 @@ export default function SlowSegmentsMap({ lineId, view, group, selected, onSelec
     : lostTimeCaption((group as SlowSegmentGroup).segments.find((item) => sectionKey(item) === selected));
   return (
     <div className="trip-map slow-segments-map">
-      {view === 'slowdown' ? (
-        <div className="trip-view-tabs" role="group" aria-label="Moment de la journée">
-          {MOMENTS.map(({ value, label, title }) => (
-            <button
-              key={value}
-              type="button"
-              title={title}
-              className={`trip-view-tab${value === moment ? ' is-active' : ''}`}
-              aria-pressed={value === moment}
-              onClick={() => setMoment(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      ) : null}
       <div ref={frameRef} className="trip-map-frame">
         <div
           ref={containerRef}
@@ -332,28 +266,7 @@ export default function SlowSegmentsMap({ lineId, view, group, selected, onSelec
         </button>
         {caption ? <p className="trip-map-selected">{caption}</p> : null}
       </div>
-      <p className="trip-map-note slow-segments-legend">
-        {view === 'slowdown' ? (
-          <>
-            {SPEED_CLASSES.map(({ color, label }) => (
-              <span key={label}><i style={{ backgroundColor: color }} />{label}</span>
-            ))}
-            <span><i style={{ backgroundColor: NO_SPEED_COLOR }} />Trop peu de passages</span>
-            <span><i className="is-outlined" />Ralentissement de la liste</span>
-            <span>Vitesse réelle, temps à l’arrêt compris.</span>
-          </>
-        ) : (
-          <>
-            <span><i className="is-route" />Tracé officiel</span>
-            <span><i className="is-slow" />1 à 3 min perdues</span>
-            <span><i className="is-bad" />Plus de 3 min</span>
-            <span>Couleur du pire moment (journée, matin ou soir).</span>
-          </>
-        )}
-        <span><b aria-hidden="true">➤</b> Sens de circulation</span>
-        {data.approximate ? <span>Pointillés : tracé approximatif.</span> : null}
-      </p>
-      <MapCredits />
+      {data.approximate ? <p className="trip-map-note">Pointillés : tracé approximatif.</p> : null}
     </div>
   );
 }

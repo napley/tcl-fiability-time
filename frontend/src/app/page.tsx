@@ -6,7 +6,7 @@ import StatusInfo from '@/components/StatusInfo';
 import { DAY_ON_TIME_GREEN_MIN, DAY_ON_TIME_ORANGE_MIN, ON_TIME_MAX_SEC, PARTIAL_ARRIVAL_COVERAGE } from '@/lib/delays';
 import type { Metadata } from 'next';
 import { lineExists, loadLineSummary } from '@/lib/lines';
-import { lineSummarySentences, summaryDescription, type LineSummaryData } from '@/lib/lineSummary';
+import { lineSummarySentences, SUMMARY_DAYS, summaryDescription, type LineSummaryData } from '@/lib/lineSummary';
 import { SITE_DESCRIPTION, SITE_NAME, lineDescription, lineParam, linePath, lineTitle, siteUrl } from '@/lib/seo';
 
 type PageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -68,18 +68,39 @@ export default async function HomePage({ searchParams }: PageProps) {
           <div>
             <PageHeading initialLine={lineId} />
             <p className="page-intro">
-              La ponctualité des <strong>transports en commun lyonnais (TCL)</strong>, bus et trams, heure
-              par heure, d’après les annonces temps réel et la position GPS des véhicules.
+              Ponctualité, ralentissements et vitesse réelle des{' '}
+              <strong>transports en commun lyonnais (TCL)</strong>, bus et trams, ligne par ligne, d’après
+              les annonces temps réel et la position GPS des véhicules.
             </p>
           </div>
         </div>
         <ol className="page-steps">
           <li>Choisissez une ligne</li>
-          <li>Visualisez sa fiabilité horaire</li>
-          <li>Cliquez sur le jour ou la barre horaire pour plus de détail</li>
+          <li>Voyez sa ponctualité et les tronçons où elle perd du temps</li>
+          <li>Explorez heure par heure : un clic sur un jour ou une barre ouvre ses courses</li>
         </ol>
         <details className="page-help">
           <summary>Comment lire ces chiffres</summary>
+          <h2>La ligne en général</h2>
+          <ul>
+            <li>
+              La <strong>présentation</strong> porte sur les {SUMMARY_DAYS} dernières journées calculées : arrêts et
+              temps du trajet le plus courant vers chaque terminus, ponctualité tous terminus confondus ; une arrivée est à l’heure à ±{ON_TIME_MAX_SEC / 60} min de l’horaire prévu.
+            </li>
+            <li>
+              <strong>Où la ligne perd du temps</strong> : du lundi au vendredi sur quatre semaines,
+              d’après les seules courses mesurées par GPS. Les <strong>ralentissements</strong> comparent
+              le temps réel entre deux arrêts, matin et soir, à celui des heures calmes ;
+              le <strong>retard sur l’horaire</strong> le compare au temps prévu, qui compte déjà une
+              partie des ralentissements.
+            </li>
+            <li>
+              La <strong>vitesse</strong> de la carte compte le temps passé aux arrêts : elle est plus basse
+              que celle du véhicule quand il roule.
+            </li>
+            <li>La présentation et cet encart ne changent pas avec les filtres de terminus et de période.</li>
+          </ul>
+          <h2>Heure par heure</h2>
           <ul>
             <li>
               Les écarts comparent à l’horaire prévu le passage <strong>mesuré</strong> par la position
@@ -103,6 +124,9 @@ export default async function HomePage({ searchParams }: PageProps) {
               sont à ±{ON_TIME_MAX_SEC / 60} min, orange à partir de {percent(DAY_ON_TIME_ORANGE_MIN)},
               rouge en dessous.
             </li>
+          </ul>
+          <h2>Repères et cas particuliers</h2>
+          <ul>
             <li>
               ⏸️ <strong>coupure de collecte</strong> : des relevés manquent, les statistiques peuvent
               être incomplètes. ⚠️ <strong>perturbation</strong> publiée par TCL sur la période ;

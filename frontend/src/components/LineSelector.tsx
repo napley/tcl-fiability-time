@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { getLineGroupId, LINE_GROUPS, type LineGroupId } from '@/lib/lineGroups';
 import type { LineOption } from '@/types';
 
 interface LineSelectorProps {
@@ -17,47 +18,6 @@ interface LineSelectorProps {
 // lourd, bus, puis lignes spéciales), en dernier celles dont on sait que le flux n'en publie
 // aucune (relevé du 27 et du 28/11/2026) : métro, funiculaire et Pleine Lune n'y ont que
 // l'horaire théorique (`type` = `T`) ; navette fluviale et scolaires n'y figurent pas.
-const LINE_GROUPS = [
-  { id: 'tramway', label: 'Tramway' },
-  { id: 'rhonexpress', label: 'Rhônexpress' },
-  { id: 'c-lines', label: 'Lignes C (Chrono)' },
-  { id: 'tb-lines', label: 'Trolleybus TB' },
-  { id: 'bus', label: 'Bus' },
-  { id: 'shuttles', label: 'Navettes' },
-  { id: 'replacement-bus', label: 'Bus relais' },
-  { id: 'coaches', label: 'Cars (codes d’exploitation)' },
-  { id: 'other', label: 'Autres lignes' },
-  { id: 'metro', label: 'Métro', noRealtime: true },
-  { id: 'funicular', label: 'Funiculaire', noRealtime: true },
-  { id: 'full-moon', label: 'Pleine Lune (nuit)', noRealtime: true },
-  { id: 'river-shuttle', label: 'Navette fluviale', noRealtime: true },
-  { id: 'school', label: 'Lignes scolaires', noRealtime: true },
-] as const satisfies readonly { id: string; label: string; noRealtime?: boolean }[];
-
-type LineGroupId = (typeof LINE_GROUPS)[number]['id'];
-
-/** Famille d'une ligne d'après son code (codes relevés dans le GTFS TCL de décembre 2026). */
-function getLineGroupId(lineId: string): LineGroupId {
-  const normalizedLineId = lineId.trim().toUpperCase();
-
-  if (/^[A-D]$/.test(normalizedLineId)) return 'metro';
-  if (/^F\d+$/.test(normalizedLineId)) return 'funicular';
-  if (/^T[1-9]$/.test(normalizedLineId) || normalizedLineId === 'TS') return 'tramway';
-  if (normalizedLineId === 'RX') return 'rhonexpress';
-  if (/^C\d+(EX)?$/.test(normalizedLineId)) return 'c-lines';
-  if (/^TB\d+$/.test(normalizedLineId)) return 'tb-lines';
-  if (/^PL\d+$/.test(normalizedLineId)) return 'full-moon';
-  if (/^NAVI\d+$/.test(normalizedLineId)) return 'river-shuttle';
-  if (/^N\d+$/.test(normalizedLineId)) return 'shuttles';
-  if (/^BR/.test(normalizedLineId)) return 'replacement-bus';
-  if (/^JD\d+$/.test(normalizedLineId)) return 'school';
-  if (/^\d{4,}$/.test(normalizedLineId)) return 'coaches';
-  // 2, 52EX, 104A, 106., T36, A32…
-  if (/^(\d{1,3}|[AT]\d{2,3})[A-Z.]*$/.test(normalizedLineId)) return 'bus';
-
-  return 'other';
-}
-
 /** Ligne à prendre pour la recherche : celle qui a exactement ce nom, sinon la seule trouvée. */
 function lineToSelect(found: LineOption[], search: string): string | null {
   const wanted = search.trim().toUpperCase();

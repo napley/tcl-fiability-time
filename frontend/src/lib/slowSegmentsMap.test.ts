@@ -66,7 +66,7 @@ test('bestLabelCorner : hors des boutons, dans la carte et à côté du tracé',
   const above = [{ x: 60, y: 290 }, { x: 90, y: 285 }];
   assert.equal(bestLabelCorner({ x: 30, y: 310 }, size, canvas, below, []), 'bottom-left');
   assert.equal(bestLabelCorner({ x: 30, y: 310 }, size, canvas, above, []), 'top-left');
-  assert.deepEqual(labelBox({ x: 30, y: 310 }, size, 'top-left'), { left: 30, top: 317, right: 170, bottom: 339 });
+  assert.deepEqual(labelBox({ x: 30, y: 310 }, size, 'top-left'), { left: 30, top: 320, right: 170, bottom: 342 });
 });
 
 test('slowMapData : couleur de la pire moyenne, pire tronçon au-dessus, tronçon sans tracé omis', () => {

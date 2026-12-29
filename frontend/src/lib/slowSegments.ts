@@ -27,7 +27,7 @@ export const CALM_MIN_TRIPS = 20;
 export const SLOWDOWN_MIN_SEC = 45;
 export const SLOWDOWN_MIN_SHARE = 0.3;
 /** Au-delà de 3 minutes de plus : ralentissement fort (rouge), comme un point noir. */
-const SLOWDOWN_BAD_SEC = 180;
+export const SLOWDOWN_BAD_SEC = 180;
 /** Part d'horaires ronds à la minute à partir de laquelle la ligne est dite arrondie. */
 const ROUNDED_MIN_SHARE = 0.9;
 
@@ -232,12 +232,18 @@ export function formatRunTime(seconds: number | null): string {
   const rounded = Math.round(seconds / 10) * 10;
   if (rounded < 60) return `${rounded} s`;
   const rest = rounded % 60;
-  return `${Math.floor(rounded / 60)} min${rest ? ` ${rest}` : ''}`;
+  return `${Math.floor(rounded / 60)} min${rest ? ` ${rest} s` : ''}`;
+}
+
+/** Temps en plus qu'aux heures calmes, entre les deux temps tels qu'ils sont affichés : « +1 min 10 s ». */
+export function formatExtraTime(calmSec: number, seconds: number): string {
+  const rounded = (value: number) => Math.round(value / 10) * 10;
+  return `+${formatRunTime(rounded(seconds) - rounded(calmSec))}`;
 }
 
 /**
- * Pire ralentissement de la ligne : « La Villette → Rouget de Lisle, 7 min 30 de 16 h à 19 h au
- * lieu de 2 min 20 ». Null sans ralentissement.
+ * Pire ralentissement de la ligne : « La Villette → Rouget de Lisle, 7 min 30 s de 16 h à 19 h
+ * au lieu de 2 min 20 s ». Null sans ralentissement.
  */
 export function slowdownsHeadline(groups: SlowdownGroup[]): string | null {
   const segments = groups.flatMap((group) => group.segments);
@@ -250,7 +256,7 @@ export function slowdownsHeadline(groups: SlowdownGroup[]): string | null {
 }
 
 /**
- * Pire tronçon de la ligne et son moment, pour l'encart replié : « La Villette → Rouget de Lisle,
+ * Pire tronçon de la ligne et son moment, pour le haut de l'encart : « La Villette → Rouget de Lisle,
  * +4,2 min de 16 h à 19 h ». Null sans tronçon lent.
  */
 export function slowSegmentsHeadline(groups: SlowSegmentGroup[]): string | null {

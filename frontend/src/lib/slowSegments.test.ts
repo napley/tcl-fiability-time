@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   formatLostTime,
+  formatExtraTime,
   formatRunTime,
   groupSlowdowns,
   groupSlowSegments,
@@ -110,8 +111,8 @@ test('groupSlowdowns : au moins 45 s et 30 % de plus qu’aux heures calmes', ()
   ];
   const [group] = groupSlowdowns(rows);
   assert.deepEqual(group.segments.map((segment) => segment.from_name), ['La Villette', 'Tissot']);
-  assert.equal(slowdownsHeadline([group]), 'La Villette → Rouget de Lisle, 7 min 30 de 16 h à 19 h au lieu de 2 min 20');
-  assert.equal(slowdownsHeadline(groupSlowdowns([rows[2]])), 'Tissot → Rouget de Lisle, 2 min 40 de 7 h à 9 h au lieu de 1 min 40');
+  assert.equal(slowdownsHeadline([group]), 'La Villette → Rouget de Lisle, 7 min 30 s de 16 h à 19 h au lieu de 2 min 20 s');
+  assert.equal(slowdownsHeadline(groupSlowdowns([rows[2]])), 'Tissot → Rouget de Lisle, 2 min 40 s de 7 h à 9 h au lieu de 1 min 40 s');
   assert.equal(slowdownsHeadline([]), null);
 });
 
@@ -149,7 +150,13 @@ test('hasRoundedSchedule : bus à la minute, tram à la seconde', () => {
 });
 
 test('formatRunTime', () => {
-  assert.deepEqual([450, 138, 118, 52, null].map(formatRunTime), ['7 min 30', '2 min 20', '2 min', '50 s', '—']);
+  assert.deepEqual([450, 138, 118, 52, null].map(formatRunTime), ['7 min 30 s', '2 min 20 s', '2 min', '50 s', '—']);
+});
+
+test('formatExtraTime : écart entre les temps affichés, arrondis à 10 s', () => {
+  assert.equal(formatExtraTime(170, 230), '+1 min');
+  assert.equal(formatExtraTime(138, 450), '+5 min 10 s');
+  assert.equal(formatExtraTime(64, 116), '+1 min');
 });
 
 test('formatLostTime', () => {

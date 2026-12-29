@@ -121,7 +121,8 @@ export type LabelCorner = 'bottom-left' | 'bottom-right' | 'top-left' | 'top-rig
 /** Rectangle à l'écran, en pixels. */
 export interface ScreenBox { left: number; top: number; right: number; bottom: number }
 
-const LABEL_GAP_PX = 7;
+/** Entre un bout de ligne et son étiquette : laisse voir le point ou la pastille de l'arrêt. */
+export const LABEL_GAP_PX = 10;
 const CORNERS: LabelCorner[] = ['bottom-left', 'bottom-right', 'top-left', 'top-right'];
 
 /** Place prise par une étiquette accrochée à `point` par ce coin (`bottom-left` : au-dessus, vers la droite). */
@@ -158,11 +159,11 @@ export type SpeedMoment = 'calm' | 'morning' | 'evening';
 export const NO_SPEED_COLOR = '#cbd5e1';
 /** Classes de vitesse réelle, arrêts compris (km/h, borne supérieure exclue). */
 export const SPEED_CLASSES = [
-  { below: 6, color: '#b91c1c', label: '< 6 km/h' },
-  { below: 10, color: '#f97316', label: '6 à 10' },
-  { below: 15, color: '#eab308', label: '10 à 15' },
-  { below: 25, color: '#22c55e', label: '15 à 25' },
-  { below: Infinity, color: '#0284c7', label: '≥ 25' },
+  { below: 6, color: '#b91c1c', label: 'moins de 6 km/h' },
+  { below: 10, color: '#f97316', label: '6 à 10 km/h' },
+  { below: 15, color: '#eab308', label: '10 à 15 km/h' },
+  { below: 25, color: '#22c55e', label: '15 à 25 km/h' },
+  { below: Infinity, color: '#0284c7', label: '25 km/h et plus' },
 ] as const;
 
 /** Longueur d'un tracé en mètres (approximation plane, exacte à cette échelle). */

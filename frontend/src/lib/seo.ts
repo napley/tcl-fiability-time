@@ -4,7 +4,7 @@
 
 export const SITE_NAME = 'Fiabilité des lignes TCL à Lyon';
 export const SITE_DESCRIPTION =
-  'La ponctualité des transports en commun lyonnais (TCL), bus et trams, heure par heure, d’après les annonces temps réel et la position GPS des véhicules.';
+  'Ponctualité, ralentissements et vitesse réelle des transports en commun lyonnais (TCL), bus et trams, ligne par ligne, d’après les annonces temps réel et la position GPS des véhicules.';
 
 // Identifiant de ligne tel qu'il figure dans les statistiques (T1, C13, JD808, NAVI1…).
 const LINE_ID_PATTERN = /^[A-Za-z0-9]{1,12}$/;
