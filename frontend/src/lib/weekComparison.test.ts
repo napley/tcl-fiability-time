@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addDays } from './period.ts';
 import type { NetworkRow } from './networkSummary.ts';
-import { compareWeeks, compareWeeksByKind, formatPoints, weekLabel } from './weekComparison.ts';
+import { compareWeeks, compareWeeksByKind, formatPoints, lineWeeksPath, parseWeekPair, signedPoints, weekLabel } from './weekComparison.ts';
 
 // Deux semaines d'école sans jour férié, puis la semaine de Noël.
 const FIRST = '2027-01-11';
@@ -63,4 +63,26 @@ test('compareWeeksByKind : une comparaison par filtre', () => {
 test('libellés', () => {
   assert.equal(weekLabel(CHRISTMAS), 'du 21 au 27 décembre 2026');
   assert.deepEqual([3, -1, 0].map(formatPoints), ['+3 points', '−1 point', 'stable']);
+});
+
+test('lineWeeksPath : encart et grille sur les mêmes semaines, relus tels quels', () => {
+  const path = lineWeeksPath('76', { week: '2026-12-21', other: '2026-12-14' });
+  assert.equal(path, '/?line=76&week=2026-12-21&other=2026-12-14&from=2026-12-21&to=2026-12-27&compare=-7');
+  assert.deepEqual(parseWeekPair(path.slice(1)), { week: '2026-12-21', other: '2026-12-14' });
+});
+
+test('lineWeeksPath : semaine comparée à une plus récente, grille sur la plus récente', () => {
+  assert.equal(lineWeeksPath('T2', { week: '2026-12-07', other: '2026-12-21' }),
+    '/?line=T2&week=2026-12-07&other=2026-12-21&from=2026-12-21&to=2026-12-27&compare=-14');
+});
+
+test('parseWeekPair : semaines absentes, identiques ou qui ne commencent pas un lundi ignorées', () => {
+  for (const search of ['', '?week=2026-12-21', '?week=2026-12-21&other=2026-12-21', '?week=2026-12-22&other=2026-12-14',
+    '?week=2026-13-45&other=2026-12-14', '?week=abc&other=2026-12-14']) {
+    assert.equal(parseWeekPair(search), null, search);
+  }
+});
+
+test('signedPoints : sans unité dans les tableaux', () => {
+  assert.deepEqual([33, -1, 0].map(signedPoints), ['+33', '−1', '0']);
 });

@@ -121,12 +121,11 @@ function formatShortDate(value: string): string {
   return new Intl.DateTimeFormat('fr-FR').format(new Date(`${value}T12:00:00`));
 }
 
-function updateFiltersInUrl(
-  filters: { line: string; direction: string; from: string; to: string; compare: string },
-) {
+/** Écrit ces paramètres dans l'adresse ; une valeur vide retire le paramètre. */
+function updateParametersInUrl(parameters: Record<string, string>) {
   const url = new URL(window.location.href);
 
-  for (const [parameter, value] of Object.entries(filters)) {
+  for (const [parameter, value] of Object.entries(parameters)) {
     if (value) {
       url.searchParams.set(parameter, value);
     } else {
@@ -252,7 +251,7 @@ export default function Dashboard({ initialSummary = null, overview = null }: Da
       return;
     }
 
-    updateFiltersInUrl({
+    updateParametersInUrl({
       line: selectedLine,
       direction: selectedDirection,
       from: dateFrom,
@@ -465,6 +464,8 @@ export default function Dashboard({ initialSummary = null, overview = null }: Da
         value={shownLine}
         onOpenChange={setLineSelectorOpen}
         onChange={(lineId) => {
+          // Semaines comparées d'un lien : propres à la ligne quittée (WeekComparison les lit dans l'adresse).
+          updateParametersInUrl({ week: '', other: '' });
           setSelectedLine(lineId);
           setSelectedDirection('');
         }}

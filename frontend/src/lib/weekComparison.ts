@@ -17,7 +17,8 @@ import {
   type NetworkKind,
   type NetworkRow,
 } from './networkSummary.ts';
-import { addDays } from './period.ts';
+import { addDays, daysBetween } from './period.ts';
+import { linePath } from './seo.ts';
 import { isPublicHoliday, isSchoolHoliday } from './slowSegments.ts';
 
 /** Écart d'une ligne cité : au moins 5 points, et plus que ce que le hasard explique (2 écarts types). */
@@ -52,6 +53,31 @@ export type WeeksResponse = {
 /** « du 21 au 27 décembre 2026 ». */
 export const weekLabel = (monday: string) => summaryPeriod({ firstDate: monday, lastDate: addDays(monday, 6) });
 
+export type WeekPair = { week: string; other: string };
+
+/** Lundi `AAAA-MM-JJ` d'une adresse. */
+const isMonday = (value: string | null): value is string => (
+  value !== null && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00.000Z`).getUTCDay() === 1);
+
+/** Semaines comparées dans l'adresse (`week=2026-12-21&other=2026-12-14`), null si elles manquent ou sont invalides. */
+export function parseWeekPair(search: string): WeekPair | null {
+  const params = new URLSearchParams(search);
+  const [week, other] = [params.get('week'), params.get('other')];
+  return isMonday(week) && isMonday(other) && week !== other ? { week, other } : null;
+}
+
+/**
+ * Page d'une ligne sur les deux semaines comparées : encart rempli, et grille heure par heure sur la
+ * semaine la plus récente, comparée à l'autre (la grille ne se compare qu'à une période antérieure).
+ */
+export function lineWeeksPath(lineId: string, { week, other }: WeekPair): string {
+  const [earlier, later] = week < other ? [week, other] : [other, week];
+  const params = new URLSearchParams({
+    week, other, from: later, to: addDays(later, 6), compare: String(daysBetween(later, earlier)),
+  });
+  return `${linePath(lineId)}&${params}`;
+}
+
 const share = ({ onTimeTrips, arrivalTrips }: ArrivalCounts) => onTimeTrips / arrivalTrips;
 const gpsShare = ({ gpsArrivalTrips, arrivalTrips }: ArrivalCounts) => gpsArrivalTrips / arrivalTrips;
 const isKnown = ({ arrivalTrips }: ArrivalCounts) => arrivalTrips >= SUMMARY_MIN_ARRIVALS;
@@ -59,10 +85,13 @@ const sameMeasure = (a: ArrivalCounts, b: ArrivalCounts) => Math.abs(gpsShare(a)
 const percentOf = (counts: ArrivalCounts) => (isKnown(counts) ? Math.round(share(counts) * 100) : null);
 const difference = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
 
+/** « +3 », « −1 », « 0 » : tableaux et listes, où l'unité se répéterait à chaque ligne. */
+export const signedPoints = (points: number) => `${points > 0 ? '+' : points < 0 ? '−' : ''}${Math.abs(points)}`;
+
 /** « +3 points », « −1 point », « stable ». */
 export function formatPoints(points: number): string {
   if (points === 0) return 'stable';
-  return `${points > 0 ? '+' : '−'}${Math.abs(points)} point${Math.abs(points) > 1 ? 's' : ''}`;
+  return `${signedPoints(points)} point${Math.abs(points) > 1 ? 's' : ''}`;
 }
 
 function side(counts: ArrivalCounts): WeekSide {
