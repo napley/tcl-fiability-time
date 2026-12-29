@@ -3985,6 +3985,9 @@ h1 {
 }
 
 li.slow-segments-row {
+  position: relative;
+  align-items: center;
+  min-height: 44px;
   border-top: 1px solid #eef2f7;
   transition: background 120ms ease;
 }
@@ -4119,9 +4122,20 @@ button.slow-segments-name:hover > span,
   color: #64748b;
 }
 
+/* Toute la ligne se clique : la zone du bouton s'étend à la ligne, valeurs comprises. */
+button.slow-segments-name::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
 button.slow-segments-name:focus-visible {
+  outline: none;
+}
+
+button.slow-segments-name:focus-visible::after {
   outline: 2px solid #2563eb;
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .slow-segments-map {
