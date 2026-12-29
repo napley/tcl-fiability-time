@@ -18,7 +18,7 @@ import {
   type NetworkRow,
 } from './networkSummary.ts';
 import { addDays, daysBetween } from './period.ts';
-import { linePath } from './seo.ts';
+import { HOURLY_DETAIL_ID, linePath } from './seo.ts';
 import { isPublicHoliday, isSchoolHoliday } from './slowSegments.ts';
 
 /** Écart d'une ligne cité : au moins 5 points, et plus que ce que le hasard explique (2 écarts types). */
@@ -55,27 +55,16 @@ export const weekLabel = (monday: string) => summaryPeriod({ firstDate: monday, 
 
 export type WeekPair = { week: string; other: string };
 
-/** Lundi `AAAA-MM-JJ` d'une adresse. */
-const isMonday = (value: string | null): value is string => (
-  value !== null && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00.000Z`).getUTCDay() === 1);
-
-/** Semaines comparées dans l'adresse (`week=2026-12-21&other=2026-12-14`), null si elles manquent ou sont invalides. */
-export function parseWeekPair(search: string): WeekPair | null {
-  const params = new URLSearchParams(search);
-  const [week, other] = [params.get('week'), params.get('other')];
-  return isMonday(week) && isMonday(other) && week !== other ? { week, other } : null;
-}
-
 /**
- * Page d'une ligne sur les deux semaines comparées : encart rempli, et grille heure par heure sur la
- * semaine la plus récente, comparée à l'autre (la grille ne se compare qu'à une période antérieure).
+ * Détail heure par heure d'une ligne sur les deux semaines comparées : la plus récente, comparée à
+ * l'autre (la grille ne se compare qu'à une période antérieure).
  */
 export function lineWeeksPath(lineId: string, { week, other }: WeekPair): string {
   const [earlier, later] = week < other ? [week, other] : [other, week];
   const params = new URLSearchParams({
-    week, other, from: later, to: addDays(later, 6), compare: String(daysBetween(later, earlier)),
+    from: later, to: addDays(later, 6), compare: String(daysBetween(later, earlier)),
   });
-  return `${linePath(lineId)}&${params}`;
+  return `${linePath(lineId)}&${params}#${HOURLY_DETAIL_ID}`;
 }
 
 const share = ({ onTimeTrips, arrivalTrips }: ArrivalCounts) => onTimeTrips / arrivalTrips;

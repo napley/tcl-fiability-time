@@ -28,9 +28,11 @@ import {
   parseCompareOffset,
 } from '@/lib/period';
 import { audienceSignal, sendAudienceSignal } from '@/lib/audience';
-import { LINE_CHANGE_EVENT, SITE_NAME, lineTitle } from '@/lib/seo';
+import { HOURLY_DETAIL_ID, LINE_CHANGE_EVENT, SITE_NAME, lineTitle } from '@/lib/seo';
 import type { HourlyStat, LineOption, RemovedLineDay } from '@/types';
 
+/** Temps laissé aux encarts pour se charger, à l'arrivée par un lien vers le détail. */
+const DETAIL_SCROLL_MS = 8000;
 const LEGEND_ORDER: DelayStatus[] = ['bleu', 'vert', 'orange', 'rouge', 'indisponible'];
 /** Libellés courts de la légende ; le libellé complet (STATUS_LABELS) s'affiche au survol. */
 const LEGEND_SHORT_LABELS: Record<DelayStatus, string> = {
@@ -121,11 +123,12 @@ function formatShortDate(value: string): string {
   return new Intl.DateTimeFormat('fr-FR').format(new Date(`${value}T12:00:00`));
 }
 
-/** Écrit ces paramètres dans l'adresse ; une valeur vide retire le paramètre. */
-function updateParametersInUrl(parameters: Record<string, string>) {
+function updateFiltersInUrl(
+  filters: { line: string; direction: string; from: string; to: string; compare: string },
+) {
   const url = new URL(window.location.href);
 
-  for (const [parameter, value] of Object.entries(parameters)) {
+  for (const [parameter, value] of Object.entries(filters)) {
     if (value) {
       url.searchParams.set(parameter, value);
     } else {
@@ -251,7 +254,7 @@ export default function Dashboard({ initialSummary = null, overview = null }: Da
       return;
     }
 
-    updateParametersInUrl({
+    updateFiltersInUrl({
       line: selectedLine,
       direction: selectedDirection,
       from: dateFrom,
@@ -259,6 +262,25 @@ export default function Dashboard({ initialSummary = null, overview = null }: Da
       compare: compareOffset ? String(compareOffset) : '',
     });
   }, [filtersInitialized, selectedLine, selectedDirection, dateFrom, dateTo, compareOffset]);
+
+  // Lien vers le détail heure par heure : les encarts du dessus, chargés après la page, le repoussent
+  // vers le bas. Il est ramené à l'écran à chaque changement de hauteur, tant que rien n'est touché.
+  useEffect(() => {
+    if (window.location.hash !== `#${HOURLY_DETAIL_ID}`) return;
+    const observer = new ResizeObserver(() => {
+      document.getElementById(HOURLY_DETAIL_ID)?.scrollIntoView({ block: 'start' });
+    });
+    const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+    const stop = () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+      events.forEach((name) => window.removeEventListener(name, stop));
+    };
+    const timer = window.setTimeout(stop, DETAIL_SCROLL_MS);
+    events.forEach((name) => window.addEventListener(name, stop, { passive: true }));
+    observer.observe(document.body);
+    return stop;
+  }, []);
 
   // Mesure d'audience : une fois par ligne affichée, pas à chaque changement de filtre.
   const countedLine = useRef('');
@@ -464,8 +486,6 @@ export default function Dashboard({ initialSummary = null, overview = null }: Da
         value={shownLine}
         onOpenChange={setLineSelectorOpen}
         onChange={(lineId) => {
-          // Semaines comparées d'un lien : propres à la ligne quittée (WeekComparison les lit dans l'adresse).
-          updateParametersInUrl({ week: '', other: '' });
           setSelectedLine(lineId);
           setSelectedDirection('');
         }}
@@ -486,7 +506,7 @@ export default function Dashboard({ initialSummary = null, overview = null }: Da
       {filtersInitialized && selectedLine ? <WeekComparison key={`semaines:${selectedLine}`} lineId={selectedLine} /> : null}
       {/* Sans ligne, ni filtres, ni légende, ni grille : il n'y a encore rien à filtrer. */}
       {shownLine ? (
-        <section className="hourly-detail" aria-labelledby="hourly-detail-title">
+        <section id={HOURLY_DETAIL_ID} className="hourly-detail" aria-labelledby="hourly-detail-title">
         <h2 id="hourly-detail-title">Détail heure par heure</h2>
         <p className="hourly-detail-intro">
           Comment la ligne a-t-elle roulé, jour après jour ? Chaque barre est une heure de la journée : plus

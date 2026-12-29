@@ -34,6 +34,9 @@ export function linePath(lineId: string | null): string {
   return lineId ? `/?line=${encodeURIComponent(lineId)}` : '/';
 }
 
+/** Ancre du « Détail heure par heure » sur la page d'une ligne. */
+export const HOURLY_DETAIL_ID = 'detail';
+
 export function lineTitle(lineId: string): string {
   return `Ligne ${lineId} : ponctualité heure par heure · ${SITE_NAME}`;
 }
