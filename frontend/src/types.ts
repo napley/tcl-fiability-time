@@ -323,6 +323,8 @@ export interface SlowSegmentsResponse {
   worstMoment: DayMoment | null;
   /** Retards à ce moment, par terminus principal assez mesuré. */
   delays: DirectionDelay[];
+  /** Arrêts où la ligne passe souvent en avance, par terminus ; vide s'il n'y en a pas. */
+  earlyStops: { direction_id: string; stops: { stop_id: string; stop_name: string; share: number; delay_sec: number }[] }[];
   /** Horaires ronds à la minute (bus) : un petit écart peut venir de l'arrondi. */
   roundedSchedule: boolean;
 }

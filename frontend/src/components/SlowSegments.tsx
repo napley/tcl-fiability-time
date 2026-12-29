@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 import MapCredits from './MapCredits';
 import { DRIFT_SLOW_MAX_SEC, DRIFT_STEADY_MAX_SEC } from '@/lib/delays';
+import { formatAdvance, formatEarlyShare } from '@/lib/earlyPassages';
 import { summaryPeriod } from '@/lib/lineSummary';
 import {
   CALM_HOURS,
@@ -402,6 +403,30 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
           />
         ))}
       </div>
+      {data.earlyStops.length > 0 ? (
+        <div className="slow-segments-early">
+          <h3>Arrêts où elle passe souvent en avance</h3>
+          <p>
+            Passages plus d’une minute avant l’horaire, sans attente avant l’arrêt suivant : en arrivant à l’heure, on rate
+            son véhicule.
+          </p>
+          <div>
+            {data.earlyStops.map(({ direction_id, stops }) => (
+              <section key={direction_id}>
+                <h4>Vers {direction_id}</h4>
+                <ul>
+                  {stops.map(({ stop_id, stop_name, share, delay_sec }) => (
+                    <li key={stop_id}>
+                      <span>{stop_name}</span>
+                      <span><strong>{formatEarlyShare(share)}</strong> des passages, {formatAdvance(delay_sec)} d’avance</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <p className="slow-segments-note">
         {view === 'slowdown'
           ? 'Temps médians des courses mesurées par GPS, temps à l’arrêt compris.'

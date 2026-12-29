@@ -20,6 +20,7 @@ const base: LineSummaryData = {
   onTimeTrips: 1044,
   gpsArrivalTrips: 960,
   medianEndDelaySec: 72,
+  early: { passages: 0, earlyPassages: 0 },
   directions: [
     { directionId: 'Grange Blanche', plannedTrips: 700, route: { stopCount: 29, scheduledSec: 2820, measuredSec: 3010, measuredTrips: 300 } },
     { directionId: 'Montessuy Gutenberg', plannedTrips: 690, route: { stopCount: 28, scheduledSec: 2700, measuredSec: 2890, measuredTrips: 280 } },
@@ -99,4 +100,15 @@ test('lineCard : sans arrivées ni terminus', () => {
 test('summaryDescription', () => {
   assert.equal(summaryDescription(base), '87 % des arrivées à ±5 min sur les 7 dernières journées.');
   assert.equal(summaryDescription({ ...base, arrivalTrips: 5 }), null);
+});
+
+test('lineCard : passages en avance, signalés dès 5 %', () => {
+  const card = (earlyPassages: number) => lineCard({ ...base, early: { passages: 1000, earlyPassages } });
+  assert.deepEqual(card(90).figures[1], {
+    value: '9 %', label: 'des passages en avance aux arrêts',
+    detail: 'de plus d’1 min : on rate son véhicule même en arrivant à l’heure', tone: 'orange',
+  });
+  assert.match(card(90).lead, / Attention, environ un passage sur 11 est en avance\.$/);
+  assert.equal(card(20).lead, lineCard(base).lead);
+  assert.equal(card(20).figures[1].tone, 'vert');
 });

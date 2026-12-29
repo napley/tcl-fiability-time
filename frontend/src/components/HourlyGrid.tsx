@@ -5,6 +5,7 @@ import {
   PARTIAL_ARRIVAL_COVERAGE,
   STATUS_COLORS,
 } from '@/lib/delays';
+import { observedTrips } from '@/lib/observedTrips';
 import { addDays } from '@/lib/period';
 import type { HourlyStat, RemovedLineDay } from '@/types';
 import AlertBadge, { alertKeys, collectAlerts } from './AlertBadge';
@@ -69,7 +70,7 @@ function formatServiceDate(value: string): string {
 /** Volume d'un créneau : départs prévus, ou courses observées si elles sont plus nombreuses. */
 function tripVolume(hourStats: HourlyStat[]): number {
   const scheduled = hourStats.reduce((total, stat) => total + Number(stat.scheduled_trip_count), 0);
-  const observed = hourStats.reduce((total, stat) => total + Number(stat.trip_count), 0);
+  const observed = hourStats.reduce((total, stat) => total + observedTrips(stat), 0);
   return Math.max(scheduled, observed);
 }
 
@@ -123,7 +124,7 @@ function buildDailySummaries(
   for (const date of dates) {
     const observedDailyHours = Array.from({ length: 24 }, (_, hour) =>
       statsByDateAndHour.get(`${date}:${hour}`) ?? [],
-    ).filter((hourStats) => hourStats.some((stat) => stat.trip_count > 0));
+    ).filter((hourStats) => hourStats.some((stat) => observedTrips(stat) > 0));
     const dailyHours = observedDailyHours.filter((hourStats) =>
       !hourStats.some((stat) => (stat.collection_gaps ?? []).length > 0),
     );

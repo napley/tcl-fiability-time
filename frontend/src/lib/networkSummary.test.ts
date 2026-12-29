@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { networkCard, rankLines, type NetworkData } from './networkSummary.ts';
+import { networkCard, rankEarlyLines, rankLines, type NetworkData } from './networkSummary.ts';
 
 const line = (lineId: string, onTimeTrips: number, arrivalTrips = 200, plannedTrips = 220) => ({
-  lineId, plannedTrips, arrivalTrips, onTimeTrips, gpsArrivalTrips: arrivalTrips / 2,
+  lineId, plannedTrips, arrivalTrips, onTimeTrips, lateTrips: arrivalTrips - onTimeTrips, gpsArrivalTrips: arrivalTrips / 2,
 });
 const data: NetworkData = {
   medianEndDelaySec: 66,
   days: [
-    { date: '2026-12-18', plannedTrips: 11000, arrivalTrips: 10000, onTimeTrips: 9200, gpsArrivalTrips: 8000 },
-    { date: '2026-12-21', plannedTrips: 10000, arrivalTrips: 9000, onTimeTrips: 7000, gpsArrivalTrips: 7000 },
-    { date: '2026-12-22', plannedTrips: 9000, arrivalTrips: 10, onTimeTrips: 10, gpsArrivalTrips: 0 },
+    { date: '2026-12-18', plannedTrips: 11000, arrivalTrips: 10000, onTimeTrips: 9200, lateTrips: 0, gpsArrivalTrips: 8000 },
+    { date: '2026-12-21', plannedTrips: 10000, arrivalTrips: 9000, onTimeTrips: 7000, lateTrips: 0, gpsArrivalTrips: 7000 },
+    { date: '2026-12-22', plannedTrips: 9000, arrivalTrips: 10, onTimeTrips: 10, lateTrips: 0, gpsArrivalTrips: 0 },
   ],
   lines: [line('88', 184), line('T4', 180), line('C3', 120), line('52', 116)],
+  early: [],
 };
 
 test('rankLines : trop peu d’arrivées ou de courses suivies écartées, jamais dans les deux listes', () => {
@@ -42,5 +43,20 @@ test('networkCard : accroche exacte, et rien sans données', () => {
   const lead = (onTimeTrips: number) => networkCard({ ...data, days: [{ ...day, onTimeTrips }] })?.lead;
   assert.equal(lead(800), '8 arrivées sur 10 sont à l’heure.');
   assert.equal(lead(1000), 'Presque toutes les arrivées sont à l’heure.');
-  assert.equal(networkCard({ medianEndDelaySec: null, days: [], lines: [] }), null);
+  assert.equal(networkCard({ medianEndDelaySec: null, days: [], lines: [], early: [] }), null);
+});
+
+test('rankLines : lignes peu ponctuelles surtout en avance ou en retard', () => {
+  const early = { ...line('217', 120), lateTrips: 5 };
+  const { best, worst } = rankLines([line('88', 200), line('T4', 190), early, line('36', 116)]);
+  assert.deepEqual(worst.map(({ lineId, cause }) => [lineId, cause]), [['36', 'surtout en retard'], ['217', 'surtout en avance']]);
+  assert.equal(best[0].cause, null);
+});
+
+test('rankEarlyLines : dès 5 % des passages, avec assez de mesures', () => {
+  const passages = (lineId: string, earlyPassages: number, total = 1000) => ({ lineId, passages: total, earlyPassages });
+  assert.deepEqual(rankEarlyLines([passages('52', 70), passages('88', 49), passages('237', 120), passages('220', 100, 200)]), [
+    { lineId: '237', name: 'Bus 237', percent: 12, status: 'rouge' },
+    { lineId: '52', name: 'Bus 52', percent: 7, status: 'orange' },
+  ]);
 });

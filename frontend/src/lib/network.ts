@@ -1,5 +1,6 @@
 import { pool } from '@/lib/db';
 import { ON_TIME_MAX_SEC } from '@/lib/delays';
+import { earlyPassagesSql } from '@/lib/earlyPassages';
 import { cachedByLine } from '@/lib/lineCache';
 import { NETWORK_DAYS, networkCard, type NetworkCard } from '@/lib/networkSummary';
 
@@ -9,6 +10,7 @@ type CountRow = {
   planned_trips: number;
   arrival_trips: number;
   on_time_trips: number;
+  late_trips: number;
   gps_arrival_trips: number;
 };
 
@@ -21,6 +23,7 @@ const COUNTS_SQL = `
          count(*)::int AS planned_trips,
          count(end_delay_sec) FILTER (WHERE NOT is_suspect)::int AS arrival_trips,
          count(*) FILTER (WHERE abs(end_delay_sec) <= $2::int AND NOT is_suspect)::int AS on_time_trips,
+         count(*) FILTER (WHERE end_delay_sec > $2::int AND NOT is_suspect)::int AS late_trips,
          count(*) FILTER (WHERE end_delay_source = 'mesure' AND end_delay_sec IS NOT NULL
            AND NOT is_suspect)::int AS gps_arrival_trips
   FROM trip_journeys
@@ -34,21 +37,30 @@ const MEDIAN_SQL = `
     AND end_delay_sec IS NOT NULL
     AND NOT is_suspect`;
 
+/** Passages en avance aux arrêts, par ligne. */
+const EARLY_SQL = `
+  SELECT line_id, count(*)::int AS passages, count(*) FILTER (WHERE early)::int AS early_passages
+  FROM (${earlyPassagesSql(`arrets.${RECENT_SQL}`)}
+  ) AS passages
+  GROUP BY line_id`;
+
 function addUp(rows: CountRow[]) {
-  const sum = (key: 'planned_trips' | 'arrival_trips' | 'on_time_trips' | 'gps_arrival_trips') => (
+  const sum = (key: 'planned_trips' | 'arrival_trips' | 'on_time_trips' | 'late_trips' | 'gps_arrival_trips') => (
     rows.reduce((total, row) => total + row[key], 0));
   return {
     plannedTrips: sum('planned_trips'),
     arrivalTrips: sum('arrival_trips'),
     onTimeTrips: sum('on_time_trips'),
+    lateTrips: sum('late_trips'),
     gpsArrivalTrips: sum('gps_arrival_trips'),
   };
 }
 
 async function loadNetwork(): Promise<NetworkCard | null> {
-  const [counts, median] = await Promise.all([
+  const [counts, median, early] = await Promise.all([
     pool.query<CountRow>(COUNTS_SQL, [NETWORK_DAYS, ON_TIME_MAX_SEC]),
     pool.query<{ median_end_delay_sec: number | null }>(MEDIAN_SQL, [NETWORK_DAYS]),
+    pool.query<{ line_id: string; passages: number; early_passages: number }>(EARLY_SQL, [NETWORK_DAYS]),
   ]);
   const byLine = Map.groupBy(counts.rows, (row) => row.line_id);
   // Lignes sans aucune arrivée connue (métro, scolaires…) : hors du total des courses prévues.
@@ -60,6 +72,7 @@ async function loadNetwork(): Promise<NetworkCard | null> {
     medianEndDelaySec: median.rows[0]?.median_end_delay_sec ?? null,
     days: [...byDay].map(([date, rows]) => ({ date, ...addUp(rows) })).sort((a, b) => a.date.localeCompare(b.date)),
     lines,
+    early: early.rows.map((row) => ({ lineId: row.line_id, passages: row.passages, earlyPassages: row.early_passages })),
   });
 }
 

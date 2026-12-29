@@ -195,7 +195,16 @@ Pour la carte d’une course ([plan](archives/plan-deviations.md)) ; affichage s
 - `effective_duration_sec` = durée GTFS prévue + `end_delay_sec` − `start_delay_sec` ; `duration_delta_sec` = durée estimée − durée prévue.
 - Par créneau : `median_duration_delta_sec`, `estimated_trip_count`, et sur les retards au départ `median_delay_sec`, `p90_delay_sec`, `on_time_ratio` (à l’heure : ≤ 2 min ; stockés, pas encore affichés).
 - `trip_count` = courses vues dans le flux (au moins une annonce, même théorique) ; `scheduled_trip_count` = départs prévus par le calendrier GTFS ; `observation_count` = passages dédoublonnés (diagnostic).
-- Un départ prévu absent du flux a une fiche `is_observed = false` ; un créneau uniquement prévu a `trip_count = 0` et s’affiche en gris « prévu ».
+- Un départ prévu absent du flux a une fiche `is_observed = false` ; un créneau uniquement prévu a `trip_count = 0` et s’affiche en gris « prévu ». Une ligne absente du flux peut être suivie par GPS (cars, comme la 217) : `trip_count = 0` mais des arrivées connues ; le site la traite comme suivie (`observedTrips`).
+
+### Passages en avance
+
+Un véhicule qui repart d’un arrêt avant l’heure se rate même en arrivant à l’heure, ce que la ponctualité au terminus ne montre pas. Calculé à la demande par le site depuis `trip_stop_delays` (`frontend/src/lib/earlyPassages.ts`), rien de plus en base.
+
+- **Passage en avance** : plus de 60 s avant l’horaire (précision GPS et horaires ronds à la minute) **et** encore plus de 60 s à l’arrêt suivant ; sinon le véhicule a attendu son heure.
+- Courses mesurées par GPS seulement ; hors premier arrêt et deux derniers (l’avance au terminus ne gêne personne, et l’avant-dernier n’a que lui pour preuve de départ).
+- **Course écartée** si une avance se rattrape de plus de 5 min entre deux arrêts : sur une boucle, le véhicule peut être placé sur la mauvaise branche (110 vers Gare de Vaise).
+- Part d’une ligne donnée dès 300 passages : orange dès 5 %, rouge dès 10 %.
 
 ### Couleurs
 

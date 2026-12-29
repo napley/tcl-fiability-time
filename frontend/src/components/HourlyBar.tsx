@@ -6,6 +6,7 @@ import {
   worstStatus,
 } from '@/lib/delays';
 import { partialColorNote, plannedTrips } from '@/lib/journeys';
+import { observedTrips } from '@/lib/observedTrips';
 import type { HourlyStat } from '@/types';
 import AlertBadge from './AlertBadge';
 import CollectionGapBadge from './CollectionGapBadge';
@@ -47,7 +48,7 @@ export default function HourlyBar({
   lineId, serviceDate, hour, stats, maxTrips, tooltipsEnabled, onOpenTrips, compared = false,
   dayAlertKeys,
 }: HourlyBarProps) {
-  const tripCount = stats.reduce((total, stat) => total + Number(stat.trip_count), 0);
+  const tripCount = stats.reduce((total, stat) => total + observedTrips(stat), 0);
   const scheduledTripCount = stats.reduce(
     (total, stat) => total + Number(stat.scheduled_trip_count),
     0,

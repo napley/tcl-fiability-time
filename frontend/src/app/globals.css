@@ -4015,6 +4015,48 @@ li.slow-segments-row.is-selected {
   grid-template-columns: repeat(4, 1fr);
 }
 
+.slow-segments-early {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid #fdba74;
+  border-radius: 10px;
+  background: #fff7ed;
+  font-size: 0.92rem;
+}
+
+.slow-segments-early h3,
+.slow-segments-early h4 {
+  margin: 0 0 4px;
+  color: #172033;
+  font-size: 1rem;
+}
+
+.slow-segments-early h4 {
+  font-size: 0.9rem;
+}
+
+.slow-segments-early > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 10px 24px;
+  margin-top: 10px;
+}
+
+.slow-segments-early ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slow-segments-early li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 5px 0;
+  border-top: 1px solid #fed7aa;
+}
+
 .slow-segments-delays {
   margin-top: 10px;
   font-size: 0.92rem;

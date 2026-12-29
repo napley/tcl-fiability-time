@@ -1,24 +1,31 @@
 import { cachedNetwork } from '@/lib/network';
-import type { NetworkCard, RankedLine } from '@/lib/networkSummary';
+import type { EarlyLine, NetworkCard, RankedLine } from '@/lib/networkSummary';
 import { linePath } from '@/lib/seo';
 import LineFigures from './LineFigures';
 import MeasuredMark from './MeasuredMark';
 
-function Ranking({ title, lines }: { title: string; lines: RankedLine[] }) {
+function Ranking({ title, lines, showCause = false }: { title: string; lines: (RankedLine | EarlyLine)[]; showCause?: boolean }) {
   return (
     <div className="network-ranking">
       <h3>{title}</h3>
       <ol>
-        {lines.map(({ lineId, name, percent, gpsPercent, status }) => (
+        {lines.map((line) => {
+          const { lineId, name, percent, status } = line;
+          return (
           <li key={lineId}>
             {/* Lien ordinaire : la page de la ligne est rendue par le serveur. */}
             <a href={linePath(lineId)}>
               <span className="network-ranking-name">{name}</span>
-              <small><MeasuredMark /> {gpsPercent} % via GPS</small>
+              {'gpsPercent' in line ? (
+                <small>
+                  {showCause && line.cause ? `${line.cause} · ` : null}<MeasuredMark /> {line.gpsPercent} % via GPS
+                </small>
+              ) : <small>des passages</small>}
               <strong className={`is-${status}`}>{percent} %</strong>
             </a>
           </li>
-        ))}
+          );
+        })}
       </ol>
     </div>
   );
@@ -53,7 +60,8 @@ export default async function NetworkOverview() {
       {card.best.length > 0 ? (
         <div className="network-rankings">
           <Ranking title="Les plus ponctuelles" lines={card.best} />
-          <Ranking title="Les moins ponctuelles" lines={card.worst} />
+          <Ranking title="Les moins ponctuelles" lines={card.worst} showCause />
+          {card.early.length > 0 ? <Ranking title="Souvent en avance aux arrêts" lines={card.early} /> : null}
         </div>
       ) : null}
       <p className="line-summary-note">{card.note}</p>

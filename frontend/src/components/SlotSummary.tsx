@@ -1,4 +1,5 @@
 import { formatCompactDelta, getDifferenceClass, plannedTrips } from '@/lib/journeys';
+import { observedTrips } from '@/lib/observedTrips';
 import type { HourlyStat } from '@/types';
 
 function DirectionName({ name }: { name: string }) {
@@ -30,7 +31,7 @@ export function DirectionSummary({ name, stat }: { name: string; stat?: HourlySt
     <div className="slot-summary-row">
       <DirectionName name={name} />
       <div className="slot-summary-metrics">
-        {Number(stat.trip_count) > 0 ? (
+        {observedTrips(stat) > 0 ? (
           <>
             <span className="slot-summary-metric" title="Écart médian estimé à l’arrivée, par rapport à l’horaire prévu">
               <span className="slot-summary-label">Arrivée (médiane)</span>
@@ -44,7 +45,7 @@ export function DirectionSummary({ name, stat }: { name: string; stat?: HourlySt
               className="slot-summary-metric"
               title={`Départ et arrivée mesurés par GPS ou estimés en temps réel, sur ${planned} course(s) prévue(s) ; `
                 + `${stat.arrival_estimated_trip_count} arrivée(s) estimée(s), `
-                + `${stat.trip_count} course(s) avec du temps réel`}
+                + `${observedTrips(stat)} course(s) avec du temps réel`}
             >
               <span className="slot-summary-label">Suivies</span>
               <strong>{stat.estimated_trip_count} sur {planned}</strong>

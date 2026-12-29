@@ -1,6 +1,7 @@
 // Présentation d'une ligne rendue côté serveur (référencement) : terminus, arrêts, temps de trajet,
 // ponctualité et suivi sur les dernières journées calculées ; chaque page de ligne a un contenu propre.
 import { DAY_ON_TIME_GREEN_MIN, DAY_ON_TIME_ORANGE_MIN, onTimeShareStatus, ON_TIME_MAX_SEC, type DelayStatus } from './delays.ts';
+import { earlyShare, earlyStatus, EARLY_SHARE_ORANGE, formatEarlyShare, type PassageCounts } from './earlyPassages.ts';
 import { getLineGroupId, type LineGroupId } from './lineGroups.ts';
 
 export const SUMMARY_DAYS = 7;
@@ -34,6 +35,7 @@ export type LineSummaryData = {
   onTimeTrips: number; // dont à ±ON_TIME_MAX_SEC
   gpsArrivalTrips: number; // dont mesurées par GPS
   medianEndDelaySec: number | null;
+  early: PassageCounts; // passages mesurés aux arrêts intermédiaires, dont en avance
   directions: LineDirectionSummary[];
 };
 
@@ -159,6 +161,15 @@ export function lineCard(data: LineSummaryData): LineCard {
       tone: onTimeShareStatus(share),
     });
   }
+  const early = earlyShare(data.early);
+  if (early !== null) {
+    figures.push({
+      value: formatEarlyShare(early),
+      label: 'des passages en avance aux arrêts',
+      detail: 'de plus d’1 min : on rate son véhicule même en arrivant à l’heure',
+      tone: earlyStatus(early),
+    });
+  }
   figures.push(...routeFigures(main));
   const perDay = Math.round(data.plannedTrips / data.dayCount);
   figures.push({ value: integer(perDay), label: perDay > 1 ? 'courses par jour' : 'course par jour', detail: 'en moyenne' });
@@ -179,7 +190,9 @@ export function lineCard(data: LineSummaryData): LineCard {
   let note = `${days} : ${known}.`;
   if (others.length > MAX_LISTED_TERMINUS) note += ' Certaines courses ont un autre terminus.';
   else if (others.length > 0) note += ` Autres terminus de certaines courses : ${joinNames(others.map(({ directionId }) => directionId))}.`;
-  return { lineId: data.lineId, lead: leadSentence(data, main), figures, note };
+  const warning = early !== null && early >= EARLY_SHARE_ORANGE
+    ? ` Attention, environ un passage sur ${Math.round(1 / early)} est en avance.` : '';
+  return { lineId: data.lineId, lead: `${leadSentence(data, main)}${warning}`, figures, note };
 }
 
 /** Fin de la meta description d'une ligne, ou null sans ponctualité. */

@@ -1,4 +1,5 @@
 import { pool } from '@/lib/db';
+import { earlyPassagesSql, groupEarlyStops, type EarlyStopRow } from '@/lib/earlyPassages';
 import { cachedByLine } from '@/lib/lineCache';
 import { lineMapEnds, lineMapSections, sectionKey, type LinePatternRow } from '@/lib/slowSegmentsMap';
 import {
@@ -111,6 +112,17 @@ const DELAYS_SQL = `
   ) AS courses
   GROUP BY GROUPING SETS ((direction_id, moment), (moment))`;
 
+/** Passages en avance par arrêt et par terminus, avance médiane de ceux-ci. */
+const EARLY_STOPS_SQL = `
+  SELECT direction_id, passages.stop_id, COALESCE(min(stops.stop_name), passages.stop_id) AS stop_name,
+         count(*)::int AS passages,
+         count(*) FILTER (WHERE early)::int AS early_passages,
+         percentile_cont(0.5) WITHIN GROUP (ORDER BY passages.delay_sec) FILTER (WHERE early) AS delay_sec
+  FROM (${earlyPassagesSql('arrets.line_id = $1 AND arrets.service_date = ANY($2::date[])')}
+  ) AS passages
+  LEFT JOIN stops ON stops.stop_id = passages.stop_id
+  GROUP BY direction_id, passages.stop_id`;
+
 /** Journées retenues, d'après la dernière journée calculée du réseau. */
 async function measuredPeriod(): Promise<{ lastDate: string | null; dates: string[] }> {
   const latest = await pool.query<{ last_date: string | null }>(
@@ -134,7 +146,7 @@ const cachedMeasures = cachedByLine(async (lineId: string) => {
     ]);
     return { delayRows: delays.rows, moment, rows: segments.rows };
   };
-  const [days, directions, { delayRows, moment, rows }] = await Promise.all([
+  const [days, directions, { delayRows, moment, rows }, early] = await Promise.all([
     pool.query<{ service_date: string }>(
       `SELECT DISTINCT to_char(service_date, 'YYYY-MM-DD') AS service_date
        FROM trip_stop_delays
@@ -150,6 +162,7 @@ const cachedMeasures = cachedByLine(async (lineId: string) => {
       [lineId, dates],
     ),
     loadSegments(),
+    pool.query<EarlyStopRow>(EARLY_STOPS_SQL, [lineId, dates]),
   ]);
   const main = mainDirections(directions.rows);
   return {
@@ -157,6 +170,7 @@ const cachedMeasures = cachedByLine(async (lineId: string) => {
     dates,
     measuredDates: days.rows.map((row) => row.service_date),
     rows,
+    earlyStops: groupEarlyStops(early.rows),
     worstMoment: moment,
     delays: delaysAt(delayRows, moment, main),
     groups: withMainDirections(groupSlowSegments(rows), main, rows, () => true),
@@ -166,7 +180,7 @@ const cachedMeasures = cachedByLine(async (lineId: string) => {
 });
 
 export async function loadSlowSegments(lineId: string): Promise<SlowSegmentsResponse> {
-  const { measuredDates, rows, groups, slowdowns, worstMoment: moment, delays } = await cachedMeasures(lineId);
+  const { measuredDates, rows, groups, slowdowns, worstMoment: moment, delays, earlyStops } = await cachedMeasures(lineId);
   return {
     lineId,
     firstDate: measuredDates[0] ?? null,
@@ -178,6 +192,7 @@ export async function loadSlowSegments(lineId: string): Promise<SlowSegmentsResp
     slowdowns,
     worstMoment: moment,
     delays,
+    earlyStops,
     roundedSchedule: hasRoundedSchedule(rows),
   };
 }

@@ -1,6 +1,7 @@
 // État du réseau affiché à l'accueil (doc/site.md, « Le réseau ces 7 derniers jours ») : mêmes
 // définitions que la présentation d'une ligne, sur toutes les lignes qui ont du temps réel.
 import { onTimeShareStatus, ON_TIME_MAX_SEC, type DelayStatus } from './delays.ts';
+import { earlyShare, earlyStatus, EARLY_SHARE_ORANGE, type PassageCounts } from './earlyPassages.ts';
 import { getLineGroupId, type LineGroupId } from './lineGroups.ts';
 import { formatMedianDelay, integer, SUMMARY_MIN_ARRIVALS, summaryPeriod, type LineFigure } from './lineSummary.ts';
 import { isSchoolHoliday } from './slowSegments.ts';
@@ -15,26 +16,38 @@ export type ArrivalCounts = {
   plannedTrips: number;
   arrivalTrips: number;
   onTimeTrips: number;
+  lateTrips: number; // plus de ON_TIME_MAX_SEC de retard
   gpsArrivalTrips: number;
 };
 export type NetworkData = {
   medianEndDelaySec: number | null;
   days: (ArrivalCounts & { date: string })[]; // AAAA-MM-JJ, dans l'ordre
   lines: (ArrivalCounts & { lineId: string })[]; // lignes avec au moins une arrivée connue
+  early: (PassageCounts & { lineId: string })[];
 };
 
 export type NetworkDay = { date: string; label: string; percent: number | null; status: DelayStatus };
-export type RankedLine = { lineId: string; name: string; percent: number; gpsPercent: number; status: DelayStatus };
+export type RankedLine = {
+  lineId: string;
+  name: string;
+  percent: number;
+  gpsPercent: number;
+  status: DelayStatus;
+  cause: string | null; // arrivées manquées : surtout en retard ou en avance, null sans aucune
+};
+export type EarlyLine = Pick<RankedLine, 'lineId' | 'name' | 'percent' | 'status'>;
 export type NetworkCard = {
   lead: string;
   figures: LineFigure[];
   days: NetworkDay[];
   best: RankedLine[];
   worst: RankedLine[];
+  early: EarlyLine[];
   note: string;
 };
 
 const SHORT_KINDS: Partial<Record<LineGroupId, string>> = { tramway: 'Tram', 'tb-lines': 'Trolleybus', bus: 'Bus' };
+const shortName = (lineId: string) => `${SHORT_KINDS[getLineGroupId(lineId)] ?? 'Ligne'} ${lineId}`;
 const WEEKDAYS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
 
 const percent = (part: number, total: number) => Math.round((part / total) * 100);
@@ -54,6 +67,25 @@ function leadSentence(share: number): string {
   return `${rounded % 10 === 0 ? count : `Plus de ${count}`} ${tenths > 1 ? 'sont' : 'est'} à l’heure.`;
 }
 
+function missedCause(earlyTrips: number, lateTrips: number): string | null {
+  if (earlyTrips + lateTrips === 0) return null;
+  return lateTrips >= earlyTrips ? 'surtout en retard' : 'surtout en avance';
+}
+
+/** Lignes qui passent le plus souvent en avance aux arrêts, dès EARLY_SHARE_ORANGE. */
+export function rankEarlyLines(lines: NetworkData['early']): EarlyLine[] {
+  return lines
+    .flatMap((line) => {
+      const share = earlyShare(line);
+      return share !== null && share >= EARLY_SHARE_ORANGE ? [{ lineId: line.lineId, share }] : [];
+    })
+    .sort((a, b) => b.share - a.share)
+    .slice(0, RANKING_SIZE)
+    .map(({ lineId, share }) => ({
+      lineId, name: shortName(lineId), percent: Math.round(share * 100), status: earlyStatus(share),
+    }));
+}
+
 /** Lignes classées de la plus à la moins ponctuelle ; aucune n'est dans les deux listes. */
 export function rankLines(lines: NetworkData['lines']): { best: RankedLine[]; worst: RankedLine[] } {
   const ranked = lines
@@ -61,12 +93,13 @@ export function rankLines(lines: NetworkData['lines']): { best: RankedLine[]; wo
       arrivalTrips >= RANKING_MIN_ARRIVALS && arrivalTrips >= plannedTrips * RANKING_MIN_COVERAGE))
     .sort((a, b) => b.onTimeTrips / b.arrivalTrips - a.onTimeTrips / a.arrivalTrips
       || b.arrivalTrips - a.arrivalTrips)
-    .map(({ lineId, arrivalTrips, onTimeTrips, gpsArrivalTrips }) => ({
+    .map(({ lineId, arrivalTrips, onTimeTrips, lateTrips, gpsArrivalTrips }) => ({
       lineId,
-      name: `${SHORT_KINDS[getLineGroupId(lineId)] ?? 'Ligne'} ${lineId}`,
+      name: shortName(lineId),
       percent: percent(onTimeTrips, arrivalTrips),
       gpsPercent: percent(gpsArrivalTrips, arrivalTrips),
       status: onTimeShareStatus(onTimeTrips / arrivalTrips),
+      cause: missedCause(arrivalTrips - onTimeTrips - lateTrips, lateTrips),
     }));
   const size = Math.min(RANKING_SIZE, Math.floor(ranked.length / 2));
   return { best: ranked.slice(0, size), worst: size === 0 ? [] : ranked.slice(-size).reverse() };
@@ -112,9 +145,11 @@ export function networkCard(data: NetworkData): NetworkCard | null {
       };
     }),
     ...rankLines(data.lines),
+    early: rankEarlyLines(data.early),
     note: `Journées calculées ${period}${holidays > 0 ? `, dont ${holidays} de vacances scolaires` : ''}. `
       + 'Métro, funiculaires et lignes sans temps réel non compris. '
       + `Classement : lignes ayant au moins ${RANKING_MIN_ARRIVALS} arrivées connues et `
-      + `${RANKING_MIN_COVERAGE * 100} % de leurs courses suivies jusqu’à l’arrivée.`,
+      + `${RANKING_MIN_COVERAGE * 100} % de leurs courses suivies jusqu’à l’arrivée. `
+      + 'Souvent en avance : part des passages mesurés par GPS plus d’une minute avant l’horaire, hors premier et derniers arrêts.',
   };
 }

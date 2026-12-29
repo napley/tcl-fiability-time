@@ -1,6 +1,7 @@
 import { cache } from 'react';
 import { pool } from '@/lib/db';
 import { ON_TIME_MAX_SEC } from '@/lib/delays';
+import { earlyPassagesSql } from '@/lib/earlyPassages';
 import { SUMMARY_DAYS, type LineSummaryData } from '@/lib/lineSummary';
 
 /** Lignes présentes dans les statistiques, triées (même source que /api/lines). */
@@ -126,7 +127,7 @@ const DIRECTIONS_SQL = `
 
 /** Résumé des SUMMARY_DAYS dernières journées calculées de la ligne, null sans données. */
 export const loadLineSummary = cache(async (lineId: string): Promise<LineSummaryData | null> => {
-  const [result, directions] = await Promise.all([pool.query<SummaryRow>(
+  const [result, directions, early] = await Promise.all([pool.query<SummaryRow>(
     `WITH recent AS (${RECENT_DAYS_SQL}
      )
      SELECT
@@ -146,7 +147,15 @@ export const loadLineSummary = cache(async (lineId: string): Promise<LineSummary
      WHERE journeys.line_id = $1
        AND journeys.service_date IN (SELECT service_date FROM recent)`,
     [lineId, SUMMARY_DAYS, ON_TIME_MAX_SEC],
-  ), pool.query<DirectionRow>(DIRECTIONS_SQL, [lineId, SUMMARY_DAYS])]);
+  ), pool.query<DirectionRow>(DIRECTIONS_SQL, [lineId, SUMMARY_DAYS]),
+  pool.query<{ passages: number; early_passages: number }>(
+    `WITH recent AS (${RECENT_DAYS_SQL}
+     )
+     SELECT count(*)::int AS passages, count(*) FILTER (WHERE early)::int AS early_passages
+     FROM (${earlyPassagesSql('arrets.line_id = $1 AND arrets.service_date IN (SELECT service_date FROM recent)')}
+     ) AS passages`,
+    [lineId, SUMMARY_DAYS],
+  )]);
   const row = result.rows[0];
   if (!row || !row.first_date || row.planned_trips === 0) return null;
   return {
@@ -159,6 +168,7 @@ export const loadLineSummary = cache(async (lineId: string): Promise<LineSummary
     onTimeTrips: row.on_time_trips,
     gpsArrivalTrips: row.gps_arrival_trips,
     medianEndDelaySec: row.median_end_delay_sec,
+    early: { passages: early.rows[0].passages, earlyPassages: early.rows[0].early_passages },
     directions: directions.rows.map((direction) => ({
       directionId: direction.direction_id,
       plannedTrips: direction.planned_trips,
