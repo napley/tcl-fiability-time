@@ -38,6 +38,7 @@ import { audienceSignal, sendAudienceSignal } from '@/lib/audience';
 import { fetchTripShape, splitDetours, straightShape } from '@/lib/tripShape';
 import type { TripDetour, TripJourney, TripShapeResponse, TripStop, TripStopsResponse } from '@/types';
 import dynamic from 'next/dynamic';
+import DirectionName from './DirectionName';
 import DelayCurve from './DelayCurve';
 import MeasuredMark from './MeasuredMark';
 
@@ -767,7 +768,7 @@ export default function TripView({ lineId, serviceDate, journey }: TripViewProps
             tabIndex={-1}
             title={`${journeyDataStatus(journey)}\nIdentifiant de la course dans le GTFS : ${journey.vehicle_label}`}
           >
-            Course de {formatJourneyTime(journey.scheduled_departure_time_sec)} → {journey.direction_id}
+            Course de {formatJourneyTime(journey.scheduled_departure_time_sec)} <DirectionName name={journey.direction_id} />
           </h3>
         </div>
         <TripSummary journey={journey} hasStops={hasStops} />

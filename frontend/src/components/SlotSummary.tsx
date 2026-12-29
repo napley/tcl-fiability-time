@@ -1,17 +1,7 @@
 import { formatCompactDelta, getDifferenceClass, plannedTrips } from '@/lib/journeys';
 import { observedTrips } from '@/lib/observedTrips';
 import type { HourlyStat } from '@/types';
-
-function DirectionName({ name }: { name: string }) {
-  return (
-    <span className="slot-summary-direction">
-      <svg className="hour-tooltip-direction-icon" viewBox="0 0 20 20" aria-hidden="true">
-        <path d="M3 10h13m-5-5 5 5-5 5" />
-      </svg>
-      {name}
-    </span>
-  );
-}
+import DirectionName from './DirectionName';
 
 /**
  * Récapitulatif d'un terminus sur un créneau, sur deux lignes : le terminus, puis chaque

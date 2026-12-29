@@ -13,5 +13,6 @@ export default function PageHeading({ initialLine }: { initialLine: string | nul
     return () => window.removeEventListener(LINE_CHANGE_EVENT, onLineChange);
   }, []);
 
-  return <h1>{pageHeading(lineId)}</h1>;
+  // `data-line` : ligne choisie, les étapes d’accueil se masquent sur mobile (globals.css).
+  return <h1 data-line={lineId || undefined}>{pageHeading(lineId)}</h1>;
 }

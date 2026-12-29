@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
+import DirectionName from './DirectionName';
 import MapCredits from './MapCredits';
 import { DRIFT_SLOW_MAX_SEC, DRIFT_STEADY_MAX_SEC, STATUS_COLORS } from '@/lib/delays';
 import { formatAdvance, formatEarlyShare } from '@/lib/earlyPassages';
@@ -295,7 +296,7 @@ function GroupCard({ lineId, view, group, rows, moment, extra, earlyStops }: Gro
 
   return (
     <div className="slow-segments-group">
-      <h3>Vers {group.direction_id}</h3>
+      <h3><DirectionName name={group.direction_id} /></h3>
       <div>
         {rows.length > 0 ? (
           <div className="slow-segments-row is-head" aria-hidden="true">
@@ -434,7 +435,7 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
           <ul>
             {data.delays.map((delay) => (
               <li key={delay.direction_id}>
-                Vers {delay.direction_id} : {delayText(delay, data.groups.find((group) => group.direction_id === delay.direction_id))}
+                <DirectionName name={delay.direction_id} /> : {delayText(delay, data.groups.find((group) => group.direction_id === delay.direction_id))}
               </li>
             ))}
           </ul>

@@ -1399,11 +1399,16 @@ h1 {
   font-variant-numeric: tabular-nums;
 }
 
-.hour-tooltip-direction-icon {
-  flex: 0 0 15px;
-  width: 15px;
-  height: 15px;
-  margin-top: 1px;
+/* Terminus d'un sens (DirectionName) : flèche bleue puis nom, dans le texte comme en titre. */
+.direction-name {
+  font-weight: 700;
+}
+
+.direction-name-icon {
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.25em;
+  vertical-align: -0.18em;
   color: #2563eb;
   fill: none;
   stroke: currentColor;
@@ -1804,6 +1809,11 @@ h1 {
     gap: 4px;
     margin-top: 8px;
     font-size: 0.8rem;
+  }
+
+  /* Ligne déjà choisie : les étapes n'apprennent plus rien et repoussent les chiffres. */
+  .page-hero:has(h1[data-line]) + .page-steps {
+    display: none;
   }
 
   /* Période et comparaison repliées derrière « Plus de filtres ». */
@@ -3214,10 +3224,7 @@ h1 {
   font-size: 0.78rem;
 }
 
-.slot-summary-direction {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.slot-summary-row > .direction-name {
   min-width: 0;
   overflow: hidden;
   font-weight: 700;
@@ -4002,9 +4009,17 @@ h1 {
 li.slow-segments-row {
   position: relative;
   align-items: center;
-  min-height: 44px;
+  min-height: 34px;
+  padding-block: 6px;
   border-top: 1px solid #eef2f7;
   transition: background 120ms ease;
+}
+
+/* Au doigt, toute la ligne se touche : assez haute. */
+@media (pointer: coarse) {
+  li.slow-segments-row {
+    min-height: 44px;
+  }
 }
 
 li.slow-segments-row:hover {
@@ -4110,9 +4125,9 @@ li.slow-segments-row.is-selected {
   color: #991b1b;
 }
 
+/* « A → B » à la suite, sur deux lignes seulement faute de place. */
 button.slow-segments-name {
-  display: grid;
-  gap: 2px;
+  display: block;
   padding: 0;
   border: 0;
   background: none;
@@ -4316,10 +4331,6 @@ button.slow-segments-name:focus-visible::after {
 
   .slow-segments-name {
     flex-basis: 100%;
-  }
-
-  button.slow-segments-name {
-    display: block;
   }
 
   /* Un arrêt en avance n'a que deux valeurs : elles tiennent à côté de son nom. */
