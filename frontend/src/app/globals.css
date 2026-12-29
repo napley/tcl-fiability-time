@@ -240,7 +240,6 @@ h1 {
 }
 
 .line-summary .line-summary-lead {
-  max-width: 60ch;
   color: #10233f;
   font-size: clamp(1.05rem, 2vw, 1.25rem);
   font-weight: 700;
@@ -661,7 +660,6 @@ h1 {
 }
 
 .hourly-detail-intro {
-  max-width: 90ch;
   margin: 0 0 16px;
   color: #475569;
   font-size: 0.9rem;
