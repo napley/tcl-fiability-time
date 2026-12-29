@@ -117,6 +117,15 @@ test('slowMapData : couleur de la pire moyenne, pire tronçon au-dessus, tronço
   assert.equal(slowMapData([], group).bounds, null);
 });
 
+test('slowMapData : arrêts en avance placés sur le tracé, hors tracé omis', () => {
+  const sections = lineMapSections([pattern([1, 2, 3], 97)], listed);
+  const stop = (stop_id: string) => ({ stop_id, stop_name: `A${stop_id}`, share: 0.3, delay_sec: -186 });
+  const { early } = slowMapData(sections, group, [stop('2'), stop('3'), stop('42')]);
+  assert.deepEqual(early.features.map(({ properties, geometry }) => [properties.key, geometry.coordinates]), [
+    ['arret:2', segment(2, 3).coordinates[0]], ['arret:3', segment(2, 3).coordinates[1]],
+  ]);
+});
+
 test('carte des vitesses : distance du tracé, couleur par moment, gris sans mesure', () => {
   // 0,01° de latitude : 1 112 m.
   const line: [number, number][] = [[4.8, 45.7], [4.8, 45.71]];

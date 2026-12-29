@@ -3,6 +3,7 @@
  * présentation d'une ligne, à « Où la ligne perd du temps » et au classement de l'accueil.
  */
 import type { DelayStatus } from './delays.ts';
+import type { EarlyStop } from '@/types';
 
 /** Avance à partir de laquelle un voyageur arrivé à l'heure rate son bus : au-delà de la précision GPS et de l'arrondi. */
 export const EARLY_PASSAGE_SEC = 60;
@@ -66,7 +67,6 @@ export function formatAdvance(delaySec: number): string {
   return `${(Math.round(-delaySec / 6) / 10).toLocaleString('fr-FR', { minimumFractionDigits: 1 })} min`;
 }
 
-export type EarlyStop = { stop_id: string; stop_name: string; share: number; delay_sec: number };
 export type EarlyStopRow = {
   direction_id: string; stop_id: string; stop_name: string; passages: number; early_passages: number; delay_sec: number | null;
 };

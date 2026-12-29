@@ -5,7 +5,7 @@
 import { sectionTimes, worstMean, type SegmentRow } from './slowSegments.ts';
 import { DRIFT_COLORS, toTripShape, type PatternShapeRow } from './tripShape.ts';
 import { driftClass } from './tripStops.ts';
-import type { LineMapEnd, LineMapSection, SectionTimes, SlowSegment, SlowSegmentGroup } from '@/types';
+import type { EarlyStop, LineMapEnd, LineMapSection, SectionTimes, SlowSegment, SlowSegmentGroup } from '@/types';
 
 /** Motif vers un terminus (suite d'arrêts), nombre de courses et tronçons de `pattern_shapes`. */
 export interface LinePatternRow extends PatternShapeRow {
@@ -25,6 +25,9 @@ export type { Section };
 export function sectionKey({ from_stop_id, to_stop_id }: Section): string {
   return `${from_stop_id}|${to_stop_id}`;
 }
+
+/** Clé d'un arrêt en avance choisi dans la liste ou sur la carte, distincte de `sectionKey`. */
+export const earlyStopKey = (stopId: string) => `arret:${stopId}`;
 
 /**
  * Tronçons à dessiner, une fois chacun : ceux des motifs courants et tous les tronçons de la liste
@@ -124,9 +127,10 @@ export function sectionBounds(sections: LineMapSection[]): MapBounds | null {
 
 /**
  * Données de la carte : tous les tronçons (`route`), les tronçons lents colorés par leur pire
- * moyenne (`slow`), le pire dessiné en dernier, et leurs extrémités (`ends`).
+ * moyenne (`slow`), le pire dessiné en dernier, leurs extrémités (`ends`) et les arrêts souvent en
+ * avance (`early`), placés au bout du tronçon qui en part ou y arrive.
  */
-export function slowMapData(sections: LineMapSection[], group: SlowSegmentGroup) {
+export function slowMapData(sections: LineMapSection[], group: SlowSegmentGroup, earlyStops: EarlyStop[] = []) {
   const byKey = new Map(sections.map((section) => [sectionKey(section), section]));
   const line = <T extends object>(section: LineMapSection, properties: T) => ({
     type: 'Feature' as const,
@@ -153,6 +157,18 @@ export function slowMapData(sections: LineMapSection[], group: SlowSegmentGroup)
           geometry: { type: 'Point' as const, coordinates },
           properties: { color },
         }))),
+    },
+    early: {
+      type: 'FeatureCollection' as const,
+      features: earlyStops.flatMap(({ stop_id }) => {
+        const coordinates = sections.find((section) => section.from_stop_id === stop_id)?.coordinates[0]
+          ?? sections.find((section) => section.to_stop_id === stop_id)?.coordinates.at(-1);
+        return coordinates ? [{
+          type: 'Feature' as const,
+          geometry: { type: 'Point' as const, coordinates },
+          properties: { key: earlyStopKey(stop_id) },
+        }] : [];
+      }),
     },
     bounds: sectionBounds(sections),
     approximate: sections.some((section) => !section.on_route),

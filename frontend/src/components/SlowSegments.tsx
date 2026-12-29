@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 import MapCredits from './MapCredits';
-import { DRIFT_SLOW_MAX_SEC, DRIFT_STEADY_MAX_SEC } from '@/lib/delays';
+import { DRIFT_SLOW_MAX_SEC, DRIFT_STEADY_MAX_SEC, STATUS_COLORS } from '@/lib/delays';
 import { formatAdvance, formatEarlyShare } from '@/lib/earlyPassages';
 import { summaryPeriod } from '@/lib/lineSummary';
 import {
@@ -23,9 +23,9 @@ import {
   slowdownsHeadline,
   slowSegmentsHeadline,
 } from '@/lib/slowSegments';
-import { NO_SPEED_COLOR, sectionKey, SPEED_CLASSES, type SpeedMoment } from '@/lib/slowSegmentsMap';
+import { earlyStopKey, NO_SPEED_COLOR, sectionKey, SPEED_CLASSES, type SpeedMoment } from '@/lib/slowSegmentsMap';
 import { driftClass } from '@/lib/tripStops';
-import type { DayMoment, EmptyGroupReason, SlowdownGroup, SlowSegmentGroup, SlowSegmentsResponse } from '@/types';
+import type { DayMoment, EarlyStop, EmptyGroupReason, SlowdownGroup, SlowSegmentGroup, SlowSegmentsResponse } from '@/types';
 
 // Chargée quand un bloc approche de l'écran : ni MapLibre ni le fond de carte n'alourdissent la page avant.
 const SlowSegmentsMap = dynamic(() => import('./SlowSegmentsMap'), {
@@ -54,13 +54,13 @@ export type SlowView = 'slowdown' | 'schedule';
 
 const VIEW_LABELS: Record<SlowView, string> = {
   slowdown: 'Ralentissements',
-  schedule: 'Retard sur l’horaire',
+  schedule: 'Retard et avance',
 };
 
 /** Question à laquelle répond chaque onglet, sous son nom. */
 const VIEW_HINTS: Record<SlowView, string> = {
   slowdown: 'Où roule-t-elle moins vite aux heures de pointe ?',
-  schedule: 'Où et quand prend-elle du retard ?',
+  schedule: 'Où prend-elle du retard, où passe-t-elle trop tôt ?',
 };
 
 interface CardValue {
@@ -181,7 +181,7 @@ function MapLegend({ view }: { view: SlowView }) {
           {SPEED_CLASSES.map(({ color, label }) => (
             <span key={label}><i style={{ backgroundColor: color }} />{label}</span>
           ))}
-          <span><i style={{ backgroundColor: NO_SPEED_COLOR }} />non mesuré (premier tronçon) ou trop peu de passages</span>
+          <span><i style={{ backgroundColor: NO_SPEED_COLOR }} />vitesse inconnue</span>
           <span><i className="is-outlined" />tronçon du tableau</span>
         </>
       ) : (
@@ -189,6 +189,7 @@ function MapLegend({ view }: { view: SlowView }) {
           <span>retard pris au pire moment</span>
           <span><i className="is-slow" />plus de {minutes(DRIFT_STEADY_MAX_SEC)} min</span>
           <span><i className="is-bad" />plus de {minutes(DRIFT_SLOW_MAX_SEC)} min</span>
+          <span><i className="is-stop" style={{ backgroundColor: STATUS_COLORS.bleu }} />arrêt où elle passe souvent en avance</span>
           <span><i className="is-route" />reste de la ligne</span>
         </>
       )}
@@ -200,7 +201,7 @@ function MapLegend({ view }: { view: SlowView }) {
 /** Bloc d'un terminus sans tronçon retenu : pourquoi. */
 function emptyText(view: SlowView, reason: EmptyGroupReason | undefined): string {
   if (reason?.kind === 'shared') return `Tronçons communs avec le sens vers ${reason.direction_id} : voir son bloc.`;
-  if (reason?.kind === 'insufficient') return 'Pas assez de passages mesurés pour le dire.';
+  if (reason?.kind === 'insufficient') return 'Trop peu de courses à ces heures pour le dire.';
   return view === 'slowdown' ? 'Aucun ralentissement marqué dans ce sens.'
     : 'Aucun tronçon ne fait perdre plus d’une minute à lui seul.';
 }
@@ -211,12 +212,54 @@ interface GroupCardProps {
   group: SlowSegmentGroup | SlowdownGroup;
   rows: CardRow[];
   moment: SpeedMoment;
-  /** Pire moment de la ligne, quatrième colonne de « Retard sur l'horaire » hors heures de pointe. */
+  /** Pire moment de la ligne, quatrième colonne de « Retard et avance » hors heures de pointe. */
   extra: DayMoment | null;
+  /** Arrêts souvent en avance dans ce sens (« Retard et avance »). */
+  earlyStops: EarlyStop[];
+}
+
+/** Constante : une nouvelle liste à chaque rendu recréerait la carte. */
+const NO_EARLY_STOPS: EarlyStop[] = [];
+
+/** Arrêts où la ligne passe souvent en avance dans ce sens, sous ses tronçons en retard. */
+function EarlyStops({ stops, selected, onSelect }: { stops: EarlyStop[]; selected: string | null; onSelect: (key: string) => void }) {
+  return (
+    <>
+      <div className="slow-segments-row is-head is-early" aria-hidden="true">
+        <span className="slow-segments-name">Arrêts où elle passe souvent en avance</span>
+        <div className="slow-segments-values is-two">
+          <span><b>En avance</b>des passages</span>
+          <span><b>Avance</b>médiane</span>
+        </div>
+      </div>
+      <ul>
+        {stops.map(({ stop_id, stop_name, share, delay_sec }) => {
+          const key = earlyStopKey(stop_id);
+          return (
+            <li key={key} className={`slow-segments-row${selected === key ? ' is-selected' : ''}`}>
+              <button type="button" className="slow-segments-name" title="Voir cet arrêt sur la carte" onClick={() => onSelect(key)}>
+                <span>{stop_name}</span>
+              </button>
+              <div className="slow-segments-values is-two">
+                <span className="slow-segments-value">
+                  <span className="visually-hidden">Passages en avance : </span>
+                  <span className="slow-segments-pill is-early">{formatEarlyShare(share)}</span>
+                </span>
+                <span className="slow-segments-value">
+                  <span className="visually-hidden">Avance médiane : </span>
+                  <span>{formatAdvance(delay_sec)}</span>
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
 }
 
 /** Bloc d'un terminus : ses tronçons, puis la carte de ce sens. */
-function GroupCard({ lineId, view, group, rows, moment, extra }: GroupCardProps) {
+function GroupCard({ lineId, view, group, rows, moment, extra, earlyStops }: GroupCardProps) {
   const headings = view === 'schedule' && extra
     ? [...HEADINGS.schedule, { name: 'Pire moment', detail: hours(extra) }] : HEADINGS[view];
   const valuesClass = `slow-segments-values${headings.length > 3 ? ' is-four' : ''}`;
@@ -274,6 +317,7 @@ function GroupCard({ lineId, view, group, rows, moment, extra }: GroupCardProps)
             </li>
           ))}
         </ul>
+        {earlyStops.length > 0 ? <EarlyStops stops={earlyStops} selected={selected} onSelect={showOnMap} /> : null}
       </div>
       <div ref={mapRef} className="slow-segments-map-place">
         {mapWanted ? (
@@ -281,6 +325,7 @@ function GroupCard({ lineId, view, group, rows, moment, extra }: GroupCardProps)
             lineId={lineId}
             view={view}
             group={group}
+            earlyStops={earlyStops}
             moment={moment}
             selected={selected}
             onSelect={setSelected}
@@ -327,6 +372,19 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
     .filter((item) => (item === 'slowdown' ? data.slowdowns : data.groups).length > 0);
   if (views.length === 0) return null;
   const view = views.includes(chosenView) ? chosenView : views[0];
+  const earlyByDirection = new Map(data.earlyStops.map(({ direction_id, stops }) => [direction_id, stops]));
+  // Pastilles des onglets : nombre de lignes affichées dans les blocs de chacun.
+  const listed = (groups: { segments: unknown[] }[]) => groups.reduce((total, { segments }) => total + segments.length, 0);
+  const badges: Record<SlowView, { count: number; one: string; many: string; className: string }[]> = {
+    slowdown: [{ count: listed(data.slowdowns), one: 'tronçon ralenti', many: 'tronçons ralentis', className: 'is-slow' }],
+    schedule: [
+      { count: listed(data.groups), one: 'tronçon en retard', many: 'tronçons en retard', className: 'is-slow' },
+      {
+        count: data.groups.reduce((total, { direction_id }) => total + (earlyByDirection.get(direction_id)?.length ?? 0), 0),
+        one: 'arrêt en avance', many: 'arrêts en avance', className: 'is-early',
+      },
+    ],
+  };
   const cards = view === 'slowdown'
     ? data.slowdowns.map((group) => ({ group, rows: slowdownRows(group) }))
     : data.groups.map((group) => ({ group, rows: scheduleRows(group, extra) }));
@@ -344,7 +402,12 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
               aria-pressed={item === view}
               onClick={() => setChosenView(item)}
             >
-              <strong>{VIEW_LABELS[item]}</strong>
+              <span className="slow-segments-view-title">
+                <strong>{VIEW_LABELS[item]}</strong>
+                {badges[item].filter(({ count }) => count > 0).map(({ count, one, many, className }) => (
+                  <span key={one} className={`slow-segments-pill ${className}`}>{count} {count > 1 ? many : one}</span>
+                ))}
+              </span>
               <span>{VIEW_HINTS[item]}</span>
             </button>
           ))}
@@ -353,7 +416,8 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
       <p className="slow-segments-period">
         {view === 'slowdown'
           ? `Temps de trajet réel entre deux arrêts aux heures de pointe, comparé aux heures calmes (avant ${CALM_HOURS.before} h et après ${CALM_HOURS.from} h). `
-          : 'Temps perdu en moyenne entre deux arrêts par rapport à l’horaire prévu. '}
+          : 'Retard : temps perdu en moyenne entre deux arrêts par rapport à l’horaire prévu. En avance : passage plus '
+            + 'd’une minute trop tôt ; même en arrivant à l’heure, on rate son véhicule. '}
         {periodText(data)}
       </p>
       {view === 'schedule' && worstMoment && data.delays.length > 0 ? (
@@ -400,33 +464,10 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
             rows={rows}
             moment={moment}
             extra={extra}
+            earlyStops={(view === 'schedule' && earlyByDirection.get(group.direction_id)) || NO_EARLY_STOPS}
           />
         ))}
       </div>
-      {data.earlyStops.length > 0 ? (
-        <div className="slow-segments-early">
-          <h3>Arrêts où elle passe souvent en avance</h3>
-          <p>
-            Passages plus d’une minute avant l’horaire, sans attente avant l’arrêt suivant : en arrivant à l’heure, on rate
-            son véhicule.
-          </p>
-          <div>
-            {data.earlyStops.map(({ direction_id, stops }) => (
-              <section key={direction_id}>
-                <h4>Vers {direction_id}</h4>
-                <ul>
-                  {stops.map(({ stop_id, stop_name, share, delay_sec }) => (
-                    <li key={stop_id}>
-                      <span>{stop_name}</span>
-                      <span><strong>{formatEarlyShare(share)}</strong> des passages, {formatAdvance(delay_sec)} d’avance</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
-        </div>
-      ) : null}
       <p className="slow-segments-note">
         {view === 'slowdown'
           ? 'Temps médians des courses mesurées par GPS, temps à l’arrêt compris.'

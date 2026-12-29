@@ -12,8 +12,11 @@ import {
 } from 'maplibre-gl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { addDirectionArrows, addEndLabels, FIT_OPTIONS, FRENCH_LOCALE, MAP_STYLE_URL, NO_WEBGL, sizeByZoom, webglAvailable } from '@/lib/mapBase';
+import { STATUS_COLORS } from '@/lib/delays';
+import { formatAdvance, formatEarlyShare } from '@/lib/earlyPassages';
 import { formatLostTime, formatRunTime, worstMean } from '@/lib/slowSegments';
 import {
+  earlyStopKey,
   sectionBounds,
   sectionKey,
   sectionSpeed,
@@ -22,7 +25,7 @@ import {
   type SpeedMoment,
 } from '@/lib/slowSegmentsMap';
 import type { SlowView } from './SlowSegments';
-import type { LineMapDirection, LineMapResponse, LineMapSection, SlowdownGroup, SlowSegment, SlowSegmentGroup } from '@/types';
+import type { EarlyStop, LineMapDirection, LineMapResponse, LineMapSection, SlowdownGroup, SlowSegment, SlowSegmentGroup } from '@/types';
 
 setWorkerUrl(`/api/map-worker?v=${getVersion()}`);
 
@@ -34,11 +37,11 @@ const ROUTE_COLOR = '#475569';
 /** Tronçon choisi sur la carte des vitesses : « A → B : 4 km/h (7 min 30) ». */
 function speedCaption(section: LineMapSection | undefined, moment: SpeedMoment): string | null {
   if (!section) return null;
-  if (!section.times) return 'Trop peu de passages mesurés sur ce tronçon';
+  if (!section.times) return 'Vitesse inconnue sur ce tronçon';
   const speed = sectionSpeed(section, moment);
   const name = `${section.times.from_name} → ${section.times.to_name}`;
   return speed === null
-    ? `${name} : trop peu de passages`
+    ? `${name} : vitesse inconnue, trop peu de courses à ces heures`
     : `${name} : ${Math.round(speed)} km/h (${formatRunTime(section.times[`${moment}_sec`])})`;
 }
 
@@ -48,14 +51,22 @@ function lostTimeCaption(segment: SlowSegment | undefined): string | null {
     : null;
 }
 
+function earlyCaption(stop: EarlyStop | undefined): string | null {
+  return stop
+    ? `${stop.stop_name} : ${formatEarlyShare(stop.share)} des passages en avance, de ${formatAdvance(stop.delay_sec)}`
+    : null;
+}
+
 interface SlowSegmentsMapProps {
   lineId: string;
   /** `slowdown` : vitesse réelle de toute la ligne ; `schedule` : tronçons en retard sur l'horaire. */
   view: SlowView;
   group: SlowSegmentGroup | SlowdownGroup;
+  /** Arrêts souvent en avance dans ce sens, points bleus (`schedule`). */
+  earlyStops: EarlyStop[];
   /** Moment dont la vitesse est affichée, commun à toutes les cartes (`slowdown`). */
   moment: SpeedMoment;
-  /** Tronçon choisi dans la liste ou sur la carte (`sectionKey`). */
+  /** Tronçon (`sectionKey`) ou arrêt en avance (`earlyStopKey`) choisi dans la liste ou sur la carte. */
   selected: string | null;
   onSelect: (key: string | null) => void;
 }
@@ -65,7 +76,7 @@ interface SlowSegmentsMapProps {
  * sa vitesse réelle, ceux de la liste cerclés de noir ; ou tracé gris et tronçons en retard en
  * couleur. Chargée quand son bloc approche de l'écran (SlowSegments).
  */
-export default function SlowSegmentsMap({ lineId, view, group, moment, selected, onSelect }: SlowSegmentsMapProps) {
+export default function SlowSegmentsMap({ lineId, view, group, earlyStops, moment, selected, onSelect }: SlowSegmentsMapProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -100,12 +111,17 @@ export default function SlowSegmentsMap({ lineId, view, group, moment, selected,
     if (!sections) return null;
     // `view` dit de quel type est `group` (SlowSegments).
     return view === 'slowdown'
-      ? { ...speedMapData(sections, new Set(group.segments.map(sectionKey))), ends: null }
-      : slowMapData(sections, group as SlowSegmentGroup);
-  }, [sections, view, group]);
+      ? { ...speedMapData(sections, new Set(group.segments.map(sectionKey))), ends: null, early: null }
+      : slowMapData(sections, group as SlowSegmentGroup, earlyStops);
+  }, [sections, view, group, earlyStops]);
 
-  /** Cadre le tronçon choisi, ou la ligne entière. */
+  /** Cadre le tronçon ou l'arrêt choisi, ou la ligne entière. */
   const frame = (map: MapLibreMap, key: string | null, duration: number) => {
+    const stop = data?.early?.features.find(({ properties }) => properties.key === key);
+    if (stop) {
+      map.easeTo({ center: stop.geometry.coordinates, zoom: 14, duration });
+      return;
+    }
     const section = key === null ? undefined : sections?.find((item) => sectionKey(item) === key);
     const bounds = section ? sectionBounds([section]) : data?.bounds;
     if (bounds) map.fitBounds(bounds, { padding: section ? 70 : LINE_PADDING, maxZoom: 15, duration });
@@ -196,11 +212,21 @@ export default function SlowSegmentsMap({ lineId, view, group, moment, selected,
         });
       }
       addDirectionArrows(map, 'line-route');
+      if (data.early) {
+        map.addSource('line-early', { type: 'geojson', data: data.early });
+        map.addLayer({
+          id: 'line-early', type: 'circle', source: 'line-early',
+          paint: {
+            'circle-radius': sizeByZoom(5, 7), 'circle-color': STATUS_COLORS.bleu,
+            'circle-stroke-width': 2, 'circle-stroke-color': '#ffffff',
+          },
+        });
+      }
       if (selectedRef.current) frame(map, selectedRef.current, 0);
     });
 
-    // Carte des vitesses : tout tronçon se lit ; carte des retards : ceux de la liste.
-    const pickable = data.ends === null ? ['line-route', 'line-route-dashed'] : ['line-slow'];
+    // Carte des vitesses : tout tronçon se lit ; carte des retards : tronçons et arrêts de la liste.
+    const pickable = data.ends === null ? ['line-route', 'line-route-dashed'] : ['line-slow', 'line-early'];
     const slowAt = ({ x, y }: { x: number; y: number }): string | null => {
       if (!pickable.every((layer) => map.getLayer(layer))) return null;
       const [feature] = map.queryRenderedFeatures(
@@ -244,7 +270,8 @@ export default function SlowSegmentsMap({ lineId, view, group, moment, selected,
   if (!data.bounds) return <p className="status-message">Le tracé de cette ligne n’est pas encore calculé.</p>;
   const caption = view === 'slowdown'
     ? speedCaption(sections?.find((item) => sectionKey(item) === selected), moment)
-    : lostTimeCaption((group as SlowSegmentGroup).segments.find((item) => sectionKey(item) === selected));
+    : lostTimeCaption((group as SlowSegmentGroup).segments.find((item) => sectionKey(item) === selected))
+      ?? earlyCaption(earlyStops.find((stop) => earlyStopKey(stop.stop_id) === selected));
   return (
     <div className="trip-map slow-segments-map">
       <div ref={frameRef} className="trip-map-frame">

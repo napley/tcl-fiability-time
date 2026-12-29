@@ -258,6 +258,14 @@ export interface SlowSegment {
   worst_sec: number | null;
 }
 
+/** Arrêt où la ligne passe souvent en avance : part des passages et avance médiane (négative). */
+export interface EarlyStop {
+  stop_id: string;
+  stop_name: string;
+  share: number;
+  delay_sec: number;
+}
+
 /** Plage d'heures, `from` inclus et `to` exclu. */
 export interface DayMoment {
   from: number;
@@ -324,7 +332,7 @@ export interface SlowSegmentsResponse {
   /** Retards à ce moment, par terminus principal assez mesuré. */
   delays: DirectionDelay[];
   /** Arrêts où la ligne passe souvent en avance, par terminus ; vide s'il n'y en a pas. */
-  earlyStops: { direction_id: string; stops: { stop_id: string; stop_name: string; share: number; delay_sec: number }[] }[];
+  earlyStops: { direction_id: string; stops: EarlyStop[] }[];
   /** Horaires ronds à la minute (bus) : un petit écart peut venir de l'arrondi. */
   roundedSchedule: boolean;
 }
