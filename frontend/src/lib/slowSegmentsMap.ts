@@ -53,17 +53,36 @@ export function lineMapSections(patterns: LinePatternRow[], listed: Set<string>,
   return [...sections.values()];
 }
 
-/** Départ et arrivée du motif le plus fréquent au tracé valide, pour situer le sens de circulation. */
-export function lineMapEnds(patterns: LinePatternRow[]): { start: LineMapEnd | null; end: LineMapEnd | null } {
+/**
+ * Bouts du motif le plus fréquent au tracé valide, pour situer le sens de circulation, et départs
+ * des autres branches dessinées : premier arrêt d'un motif courant, absent des motifs plus
+ * fréquents (une course partielle part d'un arrêt de la ligne : pas une branche).
+ */
+export function lineMapEnds(
+  patterns: LinePatternRow[],
+): { start: LineMapEnd | null; other_starts: LineMapEnd[]; end: LineMapEnd | null } {
+  const total = patterns.reduce((sum, pattern) => sum + pattern.trip_count, 0);
+  let start: LineMapEnd | null = null;
+  let end: LineMapEnd | null = null;
+  const otherStarts: LineMapEnd[] = [];
+  const known = new Set<string>();
   for (const pattern of patterns) {
     const { segments } = toTripShape(pattern, pattern.stop_ids.length);
     if (segments.length === 0) continue;
-    return {
-      start: { name: pattern.start_name, coordinates: segments[0].coordinates[0] },
-      end: { name: pattern.end_name, coordinates: segments[segments.length - 1].coordinates.at(-1) as Coordinate },
-    };
+    const from = { name: pattern.start_name, coordinates: segments[0].coordinates[0] };
+    if (start === null) {
+      start = from;
+      end = { name: pattern.end_name, coordinates: segments[segments.length - 1].coordinates.at(-1) as Coordinate };
+    } else if (
+      pattern.trip_count >= total * LINE_MAP_MIN_PATTERN_SHARE
+      && !known.has(pattern.stop_ids[0])
+      && ![start, ...otherStarts].some(({ name }) => name === from.name)
+    ) {
+      otherStarts.push(from);
+    }
+    pattern.stop_ids.forEach((stopId) => known.add(stopId));
   }
-  return { start: null, end: null };
+  return { start, other_starts: otherStarts, end };
 }
 
 type Coordinate = [number, number];

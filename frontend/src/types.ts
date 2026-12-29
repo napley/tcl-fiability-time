@@ -347,6 +347,8 @@ export interface LineMapDirection {
   direction_id: string;
   sections: LineMapSection[];
   start: LineMapEnd | null;
+  /** Départs des autres branches vers ce terminus (120 : St Cyr et St Fortunat). */
+  other_starts: LineMapEnd[];
   end: LineMapEnd | null;
 }
 

@@ -98,6 +98,8 @@ function buttonBoxes(width: number): ScreenBox[] {
 
 interface EndLabels {
   start: LineMapEnd | null;
+  /** Départs des autres branches. */
+  otherStarts?: LineMapEnd[];
   end: LineMapEnd | null;
   /** Traits du tracé, que les étiquettes évitent de couvrir. */
   route: [number, number][][];
@@ -110,12 +112,15 @@ interface EndLabels {
  * cadrage de départ, avec un point sur l'endroit exact : l'étiquette seule, au-dessus du trait,
  * laisserait croire que la ligne part de son autre bout.
  */
-export function addEndLabels(map: MapLibreMap, { start, end, route, dots }: EndLabels) {
+export function addEndLabels(map: MapLibreMap, { start, otherStarts = [], end, route, dots }: EndLabels) {
   const { clientWidth: width, clientHeight: height } = map.getContainer();
   const onScreen = route.flatMap((line) => densify(line.map((point) => map.project(point))));
   const reserved = buttonBoxes(width);
-  for (const place of [start, end]) if (place) reserved.push(dotBox(map.project(place.coordinates)));
-  for (const [kind, place] of [['Départ', start], ['Arrivée', end]] as const) {
+  for (const place of [start, ...otherStarts, end]) if (place) reserved.push(dotBox(map.project(place.coordinates)));
+  const places: [string, LineMapEnd | null][] = [
+    ['Départ', start], ...otherStarts.map((place): [string, LineMapEnd] => ['Départ', place]), ['Arrivée', end],
+  ];
+  for (const [kind, place] of places) {
     if (!place) continue;
     const { name, coordinates } = place;
     const arrival = kind === 'Arrivée' ? ' is-arrival' : '';

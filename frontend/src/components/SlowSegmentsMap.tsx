@@ -88,7 +88,7 @@ export default function SlowSegmentsMap({ lineId, view, group, moment, selected,
         if (!response.ok) throw new Error();
         const { directions } = await response.json() as LineMapResponse;
         setDirection(directions.find((item) => item.direction_id === group.direction_id)
-          ?? { sections: [], start: null, end: null });
+          ?? { sections: [], start: null, other_starts: [], end: null });
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailure('Impossible de charger le tracé de la ligne.');
@@ -139,8 +139,8 @@ export default function SlowSegmentsMap({ lineId, view, group, moment, selected,
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new FullscreenControl({ container: frameRef.current ?? container }), 'top-right');
 
-    const { start, end } = direction ?? { start: null, end: null };
-    addEndLabels(map, { start, end, route: (sections ?? []).map((section) => section.coordinates), dots: true });
+    const { start, other_starts: otherStarts, end } = direction ?? { start: null, other_starts: [], end: null };
+    addEndLabels(map, { start, otherStarts, end, route: (sections ?? []).map((section) => section.coordinates), dots: true });
 
     map.on('load', () => {
       const round = { 'line-cap': 'round', 'line-join': 'round' } as const;

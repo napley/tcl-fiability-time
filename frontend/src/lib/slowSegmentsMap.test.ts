@@ -53,7 +53,15 @@ test('lineMapEnds : bouts du motif le plus fréquent au tracé valide', () => {
   assert.deepEqual(start?.coordinates, segment(1, 2).coordinates[0]);
   assert.equal(end?.name, 'A3');
   assert.deepEqual(end?.coordinates, segment(2, 3).coordinates[1]);
-  assert.deepEqual(lineMapEnds([]), { start: null, end: null });
+  assert.deepEqual(lineMapEnds([]), { start: null, other_starts: [], end: null });
+});
+
+test('lineMapEnds : départ de chaque branche, sans les courses partielles ni les motifs rares', () => {
+  const names = (...patterns: LinePatternRow[]) => lineMapEnds(patterns).other_starts.map(({ name }) => name);
+  // 8 rejoint la ligne à 3 (branche) ; 2 est un arrêt de la ligne (course partielle) ; 9 est trop rare.
+  assert.deepEqual(names(pattern([1, 2, 3, 4], 60), pattern([8, 3, 4], 30), pattern([2, 3, 4], 8), pattern([9, 3, 4], 2)), ['A8']);
+  // Même lieu sous un autre arrêt (quai voisin) : pas une branche.
+  assert.deepEqual(names(pattern([1, 2, 3], 60), { ...pattern([7, 2, 3], 30), start_name: 'A1' }), []);
 });
 
 test('bestLabelBox : hors des boutons, dans la carte et à côté du tracé', () => {

@@ -14,6 +14,7 @@ Ce qui change pour le lecteur du site : **calculs** (ce qui modifie les chiffres
 - **Retard sur l’horaire** : moment de la journée où la ligne est le plus en retard, avec ses retards au départ et à l’arrivée, même quand aucun tronçon ne ressort ; ce moment a sa colonne dans le tableau (doc/site.md, « Où la ligne perd du temps »).
 - **Lignes suivies par GPS mais absentes du flux des passages** (cars, comme la 217) : leurs heures et leurs journées ne sont plus affichées comme seulement planifiées.
 - **Passages en avance** : part des passages plus d’une minute avant l’horaire dans la présentation de la ligne, arrêts concernés dans « Où la ligne perd du temps », lignes concernées à l’accueil (doc/calculs.md, « Passages en avance ») ; les lignes les moins ponctuelles précisent si elles sont surtout en retard ou en avance.
+- **Lignes à plusieurs branches** (120, tracé en Y) : le départ de chaque branche est nommé sur la carte de la ligne.
 - **Détail heure par heure** : dans son propre bloc, avec une introduction qui explique les barres.
 - **Mobile** : réglages et légende de « Où la ligne perd du temps » sans débordement, tableau des tronçons plus compact, étiquettes de départ et d’arrivée jamais coupées sur les cartes.
 - **Cartes** : flèches de sens de circulation et étiquettes « Départ » et « Arrivée » aussi sur la carte d’une course ; sur celles de la ligne, un point marque l’endroit exact du départ et de l’arrivée (doc/site.md, « Carte »).
