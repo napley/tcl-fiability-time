@@ -5,6 +5,7 @@ import {
   densify,
   dotBox,
   lineLength,
+  branchDirections,
   lineMapEnds,
   lineMapSections,
   sectionKey,
@@ -62,6 +63,15 @@ test('lineMapEnds : départ de chaque branche, sans les courses partielles ni le
   assert.deepEqual(names(pattern([1, 2, 3, 4], 60), pattern([8, 3, 4], 30), pattern([2, 3, 4], 8), pattern([9, 3, 4], 2)), ['A8']);
   // Même lieu sous un autre arrêt (quai voisin) : pas une branche.
   assert.deepEqual(names(pattern([1, 2, 3], 60), { ...pattern([7, 2, 3], 30), start_name: 'A1' }), []);
+});
+
+test('branchDirections : terminus d’une branche dessinée, pas celui d’une course partielle', () => {
+  const to = (direction_id: string, stops: number[], tripCount: number) => ({ ...pattern(stops, tripCount), direction_id });
+  const patterns = [
+    to('A4', [1, 2, 3, 4], 50), to('A1', [4, 3, 2, 1], 45), to('A4', [8, 3, 4], 5), to('A8', [4, 3, 8], 5), to('A2', [4, 3, 2], 1),
+  ];
+  assert.deepEqual(branchDirections(patterns, ['A4', 'A1']), ['A8']);
+  assert.deepEqual(branchDirections(patterns.slice(0, 2), ['A4', 'A1']), []);
 });
 
 test('bestLabelBox : hors des boutons, dans la carte et à côté du tracé', () => {

@@ -377,6 +377,16 @@ GPS_ORDER_TOLERANCE_M = 30
 # Avance maximale entre deux relevés situés, le long des arrêts (108 km/h, au-delà de toute
 # vitesse commerciale TCL) : écarte un relevé isolé projeté loin en avant.
 GPS_MAX_SPEED_MPS = 30
+# Trajet le plus cohérent (`_consistent_track`) : cherché quand le placement relevé par relevé en
+# laisse au moins GPS_RETRY_UNLOCATED hors parcours, et retenu s'il en explique autant de plus.
+# Mesuré sur les 17 et 18/12/2026 : sur 774 passages déplacés de plus d'une minute et vérifiables,
+# 703 plus proches du moment où le véhicule frôle l'arrêt, 13 plus éloignés.
+GPS_RETRY_UNLOCATED = 2
+# Coût d'un relevé laissé hors parcours (m), coût par mètre avancé (à égalité, l'endroit le moins
+# avancé l'emporte) et nombre de trajets suivis de front.
+GPS_UNLOCATED_COST_M = GPS_OFF_ROUTE_M
+GPS_ADVANCE_COST = 0.01
+GPS_KEPT_PATHS = 8
 
 
 def _project(point: Point, a: Point, b: Point) -> tuple[float, float]:
@@ -391,6 +401,63 @@ def _project(point: Point, a: Point, b: Point) -> tuple[float, float]:
     return distance_m(point, projected), fraction
 
 
+def _consistent_track(
+    track: list[tuple[datetime, Point]], stop_points: list[Point | None], lengths: list[float], offsets: list[float],
+) -> list[tuple[datetime, Point, int, float] | None]:
+    """Placement de l'ensemble des relevés qui s'écarte le moins du parcours (programmation
+    dynamique), sous les contraintes de `locate_track` : progression monotone, avance bornée.
+
+    Coût : distance de chaque relevé à son segment, GPS_UNLOCATED_COST_M par relevé hors parcours.
+    Sur une boucle, se placer trop tôt sur la branche du retour laisse les relevés suivants hors
+    parcours : ce trajet perd contre celui qui suit la boucle.
+    """
+    segments = len(stop_points) - 1
+    # Trajet : (coût, segment, abscisse, heure, chaîne (rang du relevé, segment, fraction, précédent)).
+    paths: list[tuple] = []
+    unlocated = 0.0
+    for rank, (moment, point) in enumerate(track):
+        reach = [
+            path[2] + GPS_MAX_SPEED_MPS * max((moment - path[3]).total_seconds(), 0) + GPS_OFF_ROUTE_M
+            for path in paths
+        ]
+        # Un trajet peut toujours commencer à ce relevé (les précédents restant hors parcours).
+        found = []
+        for index in range(segments):
+            if stop_points[index] is None or stop_points[index + 1] is None:
+                continue
+            distance, fraction = _project(point, stop_points[index], stop_points[index + 1])
+            if distance > GPS_OFF_ROUTE_M:
+                continue
+            offset = offsets[index] + fraction * lengths[index]
+            cost, chain = unlocated + GPS_ADVANCE_COST * offset, None
+            for path, limit in zip(paths, reach):
+                if path[1] <= index and offset <= limit:
+                    candidate = path[0] + GPS_ADVANCE_COST * max(0.0, offset - path[2])
+                    if candidate < cost:
+                        cost, chain = candidate, path[4]
+            found.append((cost + distance, index, offset, moment, (rank, index, fraction, chain)))
+        paths = [(path[0] + GPS_UNLOCATED_COST_M, *path[1:]) for path in paths] + found
+        paths = sorted(paths, key=lambda path: path[0])[:GPS_KEPT_PATHS]
+        unlocated += GPS_UNLOCATED_COST_M
+    located: list[tuple[datetime, Point, int, float] | None] = [None] * len(track)
+    chain = paths[0][4] if paths else None
+    while chain is not None:
+        rank, index, fraction, chain = chain
+        located[rank] = (*track[rank], index, fraction)
+    return located
+
+
+def _placement_cost(
+    track: list[tuple[datetime, Point]], stop_points: list[Point | None],
+    located: list[tuple[datetime, Point, int, float] | None],
+) -> float:
+    return sum(
+        GPS_UNLOCATED_COST_M if found is None
+        else _project(point, stop_points[found[2]], stop_points[found[2] + 1])[0]
+        for (_, point), found in zip(track, located)
+    )
+
+
 def locate_track(
     track: list[tuple[datetime, Point]], stop_points: list[Point | None],
 ) -> list[tuple[datetime, Point, int, float] | None]:
@@ -402,6 +469,10 @@ def locate_track(
     en distance le long des arrêts ; sinon un relevé isolé projeté loin en avant (segment voisin
     d'un autre tronçon) figerait la progression. Un segment dont un arrêt n'a pas de coordonnées
     compte pour une longueur nulle (avance non bornée sur lui).
+
+    Un relevé placé trop tôt sur la branche du retour d'une boucle (110 vers Gare de Vaise) fige
+    la progression et laisse les suivants hors parcours : si au moins `GPS_RETRY_UNLOCATED` le
+    sont, le trajet le plus cohérent (`_consistent_track`) le remplace s'il est nettement meilleur.
     """
     lengths = [
         distance_m(a, b) if a is not None and b is not None else 0.0
@@ -436,7 +507,12 @@ def locate_track(
         current = index
         previous = (moment, offsets[index] + fraction * lengths[index])
         located.append((moment, point, index, fraction))
-    return located
+    first = next((rank for rank, found in enumerate(located) if found is not None), None)
+    if first is None or sum(found is None for found in located[first:]) < GPS_RETRY_UNLOCATED:
+        return located
+    consistent = _consistent_track(track, stop_points, lengths, offsets)
+    gain = _placement_cost(track, stop_points, located) - _placement_cost(track, stop_points, consistent)
+    return consistent if gain >= GPS_RETRY_UNLOCATED * GPS_UNLOCATED_COST_M else located
 
 
 def gps_fallback_arrival(

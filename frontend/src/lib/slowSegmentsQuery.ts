@@ -1,7 +1,7 @@
 import { pool } from '@/lib/db';
 import { earlyPassagesSql, groupEarlyStops, type EarlyStopRow } from '@/lib/earlyPassages';
 import { cachedByLine } from '@/lib/lineCache';
-import { lineMapEnds, lineMapSections, sectionKey, type LinePatternRow } from '@/lib/slowSegmentsMap';
+import { branchDirections, lineMapEnds, lineMapSections, sectionKey, type LinePatternRow, type StopPattern } from '@/lib/slowSegmentsMap';
 import {
   CALM_HOURS,
   delaysAt,
@@ -146,7 +146,7 @@ const cachedMeasures = cachedByLine(async (lineId: string) => {
     ]);
     return { delayRows: delays.rows, moment, rows: segments.rows };
   };
-  const [days, directions, { delayRows, moment, rows }, early] = await Promise.all([
+  const [days, patterns, { delayRows, moment, rows }, early] = await Promise.all([
     pool.query<{ service_date: string }>(
       `SELECT DISTINCT to_char(service_date, 'YYYY-MM-DD') AS service_date
        FROM trip_stop_delays
@@ -154,17 +154,28 @@ const cachedMeasures = cachedByLine(async (lineId: string) => {
        ORDER BY 1`,
       [lineId, dates],
     ),
-    pool.query<{ direction_id: string; trip_count: number }>(
-      `SELECT direction_id, count(*)::int AS trip_count
-       FROM trip_stop_delays
-       WHERE line_id = $1 AND service_date = ANY($2::date[]) AND source = 'mesure'
-       GROUP BY direction_id`,
+    pool.query<StopPattern & { direction_id: string }>(
+      `SELECT motifs.*,
+              COALESCE(depart.stop_name, motifs.stop_ids[1]) AS start_name,
+              COALESCE(arrivee.stop_name, motifs.stop_ids[cardinality(motifs.stop_ids)]) AS end_name
+       FROM (
+         SELECT direction_id, stop_ids, count(*)::int AS trip_count
+         FROM trip_stop_delays
+         WHERE line_id = $1 AND service_date = ANY($2::date[]) AND source = 'mesure'
+         GROUP BY direction_id, stop_ids
+       ) AS motifs
+       LEFT JOIN stops AS depart ON depart.stop_id = motifs.stop_ids[1]
+       LEFT JOIN stops AS arrivee ON arrivee.stop_id = motifs.stop_ids[cardinality(motifs.stop_ids)]
+       ORDER BY motifs.trip_count DESC`,
       [lineId, dates],
     ),
     loadSegments(),
     pool.query<EarlyStopRow>(EARLY_STOPS_SQL, [lineId, dates]),
   ]);
-  const main = mainDirections(directions.rows);
+  const byDirection = Map.groupBy(patterns.rows, (row) => row.direction_id);
+  const frequent = mainDirections([...byDirection].map(([direction_id, motifs]) => (
+    { direction_id, trip_count: motifs.reduce((sum, { trip_count }) => sum + trip_count, 0) })));
+  const main = [...frequent, ...branchDirections(patterns.rows, frequent)];
   return {
     lastDate,
     dates,

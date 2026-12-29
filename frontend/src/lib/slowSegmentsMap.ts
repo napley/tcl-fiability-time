@@ -53,36 +53,59 @@ export function lineMapSections(patterns: LinePatternRow[], listed: Set<string>,
   return [...sections.values()];
 }
 
+/** Suite d'arrêts vers un terminus et nombre de courses, du plus fréquent au plus rare. */
+export type StopPattern = Pick<LinePatternRow, 'stop_ids' | 'start_name' | 'end_name' | 'trip_count'>;
+
 /**
- * Bouts du motif le plus fréquent au tracé valide, pour situer le sens de circulation, et départs
- * des autres branches dessinées : premier arrêt d'un motif courant, absent des motifs plus
- * fréquents (une course partielle part d'un arrêt de la ligne : pas une branche).
+ * Motifs qui ouvrent une autre branche vers le même terminus : motif courant dont le premier arrêt
+ * est absent des motifs plus fréquents (une course partielle part d'un arrêt de la ligne : pas une
+ * branche), une fois par nom de départ.
  */
+export function branchPatterns<T extends StopPattern>(patterns: T[]): T[] {
+  const total = patterns.reduce((sum, pattern) => sum + pattern.trip_count, 0);
+  const known = new Set<string>();
+  const names = new Set<string>();
+  return patterns.filter((pattern, index) => {
+    const branch = index > 0
+      && pattern.trip_count >= total * LINE_MAP_MIN_PATTERN_SHARE
+      && !known.has(pattern.stop_ids[0])
+      && !names.has(pattern.start_name);
+    pattern.stop_ids.forEach((stopId) => known.add(stopId));
+    if (index === 0 || branch) names.add(pattern.start_name);
+    return branch;
+  });
+}
+
+/**
+ * Terminus au bout d'une branche dessinée vers un terminus principal (120 : St Fortunat, 5 courses
+ * par jour) : la carte de l'autre sens nomme ce lieu, il a donc aussi son bloc.
+ */
+export function branchDirections(patterns: (StopPattern & { direction_id: string })[], main: string[]): string[] {
+  const starts = new Set(main.flatMap((directionId) => (
+    branchPatterns(patterns.filter((pattern) => pattern.direction_id === directionId)).map(({ start_name }) => start_name))));
+  const ends = new Map<string, string>(); // terminus -> dernier arrêt de son motif le plus fréquent
+  for (const { direction_id, end_name } of patterns) if (!ends.has(direction_id)) ends.set(direction_id, end_name);
+  return [...ends].flatMap(([directionId, endName]) => (
+    !main.includes(directionId) && starts.has(endName) ? [directionId] : []));
+}
+
+/** Bouts du motif le plus fréquent au tracé valide, pour situer le sens de circulation, et départs des autres branches. */
 export function lineMapEnds(
   patterns: LinePatternRow[],
 ): { start: LineMapEnd | null; other_starts: LineMapEnd[]; end: LineMapEnd | null } {
-  const total = patterns.reduce((sum, pattern) => sum + pattern.trip_count, 0);
-  let start: LineMapEnd | null = null;
-  let end: LineMapEnd | null = null;
-  const otherStarts: LineMapEnd[] = [];
-  const known = new Set<string>();
-  for (const pattern of patterns) {
+  const traced = patterns.flatMap((pattern) => {
     const { segments } = toTripShape(pattern, pattern.stop_ids.length);
-    if (segments.length === 0) continue;
-    const from = { name: pattern.start_name, coordinates: segments[0].coordinates[0] };
-    if (start === null) {
-      start = from;
-      end = { name: pattern.end_name, coordinates: segments[segments.length - 1].coordinates.at(-1) as Coordinate };
-    } else if (
-      pattern.trip_count >= total * LINE_MAP_MIN_PATTERN_SHARE
-      && !known.has(pattern.stop_ids[0])
-      && ![start, ...otherStarts].some(({ name }) => name === from.name)
-    ) {
-      otherStarts.push(from);
-    }
-    pattern.stop_ids.forEach((stopId) => known.add(stopId));
-  }
-  return { start, other_starts: otherStarts, end };
+    return segments.length === 0 ? [] : [{ ...pattern, traced: segments }];
+  });
+  if (traced.length === 0) return { start: null, other_starts: [], end: null };
+  const startOf = ({ start_name, traced: segments }: (typeof traced)[number]): LineMapEnd => (
+    { name: start_name, coordinates: segments[0].coordinates[0] });
+  const [first] = traced;
+  return {
+    start: startOf(first),
+    other_starts: branchPatterns(traced).map(startOf),
+    end: { name: first.end_name, coordinates: first.traced[first.traced.length - 1].coordinates.at(-1) as Coordinate },
+  };
 }
 
 type Coordinate = [number, number];

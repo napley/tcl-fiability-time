@@ -2,6 +2,7 @@ import io
 from array import array
 import json
 import lzma
+import math
 import tarfile
 import tempfile
 import unittest
@@ -787,6 +788,29 @@ class GpsFallbackTests(unittest.TestCase):
         # À vitesse plausible (1 km/min), la même avance est acceptée.
         located = locate_track([(at(5), along(0.5)), (at(7), along(2.5))], [STOPS[s] for s in self.STOPS[0]])
         self.assertEqual(located[1][2], 2)
+
+    def test_a_loop_passing_near_its_way_back_is_followed_in_order(self):
+        # Boucle : aller vers l'est (a → b), nord (c), retour vers l'ouest (d) 100 m au nord de
+        # l'aller, puis fin (e). La rue de l'aller s’écarte de 75 m vers le nord entre a et b : ses
+        # relevés sont plus près de la branche du retour (25 m) que de l’aller (75 m).
+        def at_xy(x, y):
+            return (45.75 + y / 111_195, 4.85 + x / (111_195 * math.cos(math.radians(45.75))))
+
+        points = [at_xy(0, 0), at_xy(1500, 0), at_xy(1500, 1000), at_xy(700, 1000), at_xy(700, 100), at_xy(-600, 100)]
+        track = [
+            (at(0), at_xy(0, 0)), (at(3), at_xy(600, 75)), (at(4), at_xy(1000, 0)), (at(5), at_xy(1500, 100)),
+            (at(6), at_xy(1500, 700)), (at(7), at_xy(1200, 1000)), (at(8), at_xy(700, 900)),
+            (at(9), at_xy(700, 300)), (at(10), at_xy(300, 100)), (at(11), at_xy(-300, 100)),
+        ]
+        located = locate_track(track, points)
+        self.assertEqual([found and found[2] for found in located], [0, 0, 0, 1, 1, 2, 3, 3, 4, 4])
+
+    def test_a_few_records_off_the_route_keep_the_simple_placement(self):
+        # Vrai écart au parcours : aucun trajet n'explique mieux ces relevés, ils restent hors parcours.
+        north = 400 / 111_195
+        track = self.TRACK[:3] + [(at(minute), (along(0.5 + minute / 100)[0] + north, along(0.6)[1])) for minute in (5, 6, 7)]
+        located = locate_track(track + [(at(15), along(1.5))], [STOPS[s] for s in self.STOPS[0]])
+        self.assertEqual([found and found[2] for found in located[-4:]], [None, None, None, 1])
 
     def gtfs(self):
         trips = {"bus": "C13", "tram": "T1", "complet": "C13", "modifie": "C13"}

@@ -147,6 +147,7 @@ Le demi-tour est placé au relevé le plus avancé sur la course quittée, ou au
 Dernier niveau (`gps_fallback_arrival`, `scripts/aggregation/positions.py`), après la mesure (rayon du terminus ou relais), l’estimation `E` au terminus et la fenêtre de 20 min : pour une course suivie par GPS **toujours sans arrivée**, dont le trajet n’est pas modifié côté arrivée.
 
 - **Position sur le parcours** (`locate_track`) : segments droits entre arrêts GTFS consécutifs (segment ignoré si un arrêt n’a pas de coordonnées). Chaque relevé postérieur à la sortie du rayon de départ y est projeté ; à plus de 150 m de tout segment, il est hors parcours (`GPS_OFF_ROUTE_M`). La progression ne recule jamais et n’avance pas plus vite que 30 m/s depuis le relevé situé précédent, plus 150 m (`GPS_MAX_SPEED_MPS`) : un relevé isolé projeté loin en avant ne la fige pas.
+- **Boucles** : quand l’aller et le retour sont proches, un relevé placé trop tôt sur le retour laisserait les suivants hors parcours. Dès 2 relevés hors parcours, le trajet le plus cohérent sur l’ensemble des relevés est cherché (`_consistent_track`) et retenu s’il est nettement meilleur. Règle générale, sans exception par ligne.
 - **Relevé retenu** : le premier à atteindre le **point le plus avancé** (le flux garde parfois un véhicule immobile sous la course une heure après) ; postérieur au départ mesuré s’il existe, sinon au départ prévu et au-delà du premier segment (le véhicule n’est peut-être pas parti).
 - **Pas de repli si la trace est entrée dans le rayon du terminus** après sa sortie du rayon de départ : l’arrivée n’y est pas datable (relevés trop espacés, ou boucle dont le terminus est le premier arrêt) et le dernier relevé serait une attente au terminus comptée comme du retard.
 - **Retard** = heure du relevé − horaire prévu interpolé à cet endroit (départ prévu de l’arrêt du segment + fraction du segment × durée prévue du segment), supposé conservé jusqu’au terminus ; seulement à 20 min prévues au plus du terminus (`GPS_FALLBACK_WINDOW`).
@@ -203,7 +204,7 @@ Un véhicule qui repart d’un arrêt avant l’heure se rate même en arrivant 
 
 - **Passage en avance** : plus de 60 s avant l’horaire (précision GPS et horaires ronds à la minute) **et** encore plus de 60 s à l’arrêt suivant ; sinon le véhicule a attendu son heure.
 - Courses mesurées par GPS seulement ; hors premier arrêt et deux derniers (l’avance au terminus ne gêne personne, et l’avant-dernier n’a que lui pour preuve de départ).
-- **Course écartée** si une avance se rattrape de plus de 5 min entre deux arrêts : sur une boucle, le véhicule peut être placé sur la mauvaise branche (110 vers Gare de Vaise).
+- **Course écartée** si une avance se rattrape de plus de 5 min entre deux arrêts : longue attente ou véhicule mal placé sur une boucle, l’heure de passage n’est pas sûre.
 - Part d’une ligne donnée dès 300 passages : orange dès 5 %, rouge dès 10 %.
 
 ### Couleurs
