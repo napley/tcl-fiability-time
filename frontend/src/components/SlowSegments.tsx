@@ -16,6 +16,7 @@ import {
   isPeak,
   MORNING_PEAK,
   peakHours,
+  quietHeadline,
   SLOWDOWN_BAD_SEC,
   SLOWDOWN_MIN_SEC,
   SLOWDOWN_MIN_SHARE,
@@ -170,8 +171,8 @@ function TableLegend({ view }: { view: SlowView }) {
   );
 }
 
-/** Légende commune à toutes les cartes, affichée une fois au-dessus des blocs. */
-function MapLegend({ view }: { view: SlowView }) {
+/** Légende commune à toutes les cartes, affichée une fois au-dessus des blocs : seulement ce qu'elles montrent. */
+function MapLegend({ view, hasRows, hasEarly }: { view: SlowView; hasRows: boolean; hasEarly: boolean }) {
   return (
     <p className="slow-segments-legend">
       <strong>Cartes</strong>
@@ -182,15 +183,21 @@ function MapLegend({ view }: { view: SlowView }) {
             <span key={label}><i style={{ backgroundColor: color }} />{label}</span>
           ))}
           <span><i style={{ backgroundColor: NO_SPEED_COLOR }} />vitesse inconnue</span>
-          <span><i className="is-outlined" />tronçon du tableau</span>
+          {hasRows ? <span><i className="is-outlined" />tronçon du tableau</span> : null}
         </>
       ) : (
         <>
-          <span>retard pris au pire moment</span>
-          <span><i className="is-slow" />plus de {minutes(DRIFT_STEADY_MAX_SEC)} min</span>
-          <span><i className="is-bad" />plus de {minutes(DRIFT_SLOW_MAX_SEC)} min</span>
-          <span><i className="is-stop" style={{ backgroundColor: STATUS_COLORS.bleu }} />arrêt où elle passe souvent en avance</span>
-          <span><i className="is-route" />reste de la ligne</span>
+          {hasRows ? (
+            <>
+              <span>retard pris au pire moment</span>
+              <span><i className="is-slow" />plus de {minutes(DRIFT_STEADY_MAX_SEC)} min</span>
+              <span><i className="is-bad" />plus de {minutes(DRIFT_SLOW_MAX_SEC)} min</span>
+            </>
+          ) : null}
+          {hasEarly ? (
+            <span><i className="is-stop" style={{ backgroundColor: STATUS_COLORS.bleu }} />arrêt où elle passe souvent en avance</span>
+          ) : null}
+          <span><i className="is-route" />{hasRows || hasEarly ? 'reste de la ligne' : 'tracé de la ligne'}</span>
         </>
       )}
       <span><b aria-hidden="true">➤</b> sens de circulation</span>
@@ -236,7 +243,7 @@ function EarlyStops({ stops, selected, onSelect }: { stops: EarlyStop[]; selecte
         {stops.map(({ stop_id, stop_name, share, delay_sec }) => {
           const key = earlyStopKey(stop_id);
           return (
-            <li key={key} className={`slow-segments-row${selected === key ? ' is-selected' : ''}`}>
+            <li key={key} className={`slow-segments-row is-stop${selected === key ? ' is-selected' : ''}`}>
               <button type="button" className="slow-segments-name" title="Voir cet arrêt sur la carte" onClick={() => onSelect(key)}>
                 <span>{stop_name}</span>
               </button>
@@ -373,6 +380,7 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
   if (views.length === 0) return null;
   const view = views.includes(chosenView) ? chosenView : views[0];
   const earlyByDirection = new Map(data.earlyStops.map(({ direction_id, stops }) => [direction_id, stops]));
+  const earlyCount = data.groups.reduce((total, { direction_id }) => total + (earlyByDirection.get(direction_id)?.length ?? 0), 0);
   // Pastilles des onglets : nombre de lignes affichées dans les blocs de chacun.
   const listed = (groups: { segments: unknown[] }[]) => groups.reduce((total, { segments }) => total + segments.length, 0);
   const badges: Record<SlowView, { count: number; one: string; many: string; className: string }[]> = {
@@ -380,18 +388,18 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
     schedule: [
       { count: listed(data.groups), one: 'tronçon en retard', many: 'tronçons en retard', className: 'is-slow' },
       {
-        count: data.groups.reduce((total, { direction_id }) => total + (earlyByDirection.get(direction_id)?.length ?? 0), 0),
-        one: 'arrêt en avance', many: 'arrêts en avance', className: 'is-early',
+        count: earlyCount, one: 'arrêt en avance', many: 'arrêts en avance', className: 'is-early',
       },
     ],
   };
   const cards = view === 'slowdown'
     ? data.slowdowns.map((group) => ({ group, rows: slowdownRows(group) }))
     : data.groups.map((group) => ({ group, rows: scheduleRows(group, extra) }));
+  const hasRows = cards.some(({ rows }) => rows.length > 0);
   return (
     <section className="slow-segments" aria-labelledby="slow-segments-title">
       <h2 id="slow-segments-title">{TITLE}</h2>
-      <p className="slow-segments-headline">{headline ? `Surtout ${headline}.` : 'Aucun point noir marqué.'}</p>
+      <p className="slow-segments-headline">{headline ? `Surtout ${headline}.` : quietHeadline(earlyCount)}</p>
       {views.length > 1 ? (
         <div className="slow-segments-views" role="group" aria-label="Mesure affichée">
           {views.map((item) => (
@@ -433,8 +441,8 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
         </div>
       ) : null}
       <div className="slow-segments-settings">
-        <TableLegend view={view} />
-        <MapLegend view={view} />
+        {hasRows ? <TableLegend view={view} /> : null}
+        <MapLegend view={view} hasRows={hasRows} hasEarly={earlyCount > 0} />
         {view === 'slowdown' ? (
           <div className="slow-segments-moment">
             <span id="slow-segments-moment-label">Vitesse affichée sur les cartes</span>
@@ -454,7 +462,7 @@ export default function SlowSegments({ lineId }: { lineId: string }) {
           </div>
         ) : null}
       </div>
-      <div className="slow-segments-groups">
+      <div className={`slow-segments-groups${cards.length === 1 ? ' is-single' : ''}`}>
         {cards.map(({ group, rows }) => (
           <GroupCard
             key={`${view}:${group.direction_id}`}

@@ -6,7 +6,7 @@ import MeasuredMark from './MeasuredMark';
 
 function Ranking({ title, lines, showCause = false }: { title: string; lines: (RankedLine | EarlyLine)[]; showCause?: boolean }) {
   return (
-    <div className="network-ranking">
+    <div className={`network-ranking${showCause ? ' has-cause' : ''}`}>
       <h3>{title}</h3>
       <ol>
         {lines.map((line) => {
@@ -20,8 +20,9 @@ function Ranking({ title, lines, showCause = false }: { title: string; lines: (R
                 <small>
                   {showCause && line.cause ? `${line.cause} · ` : null}<MeasuredMark /> {line.gpsPercent} % via GPS
                 </small>
-              ) : <small>des passages</small>}
+              ) : null}
               <strong className={`is-${status}`}>{percent} %</strong>
+              {'gpsPercent' in line ? null : <small>des passages aux arrêts</small>}
             </a>
           </li>
           );
@@ -61,7 +62,7 @@ export default async function NetworkOverview() {
         <div className="network-rankings">
           <Ranking title="Les plus ponctuelles" lines={card.best} />
           <Ranking title="Les moins ponctuelles" lines={card.worst} showCause />
-          {card.early.length > 0 ? <Ranking title="Souvent en avance aux arrêts" lines={card.early} /> : null}
+          {card.early.length > 0 ? <Ranking title="Souvent en avance" lines={card.early} /> : null}
         </div>
       ) : null}
       <p className="line-summary-note">{card.note}</p>

@@ -4,6 +4,7 @@ import {
   bestLabelBox,
   densify,
   dotBox,
+  isLoop,
   lineLength,
   branchDirections,
   lineMapEnds,
@@ -91,6 +92,15 @@ test('bestLabelBox : étiquette large sur une petite carte, jamais coupée ni su
   const box = bestLabelBox(point, { width: 180, height: 22 }, canvas, [], [dotBox(point), { left: 0, top: 0, right: 115, bottom: 48 }]);
   assert.ok(box.left >= 0 && box.right <= canvas.width && box.top >= 0 && box.bottom <= canvas.height);
   assert.ok(box.top >= point.y + 8 || box.bottom <= point.y - 8);
+});
+
+test('isLoop : retour au même endroit, même sur un quai voisin', () => {
+  const end = (name: string, lat: number) => ({ name, coordinates: [4.75, lat] as [number, number] });
+  assert.equal(isLoop(end('Charbonnières Gare', 45.78), end('Charbonnières Gare', 45.7805)), true);
+  // Même nom à 1,1 km, ou deux lieux voisins de noms différents : deux étiquettes.
+  assert.equal(isLoop(end('Charbonnières Gare', 45.78), end('Charbonnières Gare', 45.79)), false);
+  assert.equal(isLoop(end('Perrache', 45.78), end('Suchet', 45.7805)), false);
+  assert.equal(isLoop(null, end('Perrache', 45.78)), false);
 });
 
 test('densify : un long trait droit sous l’étiquette est vu', () => {

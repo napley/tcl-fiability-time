@@ -326,6 +326,12 @@ export function slowSegmentsHeadline(groups: SlowSegmentGroup[], moment: DayMome
   return `${worst.from_name} → ${worst.to_name}, ${formatLostTime(seconds)} ${when}`;
 }
 
+/** Phrase de tête sans tronçon retenu : les arrêts en avance, s'il y en a, restent un point noir pour le voyageur. */
+export function quietHeadline(earlyStopCount: number): string {
+  if (earlyStopCount === 0) return 'Aucun point noir marqué.';
+  return `Aucun tronçon lent, mais elle passe souvent en avance à ${earlyStopCount} arrêt${earlyStopCount > 1 ? 's' : ''}.`;
+}
+
 /** Temps perdu en moyenne : « +1,9 min », « −0,4 min », « — » sans assez de passages. */
 export function formatLostTime(seconds: number | null): string {
   if (seconds === null) return '—';

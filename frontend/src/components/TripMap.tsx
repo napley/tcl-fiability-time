@@ -142,7 +142,7 @@ export default function TripMap({
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new FullscreenControl({ container: frameRef.current ?? container }), 'top-right');
     // Trajet modifié : bouts de la partie desservie. Les pastilles d'arrêt marquent déjà l'endroit.
-    addEndLabels(map, {
+    const placeLabels = addEndLabels(map, {
       start: tripEnd(stops[range.first]),
       end: tripEnd(stops[range.last]),
       route: data.lines.features.map((line) => line.geometry.coordinates),
@@ -151,6 +151,9 @@ export default function TripMap({
     // Geste du lecteur (déplacement, zoom, boutons ±) : son cadrage n'est plus modifié.
     map.on('movestart', (event) => {
       if (event.originalEvent) wholeTripRef.current = false;
+    });
+    map.on('moveend', () => {
+      if (wholeTripRef.current) placeLabels();
     });
     map.on('resize', () => {
       if (wholeTripRef.current) map.fitBounds(bounds, { ...FIT_OPTIONS, duration: 0 });

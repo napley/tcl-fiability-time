@@ -1,6 +1,6 @@
 /** Réglages communs aux cartes du site (`TripMap`, `SlowSegmentsMap`) ; navigateur seulement. */
 import { Marker, type ExpressionSpecification, type FilterSpecification, type Map as MapLibreMap } from 'maplibre-gl';
-import { bestLabelBox, densify, dotBox, type ScreenBox } from '@/lib/slowSegmentsMap';
+import { bestLabelBox, densify, dotBox, isLoop, type ScreenBox } from '@/lib/slowSegmentsMap';
 import type { LineMapEnd } from '@/types';
 
 // Fond de carte (doc/archives/plan-v4.md, § 4) : plan OpenFreeMap, gratuit et sans clé. Attributions
@@ -103,27 +103,33 @@ interface EndLabels {
   end: LineMapEnd | null;
   /** Traits du tracé, que les étiquettes évitent de couvrir. */
   route: [number, number][][];
+  /** Points de la carte à laisser visibles autant que possible (arrêts en avance). */
+  points?: [number, number][];
   /** Point posé sur chaque bout ; inutile si la carte y a déjà une pastille d'arrêt. */
   dots: boolean;
 }
 
+/** Cacher un point de la carte coûte autant que couvrir ce nombre de points du tracé. */
+const POINT_WEIGHT = 20;
+
 /**
- * Étiquettes « Départ » (claire) et « Arrivée » (foncée), chacune du côté le plus dégagé pour le
- * cadrage de départ, avec un point sur l'endroit exact : l'étiquette seule, au-dessus du trait,
- * laisserait croire que la ligne part de son autre bout.
+ * Étiquettes « Départ » (claire) et « Arrivée » (foncée), chacune du côté le plus dégagé, avec un
+ * point sur l'endroit exact : l'étiquette seule, au-dessus du trait, laisserait croire que la ligne
+ * part de son autre bout. Ligne en boucle : une seule étiquette « Départ et arrivée ». Rend la
+ * fonction qui les replace pour le cadrage du moment (carte redimensionnée ou recadrée).
  */
-export function addEndLabels(map: MapLibreMap, { start, otherStarts = [], end, route, dots }: EndLabels) {
-  const { clientWidth: width, clientHeight: height } = map.getContainer();
-  const onScreen = route.flatMap((line) => densify(line.map((point) => map.project(point))));
-  const reserved = buttonBoxes(width);
-  for (const place of [start, ...otherStarts, end]) if (place) reserved.push(dotBox(map.project(place.coordinates)));
-  const places: [string, LineMapEnd | null][] = [
-    ['Départ', start], ...otherStarts.map((place): [string, LineMapEnd] => ['Départ', place]), ['Arrivée', end],
-  ];
-  for (const [kind, place] of places) {
-    if (!place) continue;
-    const { name, coordinates } = place;
-    const arrival = kind === 'Arrivée' ? ' is-arrival' : '';
+export function addEndLabels(
+  map: MapLibreMap,
+  { start, otherStarts = [], end, route, points = [], dots }: EndLabels,
+): () => void {
+  const loop = isLoop(start, end);
+  const places = ([
+    ...(loop ? [] : [['Départ', start] as const]),
+    ...otherStarts.map((place) => ['Départ', place] as const),
+    [loop ? 'Départ et arrivée' : 'Arrivée', end] as const,
+  ]).flatMap(([kind, place]) => (place ? [{ kind, place }] : []));
+  const labels = places.map(({ kind, place: { name, coordinates } }) => {
+    const arrival = kind === 'Départ' ? '' : ' is-arrival';
     if (dots) {
       const dot = document.createElement('div');
       dot.className = `map-end-dot${arrival}`;
@@ -135,15 +141,24 @@ export function addEndLabels(map: MapLibreMap, { start, otherStarts = [], end, r
     const title = document.createElement('small');
     title.textContent = kind;
     element.append(title, name);
-    const marker = new Marker({ element }).setLngLat(coordinates).addTo(map);
-    // Mesurée une fois dans la page, puis reposée du bon côté.
-    const size = { width: element.offsetWidth, height: element.offsetHeight };
-    marker.remove();
-    const point = map.project(coordinates);
-    const box = bestLabelBox(point, size, { width, height }, onScreen, reserved);
-    reserved.push(box);
-    new Marker({ element, anchor: 'top-left', offset: [box.left - point.x, box.top - point.y] })
-      .setLngLat(coordinates)
-      .addTo(map);
-  }
+    const marker = new Marker({ element, anchor: 'top-left' }).setLngLat(coordinates).addTo(map);
+    return { marker, element, coordinates };
+  });
+  const place = () => {
+    const { clientWidth: width, clientHeight: height } = map.getContainer();
+    const onScreen = [
+      ...route.flatMap((line) => densify(line.map((point) => map.project(point)))),
+      ...points.flatMap((point) => Array<{ x: number; y: number }>(POINT_WEIGHT).fill(map.project(point))),
+    ];
+    const reserved = [...buttonBoxes(width), ...labels.map(({ coordinates }) => dotBox(map.project(coordinates)))];
+    for (const { marker, element, coordinates } of labels) {
+      const point = map.project(coordinates);
+      const size = { width: element.offsetWidth, height: element.offsetHeight };
+      const box = bestLabelBox(point, size, { width, height }, onScreen, reserved);
+      reserved.push(box);
+      marker.setOffset([box.left - point.x, box.top - point.y]);
+    }
+  };
+  place();
+  return place;
 }

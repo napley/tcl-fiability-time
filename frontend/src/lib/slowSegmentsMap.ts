@@ -175,6 +175,15 @@ export function slowMapData(sections: LineMapSection[], group: SlowSegmentGroup,
   };
 }
 
+/** Écart maximal entre le départ et l'arrivée d'une boucle, parfois à deux quais voisins. */
+const LOOP_MAX_GAP_M = 150;
+
+/** Ligne qui revient à son point de départ (132, Charbonnières Gare) : même nom, même endroit. */
+export function isLoop(start: LineMapEnd | null, end: LineMapEnd | null): boolean {
+  return start !== null && end !== null && start.name === end.name
+    && lineLength([start.coordinates, end.coordinates]) <= LOOP_MAX_GAP_M;
+}
+
 /** Rectangle à l'écran, en pixels. */
 export interface ScreenBox { left: number; top: number; right: number; bottom: number }
 

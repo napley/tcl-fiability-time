@@ -16,6 +16,7 @@ import {
   mainDirections,
   peakHours,
   slowSegmentDates,
+  quietHeadline,
   slowSegmentsHeadline,
   slowdownsHeadline,
   withMainDirections,
@@ -97,6 +98,12 @@ test('groupSlowSegments : moyenne de pointe masquée sous 30 passages, 5 tronço
     ['Grange Blanche', 5], ['Montessuy Gutenberg', 1],
   ]);
   assert.equal(groups[0].segments[0].mean_sec, 227);
+});
+
+test('quietHeadline : sans tronçon retenu, les arrêts en avance sont dits', () => {
+  assert.equal(quietHeadline(0), 'Aucun point noir marqué.');
+  assert.equal(quietHeadline(1), 'Aucun tronçon lent, mais elle passe souvent en avance à 1 arrêt.');
+  assert.equal(quietHeadline(5), 'Aucun tronçon lent, mais elle passe souvent en avance à 5 arrêts.');
 });
 
 test('slowSegmentsHeadline : pire tronçon de tous les terminus, avec son moment', () => {

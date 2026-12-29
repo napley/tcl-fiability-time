@@ -106,7 +106,7 @@ test('lineCard : passages en avance, signalés dès 5 %', () => {
   const card = (earlyPassages: number) => lineCard({ ...base, early: { passages: 1000, earlyPassages } });
   assert.deepEqual(card(90).figures[1], {
     value: '9 %', label: 'des passages en avance aux arrêts',
-    detail: 'de plus d’1 min : on rate son véhicule même en arrivant à l’heure', tone: 'orange',
+    detail: 'de plus d’1 min', tone: 'orange',
   });
   assert.match(card(90).lead, / Attention, environ un passage sur 11 est en avance\.$/);
   assert.equal(card(20).lead, lineCard(base).lead);

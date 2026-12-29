@@ -166,7 +166,7 @@ export function lineCard(data: LineSummaryData): LineCard {
     figures.push({
       value: formatEarlyShare(early),
       label: 'des passages en avance aux arrêts',
-      detail: 'de plus d’1 min : on rate son véhicule même en arrivant à l’heure',
+      detail: 'de plus d’1 min',
       tone: earlyStatus(early),
     });
   }

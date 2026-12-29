@@ -83,6 +83,8 @@ export default function SlowSegmentsMap({ lineId, view, group, earlyStops, momen
   const [failure, setFailure] = useState(() => (webglAvailable() ? '' : NO_WEBGL));
   const [direction, setDirection] = useState<Omit<LineMapDirection, 'direction_id'> | null>(null);
   const sections = direction?.sections ?? null;
+  // Ligne vue en entier, et non un tronçon choisi ou le cadrage du lecteur : à recadrer si la carte change de taille.
+  const wholeRef = useRef(true);
   const momentRef = useRef(moment);
   const onSelectRef = useRef(onSelect);
   const selectedRef = useRef(selected);
@@ -118,6 +120,7 @@ export default function SlowSegmentsMap({ lineId, view, group, earlyStops, momen
   /** Cadre le tronçon ou l'arrêt choisi, ou la ligne entière. */
   const frame = (map: MapLibreMap, key: string | null, duration: number) => {
     const stop = data?.early?.features.find(({ properties }) => properties.key === key);
+    wholeRef.current = key === null;
     if (stop) {
       map.easeTo({ center: stop.geometry.coordinates, zoom: 14, duration });
       return;
@@ -150,13 +153,31 @@ export default function SlowSegmentsMap({ lineId, view, group, earlyStops, momen
       return;
     }
     mapRef.current = map;
+    wholeRef.current = true;
     map.touchZoomRotate.disableRotation();
     map.keyboard.disableRotation();
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new FullscreenControl({ container: frameRef.current ?? container }), 'top-right');
 
     const { start, other_starts: otherStarts, end } = direction ?? { start: null, other_starts: [], end: null };
-    addEndLabels(map, { start, otherStarts, end, route: (sections ?? []).map((section) => section.coordinates), dots: true });
+    const placeLabels = addEndLabels(map, {
+      start,
+      otherStarts,
+      end,
+      route: (sections ?? []).map((section) => section.coordinates),
+      points: data.early?.features.map(({ geometry }) => geometry.coordinates),
+      dots: true,
+    });
+    map.on('movestart', (event) => {
+      if (event.originalEvent) wholeRef.current = false;
+    });
+    map.on('moveend', () => {
+      if (wholeRef.current) placeLabels();
+    });
+    // Téléphone tourné, fenêtre réduite, plein écran : sans recadrage, les bouts et leurs étiquettes sortiraient.
+    map.on('resize', () => {
+      if (wholeRef.current) frame(map, null, 0);
+    });
 
     map.on('load', () => {
       const round = { 'line-cap': 'round', 'line-join': 'round' } as const;
